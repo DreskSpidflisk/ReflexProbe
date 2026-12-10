@@ -39,6 +39,15 @@ prove that the identifiers are interchangeable, nor that the application
 or runtime is incorrect. The capability report may describe a different
 scope; the implementation and exact semantics have not been established.
 
+**December 10 source follow-up:** A publicly accessible copy of NVIDIA's
+UE5 plugin (UE 5.7 package; exact match to the games' revisions not
+verified) explicitly queries GetState on viewport 0 but configures
+SetOptions using the view ID. See [StreamlineDLSSG.cpp](https://github.com/XPOL555/unreal-engine-5.7-dlss4/blob/fa7cfe9b384635178f4a3c6c3d0f366f1b9bdc6c/Plugins/StreamlineCore/Source/StreamlineCore/Private/StreamlineDLSSG.cpp#L577)
+and [view ID selection](https://github.com/XPOL555/unreal-engine-5.7-dlss4/blob/fa7cfe9b384635178f4a3c6c3d0f366f1b9bdc6c/Plugins/StreamlineCore/Source/StreamlineCore/Private/StreamlineViewExtension.cpp#L755).
+This supplies a concrete source-level explanation for the pattern
+in the inspected plugin, without proving identical code in each game
+or that every viewport-0 runtime statistic has global semantics.
+
 **Probe policy:** Preserve caller viewport IDs. Keep configuration
 history keyed by viewport. Do not reinterpret GetState as a direct
 measurement of a different viewport solely because the values look

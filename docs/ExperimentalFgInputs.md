@@ -728,3 +728,48 @@ frame indices, constants, tags, setter calls and transitions.
 Short run, same preparation environment; no rebuild needed.
 Thread and requested-index diagnostics can be added later if
 the existing sequence is insufficient.
+
+
+## UE plugin source follow-up: try native resource continuity first
+
+The tester offered access to their UE source. The connected GitHub
+account did not expose an UnrealEngine repository (EpicGames and
+owner fork lookups returned 404). Independently inspected a public
+reference copy of NVIDIA's UE5.7 plugin, not established as the exact
+Deadzone SL 2.9 integration. Relevant source references (analysis
+only; no proprietary implementation copied into ReflexProbe):
+
+- [StreamlineDLSSG.cpp](https://github.com/XPOL555/unreal-engine-5.7-dlss4/blob/fa7cfe9b384635178f4a3c6c3d0f366f1b9bdc6c/Plugins/StreamlineCore/Source/StreamlineCore/Private/StreamlineDLSSG.cpp#L88):
+  r.Streamline.ForceTagging defaults false; command-line
+  -slforcetagging also enables force tagging. The resource
+  tagging decision includes force tagging independently of FG state.
+- [StreamlineViewExtension.cpp](https://github.com/XPOL555/unreal-engine-5.7-dlss4/blob/fa7cfe9b384635178f4a3c6c3d0f366f1b9bdc6c/Plugins/StreamlineCore/Source/StreamlineCore/Private/StreamlineViewExtension.cpp#L766):
+  the tagging decision gates the render work, including constants
+  and the four-resource batch; SetOptions can still run when
+  that work is skipped. UI/backbuffer tagging is separately
+  gated by the same tagging decision in StreamlineDLSSG.cpp.
+- [StreamlineD3D12RHI.cpp](https://github.com/XPOL555/unreal-engine-5.7-dlss4/blob/fa7cfe9b384635178f4a3c6c3d0f366f1b9bdc6c/Plugins/StreamlineCore/Source/StreamlineD3D12RHI/Private/StreamlineD3D12RHI.cpp#L382):
+  explicitly zeros the Resource structure, explaining the
+  observed zero GUID/version pattern in this reference implementation.
+- [StreamlineRHI.cpp](https://github.com/XPOL555/unreal-engine-5.7-dlss4/blob/fa7cfe9b384635178f4a3c6c3d0f366f1b9bdc6c/Plugins/StreamlineCore/Source/StreamlineRHI/Private/StreamlineRHI.cpp#L246):
+  frame-token provider caches the last requested 32-bit engine
+  frame counter under a lock; the render and Reflex paths can
+  request tokens for different engine counters. This strengthens
+  the case against relying on the most recently seen token.
+- [Streamline 2.9.0 guide](https://github.com/NVIDIA-RTX/Streamline/blob/v2.9.0/docs/ProgrammingGuide.md#210-frame-tracking)
+  documents explicit previous/next frame index lookup; DLSS-G guide
+  requires matching constants and presented-frame indices and
+  cautions against duplicate constants. Native frame association
+  remains preferable to guessed synthetic constants.
+
+Next controlled test: same .63 binary and ordinary override settings,
+add only -slforcetagging to Deadzone's Steam launch options; no console
+or synthetic preparation environment required. Keep the native FG
+menu setting otherwise unchanged. Trace input calls, preferably
+short Raw debug to determine whether constants and tags persist
+during original Off requests, and observe actual FG output. If the
+flag is recognized but an additional view-extension activation gate
+blocks submission, investigate that separately; do not add both
+flags in the first comparison. This is a native-input strategy,
+not proof of success before the test. Retain synthetic preparation
+as an independent experiment for titles lacking such a switch.
