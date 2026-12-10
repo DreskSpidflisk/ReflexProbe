@@ -1,5 +1,7 @@
 # ReflexProbe — Test Findings
 
+For a cross-title index of unresolved API observations, see [Integration Peculiarities](IntegrationPeculiarities.md).
+
 This document records the runtime observations, integration differences, and acquisition/regression findings behind [ReflexProbe](../README.md). It is an **empirical test record** for specific game builds and driver conditions, not a statement about every version of those games or undocumented NVIDIA internals. Unless stated otherwise, requested/forwarded fields are captured from intercepted Reflex or FG calls. **Forwarded settings, accepted API results, GetState telemetry, and independently observed frame generation are distinct kinds of evidence.**
 
 **Terminology:** `frameLimitUs=0` means *no explicit Reflex frame-limit interval*, not “Reflex disabled” and not a request for any particular implicit cap. With an active override, **requested** is the game's original setting and **forwarded** is the value passed onward after ReflexProbe policy; this does not assert that the runtime realized those settings. `6329 µs` targets approximately **158.003 FPS**.

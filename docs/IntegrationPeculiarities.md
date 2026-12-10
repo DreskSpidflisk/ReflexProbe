@@ -1,0 +1,83 @@
+# Integration Peculiarities
+
+Cross-title observations that remain unexplained at the intercepted API
+boundary. This is an index of empirical anomalies, not a list of confirmed
+game or NVIDIA bugs. Keep detailed test histories in [TestFindings.md](TestFindings.md)
+and experimental implementation history in [ExperimentalFgInputs.md](ExperimentalFgInputs.md).
+Do not normalize application values, invent fallback calls, or infer internal
+runtime behavior merely to reconcile these observations.
+
+## FG configuration and state queries use different viewports
+
+**Status:** Observed in multiple UE5 integrations; significance unresolved.
+
+| Title | SetOptions viewport | GetState viewport | Additional evidence |
+| --- | ---: | ---: | --- |
+| Blood of the Dawnwalker | 1 | 0 | October 23: FG working; GetState VSyncAvailable Yes to No; forced DXGI SyncInterval 1 restored ~225 FPS at 240 Hz. |
+| Satisfactory | 1 | 0 | October 23: same capability transition and successful pacing override during active FG. |
+| The Talos Principle 2 | 1 | 0 | October 23: GetState VSyncAvailable Yes; native and overridden SyncInterval 1 worked during FG. |
+| Deadzone: Rogue | 1 | 0 | December 10: .59 captured successful native resource tags and constants on viewport 1; native FG works but stops in certain menus despite accepted Off-to-On overrides. |
+
+Dawnwalker and Satisfactory used local interposer 2.7.30.0 and NGX FG
+2.14.16.0 in the cited October tests. Talos 2 used local 2.11.1.0.
+Deadzone used interposer 2.9.0.0 and NGX FG 2.14.16.0. Cyberpunk
+provides a contrasting observed viewport-0 configuration/tagging path.
+
+**Open question:** What does a query on viewport 0 report relative to
+the configured viewport 1? The successful operation of FG does not
+prove that the identifiers are interchangeable, nor that the application
+or runtime is incorrect. The capability report may describe a different
+scope; the implementation and exact semantics have not been established.
+
+**Probe policy:** Preserve caller viewport IDs. Keep configuration
+history keyed by viewport. Do not reinterpret GetState as a direct
+measurement of a different viewport solely because the values look
+plausible. Future synthetic continuity must learn the target viewport
+from actual native inputs and matching configuration, rather than
+generalize Cyberpunk's hardcoded viewport 0.
+
+Sources: [October 23 DXGI findings](TestFindings.md#live-dxgi-vsync-and-presentation-experiments-october-2223-2026),
+individual Dawnwalker, Satisfactory and Talos 2 sections in TestFindings,
+[experimental Deadzone capture history](ExperimentalFgInputs.md).
+
+## Indiana Jones submits active FG with zero generated frames
+
+**Status:** Historical October 12, 2026 observation recovered from prior
+test discussion; original raw capture not currently reverified.
+
+The game itself was reported submitting `mode=On` with
+`numFramesToGenerate=0` (displayed as **1X**, not a literal 0X output
+multiplier). The setter returned **25**, then a following native setter
+with a nonzero generation count returned success.
+
+Recovered examples from the earlier analysis:
+
+| Log time | Rejected request | Subsequent accepted request |
+| --- | --- | --- |
+| 03:42:18, 03:42:47, 03:49:34 | On, 0 generated, result 25 | On, 1 generated (2X), result 0 |
+| 04:33:23, 04:34:16, 04:35:43 | On, 0 generated, result 25 | On, 2 generated (3X), result 0 |
+
+The game continued operating. Do not infer that every rejected call
+preserved the preceding FG output, or that the engine deliberately
+ignored the result; its error-handling implementation was not inspected.
+The historical discussion did not establish the reason for the zero
+request. Recover and verify the original log if precise attribution or
+timing becomes important.
+
+In the [Streamline 2.14.1 result enum](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.1/include/sl_result.h),
+25 is `eErrorInvalidParameter`. The
+[DLSS-G options definition](https://github.com/NVIDIA-RTX/Streamline/blob/v2.14.1/include/sl_dlss_g.h)
+defines the count as additional frames (1 = 2X, 2 = 3X).
+Zero is distinct from an explicit Off request.
+
+A related but separately verified result is already recorded in
+[TestFindings.md](TestFindings.md#fixed-mfg-multiplier-limits-dawnwalker-and-indiana-jones-october-11-2026):
+Indiana Jones retained 4X after rejected 5X/6X overrides (result 38),
+whereas Dawnwalker visibly disengaged FG after an unsupported 6X
+override. Do not conflate those probe-forced invalid-state errors with
+the game-originated zero-count invalid-parameter calls.
+
+**Probe policy:** Preserve the original count and actual result, and do
+not silently repair the game's zero-count submission or retry a failed
+call. Only an independently enabled, explicit user override should
+change the forwarded value.
