@@ -691,3 +691,40 @@ resources. Failure records stage and HRESULT. Protocol layout
 unchanged (22); appended status values require matched binaries.
 Native compile/runtime unverified. Next: establish safe fresh token
 and constants timing before using prepared resources.
+
+
+## Deadzone .63 private preparation result (December 10)
+
+13:08:32–13:09:50; controller build 13:05:32, protocol 22.
+All five input hooks armed. First four-tag batch at 13:09:14
+(input #15709) reports deadzonePrepare=prepared hr=0x00000000
+and native tag result=0. All five first native descriptions match
+.62. Tester confirmed environment set on Steam via Process
+Explorer; preparation success demonstrates the gate was active
+in the target. No perceived hitch, normal exit. No synthetic
+inputs were submitted, so this confirms initialization, not
+DLSS-G acceptance of the private resources.
+
+8661 FG setters: 7237 Off, 1424 On, all forwarded On/2X.
+GetState 9485, Reflex setters 25, frame token calls 23661,
+constants 1423, four-tag batches 1423, two-tag batches 1424.
+All displayed results zero. Native On count is within one of
+constants/four-tag count; do not assert exact equality here.
+The grouped capture does not show per-frame ordering or token
+association. First observed constants frame 5433 happens to
+match the first native On setter ordinal; ordinals are not
+frame identities.
+
+Before synthetic constants: public Streamline v2.9.0
+[slGetNewFrameToken implementation](https://github.com/NVIDIA-RTX/Streamline/blob/v2.9.0/source/core/sl.api/sl.cpp)
+advances the ring for a null frameIndex or an explicit index
+different from the current token, and reuses the current slot
+for the same explicit index. Arbitrary extra requests can
+rotate frame handles even when the intent is to retrieve an
+earlier frame. Do not retain a token pointer across frames or
+guess a new index from a setter ordinal. First use the already
+available .63 Raw debug capture to correlate actual returned
+frame indices, constants, tags, setter calls and transitions.
+Short run, same preparation environment; no rebuild needed.
+Thread and requested-index diagnostics can be added later if
+the existing sequence is insufficient.
