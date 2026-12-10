@@ -853,6 +853,14 @@ void HandleFgInputEvent(const CapturedReflexEvent& event)
         if (previous.api != d.api || previous.viewport != d.viewport ||
             previous.tagMask != d.tagMask || previous.count != d.count)
             continue;
+        // Native token requests and our explicit synthetic lookups interleave
+        // every frame during continuity. They are independent streams, not
+        // changing states of the same stream. count already distinguishes
+        // the same-thread and other-thread synthetic sources.
+        if (d.api == ReflexProbeProtocol::FgInputFrameToken &&
+            (previous.zeroMotionStatus != d.zeroMotionStatus ||
+             previous.explicitFrameIndex != d.explicitFrameIndex))
+            continue;
         auto oldState = previous;
         auto newState = d;
         oldState.frame = newState.frame = 0;

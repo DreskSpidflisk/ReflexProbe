@@ -550,7 +550,7 @@ void LogInitialTargetPolicy(bool overrideEnabled, uint32_t overrideUs, bool forc
     LogInitialPresentationPolicy(probePresentation);
     if (probeDlssFg) {
         if (fgPolicy.traceInputs)
-            AppendStatusLine(L"EXPERIMENT: FG input trace enabled; Raw debug shows individual calls, State changes groups metadata. No substitution.");
+            AppendStatusLine(L"EXPERIMENT: FG input trace enabled; Raw debug shows individual calls, State changes groups metadata. Tracing alone does not substitute inputs.");
         AppendStatusLine(fgPolicy.forceOnWhenAuto
             ? L"Initial FG Auto-to-On override: enabled."
             : L"Initial FG Auto-to-On override: disabled.");

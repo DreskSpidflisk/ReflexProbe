@@ -1326,3 +1326,59 @@ initial QoL series: generic scalar observation is ready for a new title,
 but generic synthetic authorization, safe resize retirement, independent
 UI policy and optional diagnostic sidecar remain future work.
 Native build and runtime unverified.
+
+
+## .74 Deadzone post-refactor regression (December 10)
+
+16:09:29 injection, 16:11:35 exit 0, protocol 24, State changes.
+Controller and DLL report build 16:08:27. All five input hooks
+armed; early direct export identity checks succeeded. Forced 2X,
+6338 us, retention On, menu detection Off, Auto-to-On and Always
+Off-to-On, Force Boost, four existing experiment flags. Preparation
+succeeded for 1536x864 depth/MV. Tester confirmed normal gameplay
+into one map and menu continuity after manually changing the FG
+setting at initial main menu. Steam stopped indicating FG during
+hard loading screens. No persistent dropout reported.
+
+Complete compressed capture: 5894 physical lines, 70360 represented
+API calls (state records plus repeat counts), no reported capture
+overruns or nonzero API results. 8747 setters (1240 initial Off,
+5581 native On, 1926 subsequent Off), 10422 GetState, 23 Reflex
+setters, 51168 input calls: 28649 native tokens, 1925 synthetic
+tokens (1905 same-thread, 20 other-thread), 5581 native constants,
+1925 synthetic constants, 11163 native tags, 1925 synthetic tags.
+Synthetic sequence coverage 1925/1926 post-activation Off setters.
+All displayed GetState status values OK. GetState compression
+intentionally excludes transient framesPresented; repeated calls
+cannot be interpreted as identical presentation counts.
+
+Initial main menu: initial Reflex Off at 16:09:33, FG setter #1
+at 16:09:36 native Off forwarded On/2X. First observed native
+constants #3300, depth/MV tag batch #3302 and native On setter
+#1241 (4X forwarded 2X) at 16:09:47. No native input readiness
+before that. Tester reports settings already indicated enabled FG,
+but actual FG started only after changing the game setting.
+Continuity requires prior valid native activation, so cannot
+bootstrap this initial condition. Exact reason engine initially
+requests Off remains unknown; do not attribute to QoL refactor.
+First synthetic sequence at 16:09:58. The 16:10:23–29 gap between
+reported Reflex Off/one-presentation sample and next FG setter
+transition is consistent with loading interruption, not proof
+of its exact boundaries or mechanism. No presentation hook in
+this capture. Do not force FG through hard loads without a
+demonstrated input/presentation path or benefit.
+
+## .75 State changes token stream correction
+
+5718 of 5894 lines were token records/repeat notices. Native
+and same-thread synthetic explicit lookups shared a state stream
+because both use count=0. Their differing synthetic status caused
+alternating per-frame display. Key token streams additionally by
+synthetic status and explicit/implicit request type; existing
+count key separates the other-thread fallback. Retain equivalence
+checks and repeat counts within each stream, result transitions,
+all Raw debug data, and existing 32-stream capacity. Constants
+and tag stream grouping unchanged. Clarify trace startup banner:
+tracing alone does not substitute inputs, but separately opted-in
+experiments can. No injected behavior or protocol change.
+Native compilation and new compression output unverified.
