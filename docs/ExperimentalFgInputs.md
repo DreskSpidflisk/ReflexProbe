@@ -613,3 +613,38 @@ and account for batch submissions, differing render/output extents,
 and the apparent loss of constants during Off intervals. Do not
 blindly replay old pointers or assume Cyberpunk's resource dimensions
 and viewport. No new build or further testing requested tonight.
+
+
+## Deadzone native resource descriptions (.62, protocol 22)
+
+Following the successful .61 test, validate the candidate resource
+layout against the actual ID3D12Resource interface. For the first
+eligible non-null depth, motion, HUDless, backbuffer and UI-color
+tag of each type, require the already accepted descriptor header
+and scalar reads, eTex2d, null memory/view, then query
+ID3D12Resource and read GetDesc. Cache only POD metadata, with
+one attempt per tag type for the process lifetime, under a try-lock.
+Release the temporary COM reference immediately. SEH guards the
+diagnostic reads/calls; this reduces crash exposure but cannot
+guarantee recovery from an invalid COM object or driver failure.
+No game pointer is retained, no commands recorded or submitted,
+no GPU allocations, no changes to native tags/constants/FG
+options, no synthetic inputs. Tag 54 is NoWarpMask in SL 2.9.0
+and was null in .61, so it is not sampled.
+
+Report firstNativeDesc=ok with dimension, format, actual dimensions,
+array size, mip count, sample count/quality and resource flags.
+Otherwise report descriptor-rejected, QI-failed (HRESULT), or
+exception. Cached descriptions are explicitly first samples,
+not live validation of later resources or changes in resolution.
+The original descriptor scalars remain visible separately.
+Protocol 22 expands metadata; rebuild both binaries.
+Native compilation/runtime of .62 unverified.
+
+Test: normal Steam launch, Watch, input tracing enabled, State
+changes, no environment variables. Activate native FG with
+the game multiplier as necessary. Briefly enter/leave a menu.
+This is preparation for a Deadzone-specific continuity experiment,
+not a fix for FG dropout. Constants cessation will additionally
+require a fresh frame-token/timing strategy before synthetic
+constants are attempted.

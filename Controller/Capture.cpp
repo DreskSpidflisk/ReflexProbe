@@ -739,7 +739,7 @@ void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t 
         for (uint32_t i = 0; i < d.detailCount && i < kFgTagDetailLimit; ++i) {
             const auto& t = d.details[i];
             const size_t used = wcslen(line);
-            if (used >= count || count - used < 220)
+            if (used >= count || count - used < 360)
                 break;
             swprintf_s(line + used, count - used,
                 L" t%u[v=%u g=%08X id=%u life=%u rv=%u rg=%08X%s n=%u fmt=%u %ux%u st=%08X ext=%ux%u]",
@@ -749,6 +749,26 @@ void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t 
                     ? L" layout=zero-header-candidate" : L"",
                 t.nativePresent,
                 t.format, t.width, t.height, t.state, t.extentWidth, t.extentHeight);
+            const auto& n = t.firstNativeDesc;
+            if (n.status != FgNativeDescNone) {
+                const size_t pos = wcslen(line);
+                const wchar_t* status = L"unknown";
+                switch (n.status) {
+                case FgNativeDescVerified: status = L"ok"; break;
+                case FgNativeDescRejected: status = L"descriptor-rejected"; break;
+                case FgNativeDescQueryFailed: status = L"QI-failed"; break;
+                case FgNativeDescException: status = L"exception"; break;
+                default: break;
+                }
+                if (n.status == FgNativeDescVerified)
+                    swprintf_s(line + pos, count - pos,
+                        L" firstNativeDesc=%s dim=%u fmt=%u %ux%u array=%u mips=%u samples=%u quality=%u flags=%08X",
+                        status, n.dimension, n.format, n.width, n.height, n.arraySize,
+                        n.mipLevels, n.samples, n.sampleQuality, n.flags);
+                else
+                    swprintf_s(line + pos, count - pos,
+                        L" firstNativeDesc=%s hr=%08X", status, n.hr);
+            }
         }
         if (d.zeroMotionStatus != ZeroMotionDisabled) {
             const wchar_t* status = L"unknown";
@@ -835,14 +855,14 @@ void HandleFgInputEvent(const CapturedReflexEvent& event)
     *available = {};
     available->used = true;
     available->event = event;
-    wchar_t line[1536]{};
+    wchar_t line[2048]{};
     FormatFgInputEvent(event, line, _countof(line));
     AppendDisplayLineAtQpc(line, event.qpc);
 }
 
 bool AppendCapturedEventToBuffer(TextBuffer& buffer, const CapturedReflexEvent& event, bool newState)
 {
-    wchar_t line[1536]{};
+    wchar_t line[2048]{};
     if (event.kind == ReflexProbeProtocol::FgInputEvent) {
         FormatFgInputEvent(event, line, _countof(line));
         return AppendTextBufferLineAtQpc(buffer, line, event.qpc);

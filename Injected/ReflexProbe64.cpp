@@ -593,10 +593,95 @@ uint32_t FgTagBit(sl::BufferType type)
     }
 }
 
+// Deadzone .61 provided plausible candidate native pointers and states.
+ // Probe only the first eligible object per known tag type, not every frame.
+ // No native object is retained or written, and no GPU work is submitted.
+struct DeadzoneNativeSample {
+    SRWLOCK lock = SRWLOCK_INIT;
+    ReflexProbeProtocol::FgNativeDesc desc{};
+};
+DeadzoneNativeSample g_deadzoneNativeSamples[5]{};
+
+void ReleaseDeadzoneSampleResource(ID3D12Resource* resource)
+{
+    __try {
+        if (resource)
+            resource->Release();
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        // Diagnostic-only, bounded to the first sample of each type.
+    }
+}
+
+void QueryDeadzoneNativeDesc(ReflexProbeProtocol::FgNativeDesc& out, void* native)
+{
+    using namespace ReflexProbeProtocol;
+    ID3D12Resource* resource = nullptr;
+    __try {
+        const HRESULT hr = reinterpret_cast<IUnknown*>(native)->QueryInterface(
+            IID_PPV_ARGS(&resource));
+        out.hr = static_cast<uint32_t>(hr);
+        if (FAILED(hr) || !resource) {
+            out.status = FgNativeDescQueryFailed;
+        } else {
+            const auto desc = resource->GetDesc();
+            out.dimension = static_cast<uint32_t>(desc.Dimension);
+            out.format = static_cast<uint32_t>(desc.Format);
+            out.width = desc.Width <= UINT32_MAX ? static_cast<uint32_t>(desc.Width) : 0;
+            out.height = desc.Height;
+            out.arraySize = desc.DepthOrArraySize;
+            out.mipLevels = desc.MipLevels;
+            out.samples = desc.SampleDesc.Count;
+            out.sampleQuality = desc.SampleDesc.Quality;
+            out.flags = static_cast<uint32_t>(desc.Flags);
+            out.status = FgNativeDescVerified;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        out = {};
+        out.status = FgNativeDescException;
+    }
+    ReleaseDeadzoneSampleResource(resource);
+}
+
+void SampleDeadzoneNativeDesc(ReflexProbeProtocol::FgTagDetail& out,
+                              const sl::Resource* resource)
+{
+    using namespace ReflexProbeProtocol;
+    if (out.nativePresent != 1)
+        return;
+    unsigned index;
+    switch (out.type) {
+    case 0: index = 0; break;
+    case 1: index = 1; break;
+    case 2: index = 2; break;
+    case 53: index = 3; break;
+    case 23: index = 4; break;
+    default: return;
+    }
+    auto& slot = g_deadzoneNativeSamples[index];
+    if (!TryAcquireSRWLockExclusive(&slot.lock))
+        return;
+    if (slot.desc.status == FgNativeDescNone) {
+        // This is the known D3D12 game, and the descriptor header and
+        // scalar reads have already passed the preceding checks.
+        // Reject Vulkan-style descriptors and nontexture resource types.
+        __try {
+            if (resource->type == sl::ResourceType::eTex2d &&
+                !resource->memory && !resource->view && resource->native)
+                QueryDeadzoneNativeDesc(slot.desc, resource->native);
+            else
+                slot.desc.status = FgNativeDescRejected;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            slot.desc = {};
+            slot.desc.status = FgNativeDescException;
+        }
+    }
+    out.firstNativeDesc = slot.desc;
+    ReleaseSRWLockExclusive(&slot.lock);
+}
+
 // The public v1 Resource layout is a candidate for the zero-header
-// descriptors seen in Deadzone. Read only scalar metadata, never invoke
-// the native object or trust a candidate for substitution. Keep the
-// exception guard local to descriptor reads.
+// descriptors seen in Deadzone. Keep scalar reads separate from the
+// bounded native-interface probe; neither authorizes substitution.
 void ReadDeadzoneResourceDetails(ReflexProbeProtocol::FgTagDetail& out,
                                  const sl::Resource* resource)
 {
@@ -625,7 +710,7 @@ void ReadDeadzoneResourceDetails(ReflexProbeProtocol::FgTagDetail& out,
 }
 
 // Deadzone-only observation. Do not guess array stride from an unknown
-// tag version or query a game-owned native GPU object. The two public SDKs
+// tag version. Native sampling is limited to five first observations. The two public SDKs
 // (2.9.0 and 2.14.1) use the same v1 ResourceTag layout.
 void InspectDeadzoneTagDetails(ReflexProbeProtocol::FgInputData& d,
                                const sl::ResourceTag* tags, uint32_t count)
@@ -658,6 +743,7 @@ void InspectDeadzoneTagDetails(ReflexProbeProtocol::FgInputData& d,
             continue;
         }
         ReadDeadzoneResourceDetails(out, tag.resource);
+        SampleDeadzoneNativeDesc(out, tag.resource);
     }
 }
 

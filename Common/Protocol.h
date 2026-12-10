@@ -10,7 +10,7 @@
 namespace ReflexProbeProtocol {
 
 constexpr uint32_t kMagic = 0x31505246; // "FRP1" little-endian.
-constexpr uint32_t kVersion = 21;
+constexpr uint32_t kVersion = 22;
 constexpr uint32_t kEventCapacity = 4096;
 constexpr uint32_t kPathChars = 1024;
 constexpr uint32_t kVersionChars = 64;
@@ -18,7 +18,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-10.61-fg-deadzone-zero-header-observation";
+constexpr wchar_t kBuildTag[] = L"2026-12-10.62-fg-deadzone-native-descriptions";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -137,11 +137,22 @@ enum ZeroMotionStatus : uint32_t {
 };
 constexpr uint32_t kFgTagDetailLimit = 4;
 // Descriptor metadata only; no native pointer or resource contents leave the target.
+enum FgNativeDescStatus : uint32_t {
+    FgNativeDescNone, FgNativeDescVerified, FgNativeDescRejected,
+    FgNativeDescQueryFailed, FgNativeDescException
+};
+// First eligible native-object sample per tag type in Deadzone only.
+// Not a live description of every subsequently submitted resource.
+struct FgNativeDesc {
+    uint32_t status, hr, dimension, format, width, height;
+    uint32_t arraySize, mipLevels, samples, sampleQuality, flags;
+};
 struct FgTagDetail {
     uint32_t tagVersion, tagGuidFirst, type, lifecycle;
     uint32_t resourceVersion, resourceGuidFirst, nativePresent;
     uint32_t format, width, height, state;
     uint32_t extentWidth, extentHeight;
+    FgNativeDesc firstNativeDesc;
 };
 struct FgInputData {
     uint32_t api, viewport, frame, version, count;
