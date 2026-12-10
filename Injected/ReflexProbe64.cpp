@@ -485,6 +485,8 @@ void PublishFgEvent(LONG kind, const ReflexProbeProtocol::FgEventData& data, LON
     event.effectiveUs = 0;
     event.result = result;
     event.fg = data;
+    event.fgTraceThreadId = IsFgInputTraceEnabled() && ExperimentalDeadzone::Enabled()
+        ? GetCurrentThreadId() : 0;
 
     InterlockedExchange(&event.sequence, serial);
 }
@@ -575,6 +577,7 @@ void PublishFgInput(const ReflexProbeProtocol::FgInputData& data, sl::Result res
     event.requestedUs = event.effectiveUs = 0;
     event.result = static_cast<LONG>(result);
     event.fgInput = data;
+    event.fgTraceThreadId = ExperimentalDeadzone::Enabled() ? GetCurrentThreadId() : 0;
     InterlockedExchange(&event.sequence, serial);
 }
 
@@ -1034,8 +1037,12 @@ sl::Result HookFgInputFrameToken(sl::FrameToken*& token, const uint32_t* frameIn
     auto* real = g_realInputFrameToken.load();
     if (!real)
         return sl::Result::eErrorInvalidState;
-    const auto result = real(token, frameIndex);
     auto d = NewFgInput(ReflexProbeProtocol::FgInputFrameToken);
+    if (IsFgInputTraceEnabled() && ExperimentalDeadzone::Enabled()) {
+        d.explicitFrameIndex = frameIndex ? 1u : 0u;
+        d.requestedFrame = frameIndex ? *frameIndex : 0u;
+    }
+    const auto result = real(token, frameIndex);
     if (result == sl::Result::eOk && token)
         d.frame = static_cast<uint32_t>(*token);
     PublishFgInput(d, result);

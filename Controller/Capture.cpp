@@ -446,6 +446,13 @@ void FormatFgDisplayLine(const CapturedReflexEvent& event, bool newState,
     }
 }
 
+void AppendFgTraceThread(const CapturedReflexEvent& event, wchar_t* line, size_t count)
+{
+    const size_t used = wcslen(line);
+    if (event.fgTraceThreadId && used < count && count - used >= 32)
+        swprintf_s(line + used, count - used, L" tid=%u", event.fgTraceThreadId);
+}
+
 void AppendFgEvent(const CapturedReflexEvent& event, bool newState, bool detailed = true)
 {
     wchar_t line[1024]{};
@@ -844,6 +851,8 @@ void HandleFgInputEvent(const CapturedReflexEvent& event)
         auto oldState = previous;
         auto newState = d;
         oldState.frame = newState.frame = 0;
+        if (d.api == ReflexProbeProtocol::FgInputFrameToken)
+            oldState.requestedFrame = newState.requestedFrame = 0;
         if (run.event.result == event.result &&
             memcmp(&oldState, &newState, sizeof(oldState)) == 0) {
             ++run.repeats;
@@ -873,6 +882,18 @@ bool AppendCapturedEventToBuffer(TextBuffer& buffer, const CapturedReflexEvent& 
     wchar_t line[2048]{};
     if (event.kind == ReflexProbeProtocol::FgInputEvent) {
         FormatFgInputEvent(event, line, _countof(line));
+        if (!newState && event.fgTraceThreadId) {
+            AppendFgTraceThread(event, line, _countof(line));
+            const auto& d = event.fgInput;
+            const size_t used = wcslen(line);
+            if (d.api == ReflexProbeProtocol::FgInputFrameToken &&
+                used < _countof(line) && _countof(line) - used >= 40) {
+                if (d.explicitFrameIndex)
+                    swprintf_s(line + used, _countof(line) - used, L" requestedFrame=%u", d.requestedFrame);
+                else
+                    wcscat_s(line, L" requestedFrame=implicit");
+            }
+        }
         return AppendTextBufferLineAtQpc(buffer, line, event.qpc);
     }
     if (event.kind == ReflexProbeProtocol::PresentationEventPresent ||
@@ -884,6 +905,8 @@ bool AppendCapturedEventToBuffer(TextBuffer& buffer, const CapturedReflexEvent& 
         event.kind == ReflexProbeProtocol::FgEventGetState) {
         wchar_t fgLine[1024]{};
         FormatFgDisplayLine(event, newState, fgLine, _countof(fgLine));
+        if (!newState)
+            AppendFgTraceThread(event, fgLine, _countof(fgLine));
         return AppendTextBufferLineAtQpc(buffer, fgLine, event.qpc);
     }
     if (event.kind == ReflexProbeProtocol::ReflexEventSleep)
@@ -1315,10 +1338,14 @@ void PollSharedState()
         captured.requestedUs = event.requestedUs;
         captured.effectiveUs = event.effectiveUs;
         if (captured.kind == ReflexProbeProtocol::FgEventSetOptions ||
-            captured.kind == ReflexProbeProtocol::FgEventGetState)
+            captured.kind == ReflexProbeProtocol::FgEventGetState) {
             captured.fg = event.fg;
-        if (captured.kind == ReflexProbeProtocol::FgInputEvent)
+            captured.fgTraceThreadId = event.fgTraceThreadId;
+        }
+        if (captured.kind == ReflexProbeProtocol::FgInputEvent) {
             captured.fgInput = event.fgInput;
+            captured.fgTraceThreadId = event.fgTraceThreadId;
+        }
         if (captured.kind == ReflexProbeProtocol::PresentationEventPresent ||
             captured.kind == ReflexProbeProtocol::PresentationEventSwapChain)
             captured.presentation = event.presentation;

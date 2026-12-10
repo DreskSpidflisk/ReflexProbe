@@ -863,3 +863,37 @@ the CVar path from argument parsing. Otherwise prioritize the
 generic synthetic path and identify rendering-thread frame-token
 association without guessing from setters or retaining token
 pointers. No code changes; no rebuild.
+
+
+The tester subsequently ran Sysinternals Strings64 against the shipped
+DeadzoneSteam-Win64-Shipping.exe, filtering for slforcetagging and
+r.Streamline.ForceTagging. Neither matched. This corroborates the
+negative runtime test; no claim that the string scan proves absence
+from all loaded modules or transformed data. Stop pursuing this
+specific flag in Deadzone; retain it as a possible option for other
+UE plugin revisions. Remove the flag for subsequent comparisons.
+
+## .64 frame association observation (protocol 23)
+
+The raw captures show that the immediately preceding token in global
+capture order is often a different frame from the render frame:
+for example, baseline Off setter #1931 follows token 2187, and the
+next token reports 2186. During native On, constants use the
+immediately preceding token's returned index, but token traffic
+also advances and moves backward. Do not derive frame identity from
+setter ordinal, latest global token, or presumed fixed offset.
+
+Add thread ID to captured FG input and FG options events only when
+Deadzone preparation and input trace are enabled. For frame-token
+requests also record the explicit input index or implicit request,
+before forwarding. Raw export shows tid and requestedFrame.
+No new interception, no synthetic calls, no retained token pointer.
+State changes excludes the changing requested frame index; no
+thread-based grouping changes. Reuse the expected x64 alignment
+padding in the shared/controller event and API-specific unions in
+FgInputData rather than enlarging the per-event payload; native
+structure sizes still need build verification. Protocol 23 requires
+both binaries rebuilt. Test short Raw debug with the same preparation
+environment, no force-tagging argument. Identify render-thread token
+availability on Off setters before selecting a synthetic trigger.
+No native compile/runtime verification yet.

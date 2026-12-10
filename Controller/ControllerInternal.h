@@ -104,6 +104,7 @@ struct CapturedReflexEvent {
     uint32_t requestedUs;
     uint32_t effectiveUs;
     ReflexProbeProtocol::FgEventData fg{};
+    uint32_t fgTraceThreadId; // occupies padding before the aligned presentation payload on x64
     ReflexProbeProtocol::PresentationEventData presentation{};
     ReflexProbeProtocol::FgInputData fgInput{};
 };

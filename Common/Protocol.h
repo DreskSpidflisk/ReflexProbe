@@ -10,7 +10,7 @@
 namespace ReflexProbeProtocol {
 
 constexpr uint32_t kMagic = 0x31505246; // "FRP1" little-endian.
-constexpr uint32_t kVersion = 22;
+constexpr uint32_t kVersion = 23;
 constexpr uint32_t kEventCapacity = 4096;
 constexpr uint32_t kPathChars = 1024;
 constexpr uint32_t kVersionChars = 64;
@@ -18,7 +18,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-10.63-fg-deadzone-private-preparation";
+constexpr wchar_t kBuildTag[] = L"2026-12-10.64-fg-deadzone-frame-association";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -157,10 +157,13 @@ struct FgTagDetail {
     FgNativeDesc firstNativeDesc;
 };
 struct FgInputData {
-    uint32_t api, viewport, frame, version, count;
+    uint32_t api, viewport, frame;
+    union { uint32_t version; uint32_t requestedFrame; }; // constants / frame token
+    uint32_t count;
     uint32_t tagMask, nonNullMask, nullMask;
     uint32_t nowMask, evaluateMask, presentMask, uninspected;
-    uint32_t reset, cameraMotion, depthInverted, loaded;
+    uint32_t reset, cameraMotion, depthInverted;
+    union { uint32_t loaded; uint32_t explicitFrameIndex; }; // feature loaded / frame token
     uint32_t zeroMotionStatus, zeroMotionHr, zeroMotionFormat, zeroMotionWidth, zeroMotionHeight;
     uint32_t detailCount;
     FgTagDetail details[kFgTagDetailLimit];
@@ -168,6 +171,8 @@ struct FgInputData {
 
 struct ReflexEvent {
     volatile LONG sequence;
+    // Only meaningful for FG input/options events; uses existing x64 padding.
+    uint32_t fgTraceThreadId;
     LONGLONG qpc;
     LONG kind;
     LONG callSequence;
