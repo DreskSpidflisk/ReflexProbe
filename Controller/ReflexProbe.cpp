@@ -22,10 +22,10 @@ constexpr int kAttachWidth = 92;
 constexpr int kAcquisitionGap = 8;
 constexpr int kPolicyGap = 8;
 constexpr int kInlineGap = 5;
-constexpr int kOverrideFpsWidth = 52;
-constexpr int kFpsLabelWidth = 30;
-constexpr int kForceBoostWidth = 171;
-constexpr int kCountSleepWidth = 190;
+constexpr int kOverrideRefreshWidth = 80;
+constexpr int kOverrideFpsWidth = 68;
+constexpr uint32_t kDefaultRefreshHz = 165;
+constexpr uint32_t kRefreshPresets[] = { 60, 120, 144, 165, 180, 240, 360, 480, 500 };
 constexpr int kClearWidth = 58;
 constexpr int kCaptureGap = 7;
 // Preserve the established minimum window width; control spacing is tightened
@@ -86,6 +86,102 @@ LRESULT CALLBACK GamePathEditProc(HWND window, UINT message, WPARAM wParam, LPAR
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
+uint32_t ReflexIntervalForRefreshRate(uint32_t refreshHz)
+{
+    // Empirically observed NVIDIA under-refresh ceiling (see TestFindings.md):
+    // add 1/3600 second of headroom to the display refresh interval.
+    return static_cast<uint32_t>(1000000.0 / refreshHz + 1000000.0 / 3600.0 + 0.5);
+}
+
+uint32_t CurrentMonitorRefreshRate(HWND window)
+{
+    const HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof(info);
+    if (!monitor || !GetMonitorInfoW(monitor, reinterpret_cast<MONITORINFO*>(&info)))
+        return kDefaultRefreshHz;
+
+    DEVMODEW mode{};
+    mode.dmSize = sizeof(mode);
+    if (!EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &mode) ||
+        !(mode.dmFields & DM_DISPLAYFREQUENCY) || mode.dmDisplayFrequency <= 1)
+        return kDefaultRefreshHz;
+
+    return mode.dmDisplayFrequency;
+}
+
+LRESULT AddReflexRefreshChoice(uint32_t refreshHz)
+{
+    wchar_t label[32]{};
+    if (refreshHz)
+        swprintf_s(label, L"%u Hz", refreshHz);
+    else
+        wcscpy_s(label, L"Custom");
+
+    const LRESULT index = SendMessageW(g_app.overrideRefreshChoice, CB_ADDSTRING, 0,
+        reinterpret_cast<LPARAM>(label));
+    if (index >= 0)
+        SendMessageW(g_app.overrideRefreshChoice, CB_SETITEMDATA, index, refreshHz);
+    return index;
+}
+
+void UpdateReflexLimitSelection()
+{
+    const LRESULT index = SendMessageW(g_app.overrideRefreshChoice, CB_GETCURSEL, 0, 0);
+    const LRESULT data = index >= 0
+        ? SendMessageW(g_app.overrideRefreshChoice, CB_GETITEMDATA, index, 0) : CB_ERR;
+    const uint32_t refreshHz = data > 0 ? static_cast<uint32_t>(data) : 0;
+    if (refreshHz == g_app.overrideRefreshHz)
+        return;
+
+    if (!g_app.overrideRefreshHz)
+        GetWindowTextW(g_app.overrideFps, g_app.customOverrideFps,
+            static_cast<int>(_countof(g_app.customOverrideFps)));
+
+    g_app.overrideRefreshHz = refreshHz;
+    if (refreshHz) {
+        wchar_t fpsText[64]{};
+        const uint32_t interval = ReflexIntervalForRefreshRate(refreshHz);
+        swprintf_s(fpsText, L"%.3f", 1000000.0 / interval);
+        SetWindowTextW(g_app.overrideFps, fpsText);
+    } else {
+        SetWindowTextW(g_app.overrideFps, g_app.customOverrideFps);
+    }
+}
+
+void InitializeReflexLimitChoice(HWND window)
+{
+    // Called once after the main window has been positioned, before showing it.
+    // Never follow later window moves or display-mode changes automatically.
+    const uint32_t refreshHz = CurrentMonitorRefreshRate(window);
+    LRESULT selected = CB_ERR;
+    LRESULT fallback = CB_ERR;
+    bool inserted = false;
+    for (const uint32_t preset : kRefreshPresets) {
+        if (!inserted && refreshHz < preset) {
+            selected = AddReflexRefreshChoice(refreshHz);
+            inserted = true;
+        }
+        const LRESULT index = AddReflexRefreshChoice(preset);
+        if (preset == kDefaultRefreshHz)
+            fallback = index;
+        if (preset == refreshHz) {
+            selected = index;
+            inserted = true;
+        }
+    }
+    if (!inserted)
+        selected = AddReflexRefreshChoice(refreshHz);
+    const LRESULT custom = AddReflexRefreshChoice(0);
+    if (selected < 0)
+        selected = fallback >= 0 ? fallback : custom;
+    if (selected >= 0)
+        SendMessageW(g_app.overrideRefreshChoice, CB_SETCURSEL, selected, 0);
+
+    UpdateReflexLimitSelection();
+    UpdateAcquisitionControls();
+}
+
 bool ParseOverrideFromUi(bool& enabled, uint32_t& frameLimitUs, wchar_t* error, size_t errorCount)
 {
     enabled = Button_GetCheck(g_app.overrideEnable) == BST_CHECKED;
@@ -93,6 +189,11 @@ bool ParseOverrideFromUi(bool& enabled, uint32_t& frameLimitUs, wchar_t* error, 
 
     if (!enabled)
         return true;
+
+    if (g_app.overrideRefreshHz) {
+        frameLimitUs = ReflexIntervalForRefreshRate(g_app.overrideRefreshHz);
+        return true;
+    }
 
     wchar_t fpsText[64]{};
     GetWindowTextW(g_app.overrideFps, fpsText, static_cast<int>(_countof(fpsText)));
@@ -393,11 +494,13 @@ void UpdateAcquisitionControls()
 
     if (g_app.overrideEnable)
         EnableWindow(g_app.overrideEnable, reflexEnabled && !watching);
-    if (g_app.overrideFps) {
-        const bool frameOverrideChecked =
-            g_app.overrideEnable && Button_GetCheck(g_app.overrideEnable) == BST_CHECKED;
-        EnableWindow(g_app.overrideFps, reflexEnabled && !watching && frameOverrideChecked);
-    }
+    const bool frameOverrideChecked =
+        g_app.overrideEnable && Button_GetCheck(g_app.overrideEnable) == BST_CHECKED;
+    const bool frameOverrideEditable = reflexEnabled && !watching && frameOverrideChecked;
+    if (g_app.overrideRefreshChoice)
+        EnableWindow(g_app.overrideRefreshChoice, frameOverrideEditable);
+    if (g_app.overrideFps)
+        EnableWindow(g_app.overrideFps, frameOverrideEditable && !g_app.overrideRefreshHz);
     if (g_app.forceBoost)
         EnableWindow(g_app.forceBoost, reflexEnabled && !watching);
     if (g_app.countReflexSleep)
@@ -877,46 +980,68 @@ void LayoutControls(int clientWidth, int clientHeight)
     if (g_app.arguments)
         MoveWindow(g_app.arguments, kMargin, 90, usableWidth > 50 ? usableWidth : 50, 24, TRUE);
 
+    // Pack the Reflex row using the same measured captions as the FG rows.
+    // If a larger font leaves insufficient room, wrap the two policy checkboxes
+    // rather than clipping them or increasing the established minimum width.
+    const int reflexStartX = kMargin + 18;
+    const int overrideWidth = MeasureInlineCheckboxWidth(g_app.overrideEnable);
+    const int fpsLabelWidth = MeasurePlainLabelWidth(g_app.fpsLabel);
+    const int boostWidth = MeasureInlineCheckboxWidth(g_app.forceBoost);
+    const int sleepWidth = MeasureInlineCheckboxWidth(g_app.countReflexSleep);
+    const int reflexRowWidth = overrideWidth + kOverrideRefreshWidth +
+        kOverrideFpsWidth + fpsLabelWidth + boostWidth + sleepWidth +
+        3 * kInlineGap + 2 * kPolicyGap;
+    const bool wrapReflexPolicies =
+        reflexStartX + reflexRowWidth > clientWidth - kMargin - 10;
+    const int reflexExtraHeight = wrapReflexPolicies ? 28 : 0;
+
     if (g_app.reflexGroup)
         MoveWindow(g_app.reflexGroup, kMargin, kReflexGroupTop,
-            usableWidth, kReflexGroupHeight, TRUE);
+            usableWidth, kReflexGroupHeight + reflexExtraHeight, TRUE);
     if (g_app.reflexProbing)
         MoveWindow(g_app.reflexProbing, kMargin + 14, kReflexGroupTop - 9,
             MeasureGroupHeadingWidth(g_app.reflexProbing), 22, TRUE);
 
-    int reflexX = kMargin + 18;
+    int reflexX = reflexStartX;
     if (g_app.overrideEnable) {
-        const int width = MeasureInlineCheckboxWidth(g_app.overrideEnable);
-        MoveWindow(g_app.overrideEnable, reflexX, 149, width, 22, TRUE);
-        reflexX += width + kInlineGap;
+        MoveWindow(g_app.overrideEnable, reflexX, 149, overrideWidth, 22, TRUE);
+        reflexX += overrideWidth + kInlineGap;
+    }
+    if (g_app.overrideRefreshChoice) {
+        MoveWindow(g_app.overrideRefreshChoice, reflexX, 147,
+            kOverrideRefreshWidth, 220, TRUE);
+        reflexX += kOverrideRefreshWidth + kInlineGap;
     }
     if (g_app.overrideFps) {
         MoveWindow(g_app.overrideFps, reflexX, 148, kOverrideFpsWidth, 24, TRUE);
         reflexX += kOverrideFpsWidth + kInlineGap;
     }
     if (g_app.fpsLabel) {
-        MoveWindow(g_app.fpsLabel, reflexX, 151, kFpsLabelWidth, 20, TRUE);
-        reflexX += kFpsLabelWidth + kPolicyGap;
+        MoveWindow(g_app.fpsLabel, reflexX, 151, fpsLabelWidth, 20, TRUE);
+        reflexX += fpsLabelWidth + kPolicyGap;
     }
+    const int reflexPolicyY = 149 + reflexExtraHeight;
+    if (wrapReflexPolicies)
+        reflexX = reflexStartX;
     if (g_app.forceBoost) {
-        MoveWindow(g_app.forceBoost, reflexX, 149, kForceBoostWidth, 22, TRUE);
-        reflexX += kForceBoostWidth + kPolicyGap;
+        MoveWindow(g_app.forceBoost, reflexX, reflexPolicyY, boostWidth, 22, TRUE);
+        reflexX += boostWidth + kPolicyGap;
     }
     if (g_app.countReflexSleep)
-        MoveWindow(g_app.countReflexSleep, reflexX, 149, kCountSleepWidth, 22, TRUE);
+        MoveWindow(g_app.countReflexSleep, reflexX, reflexPolicyY, sleepWidth, 22, TRUE);
 
     if (g_app.fgGroup)
-        MoveWindow(g_app.fgGroup, kMargin, kFgGroupTop,
+        MoveWindow(g_app.fgGroup, kMargin, kFgGroupTop + reflexExtraHeight,
             usableWidth, kFgGroupHeight, TRUE);
     if (g_app.fgProbing)
-        MoveWindow(g_app.fgProbing, kMargin + 14, kFgGroupTop - 9,
+        MoveWindow(g_app.fgProbing, kMargin + 14, kFgGroupTop + reflexExtraHeight - 9,
             MeasureGroupHeadingWidth(g_app.fgProbing), 22, TRUE);
 
     // Compact one-line FG override layout, including both independent Off/On
     // radio groups. Text-derived widths reclaim the blank areas of fixed slots
     // at the minimum window size while still using the actual UI font.
     int fgX = kMargin + 18;
-    const int fgRowY = 220;
+    const int fgRowY = 220 + reflexExtraHeight;
     const int fgControlHeight = 22;
     const int fgGroupGap = 5;
     const int fgRadioGap = 1;
@@ -958,7 +1083,7 @@ void LayoutControls(int clientWidth, int clientHeight)
     // The multiplier combo only contains 2X-6X; do not reserve room for
     // longer placeholder labels or stretch the row to align with the one above.
     int fgLowerX = kMargin + 18;
-    const int fgLowerY = 250;
+    const int fgLowerY = 250 + reflexExtraHeight;
     const int fgMultiplierComboWidth = 56;
     const int fgOffModeComboWidth = 112;
     const int fgLowerGap = 3;
@@ -996,15 +1121,15 @@ void LayoutControls(int clientWidth, int clientHeight)
             fgControlHeight, TRUE);
 
     if (g_app.presentationGroup)
-        MoveWindow(g_app.presentationGroup, kMargin, kPresentationGroupTop,
+        MoveWindow(g_app.presentationGroup, kMargin, kPresentationGroupTop + reflexExtraHeight,
             usableWidth, kPresentationGroupHeight, TRUE);
     if (g_app.presentationProbing)
-        MoveWindow(g_app.presentationProbing, kMargin + 14, kPresentationGroupTop - 9,
+        MoveWindow(g_app.presentationProbing, kMargin + 14, kPresentationGroupTop + reflexExtraHeight - 9,
             MeasureGroupHeadingWidth(g_app.presentationProbing), 22, TRUE);
 
     // Match the FG multiplier checkbox/dropdown and the gap before FG Off.
     int presentationX = kMargin + 18;
-    const int presentationY = kPresentationGroupTop + 20;
+    const int presentationY = kPresentationGroupTop + reflexExtraHeight + 20;
     if (g_app.presentationSyncOverride) {
         const int width = MeasureInlineCheckboxWidth(g_app.presentationSyncOverride);
         MoveWindow(g_app.presentationSyncOverride, presentationX, presentationY, width, 22, TRUE);
@@ -1032,27 +1157,27 @@ void LayoutControls(int clientWidth, int clientHeight)
     const int watchX = attachX - kAcquisitionGap - kWatchWidth;
     const int launchX = watchX - kAcquisitionGap - kLaunchWidth;
     if (g_app.launch)
-        MoveWindow(g_app.launch, launchX, kAcquisitionTop, kLaunchWidth, 30, TRUE);
+        MoveWindow(g_app.launch, launchX, kAcquisitionTop + reflexExtraHeight, kLaunchWidth, 30, TRUE);
     if (g_app.watch)
-        MoveWindow(g_app.watch, watchX, kAcquisitionTop, kWatchWidth, 30, TRUE);
+        MoveWindow(g_app.watch, watchX, kAcquisitionTop + reflexExtraHeight, kWatchWidth, 30, TRUE);
     if (g_app.attach)
-        MoveWindow(g_app.attach, attachX, kAcquisitionTop, kAttachWidth, 30, TRUE);
+        MoveWindow(g_app.attach, attachX, kAcquisitionTop + reflexExtraHeight, kAttachWidth, 30, TRUE);
 
     // Three status lines share the acquisition-button area. The available label
     // width is bounded by Launch's left edge even at minimum window width.
     const int stateWidth = launchX - kMargin - kAcquisitionStatusGap;
     if (g_app.currentState)
-        MoveWindow(g_app.currentState, kMargin, kReflexStateTop,
+        MoveWindow(g_app.currentState, kMargin, kReflexStateTop + reflexExtraHeight,
             stateWidth > 50 ? stateWidth : 50, 16, TRUE);
     if (g_app.fgState)
-        MoveWindow(g_app.fgState, kMargin, kFgStateTop,
+        MoveWindow(g_app.fgState, kMargin, kFgStateTop + reflexExtraHeight,
             stateWidth > 50 ? stateWidth : 50, 16, TRUE);
     if (g_app.presentState)
-        MoveWindow(g_app.presentState, kMargin, kPresentStateTop,
+        MoveWindow(g_app.presentState, kMargin, kPresentStateTop + reflexExtraHeight,
             stateWidth > 50 ? stateWidth : 50, 16, TRUE);
 
     if (g_app.statusLabel)
-        MoveWindow(g_app.statusLabel, kMargin, kStatusHeadingTop, 180, 20, TRUE);
+        MoveWindow(g_app.statusLabel, kMargin, kStatusHeadingTop + reflexExtraHeight, 180, 20, TRUE);
 
     // Anchor Clear and Word wrap at the right edge. Pack Capture Mode radios
     // immediately to their left using the same tight radio spacing as FG.
@@ -1066,21 +1191,21 @@ void LayoutControls(int clientWidth, int clientHeight)
     const int stateX = rawX - 1 - captureStateWidth;
     const int captureLabelX = stateX - 2 - labelWidth;
     if (g_app.captureModeLabel)
-        MoveWindow(g_app.captureModeLabel, captureLabelX, kStatusHeadingTop, labelWidth, 20, TRUE);
+        MoveWindow(g_app.captureModeLabel, captureLabelX, kStatusHeadingTop + reflexExtraHeight, labelWidth, 20, TRUE);
     if (g_app.captureState)
-        MoveWindow(g_app.captureState, stateX, kStatusHeadingTop - 2, captureStateWidth, 22, TRUE);
+        MoveWindow(g_app.captureState, stateX, kStatusHeadingTop + reflexExtraHeight - 2, captureStateWidth, 22, TRUE);
     if (g_app.captureRaw)
-        MoveWindow(g_app.captureRaw, rawX, kStatusHeadingTop - 2, rawWidth, 22, TRUE);
+        MoveWindow(g_app.captureRaw, rawX, kStatusHeadingTop + reflexExtraHeight - 2, rawWidth, 22, TRUE);
     if (g_app.clearHistory)
-        MoveWindow(g_app.clearHistory, clearX, kStatusHeadingTop - 3, kClearWidth, 24, TRUE);
+        MoveWindow(g_app.clearHistory, clearX, kStatusHeadingTop + reflexExtraHeight - 3, kClearWidth, 24, TRUE);
     if (g_app.wordWrap)
-        MoveWindow(g_app.wordWrap, wrapX, kStatusHeadingTop - 2, wrapWidth, 22, TRUE);
+        MoveWindow(g_app.wordWrap, wrapX, kStatusHeadingTop + reflexExtraHeight - 2, wrapWidth, 22, TRUE);
 
     if (g_app.status) {
-        int statusHeight = clientHeight - kStatusTop - kMargin;
+        int statusHeight = clientHeight - kStatusTop - reflexExtraHeight - kMargin;
         if (statusHeight < 80)
             statusHeight = 80;
-        MoveWindow(g_app.status, kMargin, kStatusTop, usableWidth > 50 ? usableWidth : 50, statusHeight, TRUE);
+        MoveWindow(g_app.status, kMargin, kStatusTop + reflexExtraHeight, usableWidth > 50 ? usableWidth : 50, statusHeight, TRUE);
     }
 }
 
@@ -1303,6 +1428,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         SetChildFont(g_app.overrideEnable, font);
         Button_SetCheck(g_app.overrideEnable, BST_CHECKED);
 
+        g_app.overrideRefreshChoice = CreateWindowExW(0, L"COMBOBOX", L"",
+            WS_CHILD | WS_VISIBLE | WS_VSCROLL | CBS_DROPDOWNLIST,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_OVERRIDE_REFRESH_CHOICE),
+            g_app.instance, nullptr);
+        SetChildFont(g_app.overrideRefreshChoice, font);
+
         g_app.overrideFps = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"158",
             WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_OVERRIDE_FPS), g_app.instance, nullptr);
@@ -1453,8 +1584,15 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 ApplyPolicyToShared(true, false);
             }
             return 0;
+        case IDC_OVERRIDE_REFRESH_CHOICE:
+            if (HIWORD(wParam) == CBN_SELCHANGE) {
+                UpdateReflexLimitSelection();
+                UpdateAcquisitionControls();
+                ApplyPolicyToShared(true, false);
+            }
+            return 0;
         case IDC_OVERRIDE_FPS:
-            if (HIWORD(wParam) == EN_KILLFOCUS &&
+            if (HIWORD(wParam) == EN_KILLFOCUS && !g_app.overrideRefreshHz &&
                 Button_GetCheck(g_app.overrideEnable) == BST_CHECKED) {
                 ApplyPolicyToShared(true, false);
             }
@@ -1628,6 +1766,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
         return 1;
 
     CenterWindowOnChosenMonitor(window);
+    InitializeReflexLimitChoice(window);
     ShowWindow(window, showCommand);
     UpdateWindow(window);
 

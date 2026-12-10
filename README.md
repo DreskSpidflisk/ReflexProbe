@@ -45,8 +45,8 @@ Full measurements, exceptions, and per-game evidence: **[Test findings](docs/Tes
 | Capability | Behavior |
 | --- | --- |
 | **Reflex observation** | Original and forwarded **Off / On / On + Boost** settings through modern Streamline, legacy Streamline 1.x, and native NVAPI D3D. |
-| **Frame-limit override** | Substitute a user-selected FPS limit via `frameLimitUs` or NVAPI `minimumIntervalUs`; **0** forces no explicit interval. The configured limit can remain effective even when Reflex Low Latency is Off. |
-| **Force Boost** | Forward ordinary **On** as **On + Boost**; preserve Off and already-Boosted requests. |
+| **Frame-limit override** | Checked by default. Select a refresh-rate preset or **Custom** FPS via `frameLimitUs` or NVAPI `minimumIntervalUs`; custom **0** forces no explicit interval. The configured limit can remain effective even when Reflex Low Latency is Off. |
+| **Force Boost** | Checked by default. Forward ordinary **On** as **On + Boost**; preserve Off and already-Boosted requests. |
 | **Reflex Sleep counting** | Optional acquisition-time wrapping of supported Streamline/NVAPI Sleep calls; **not implemented for Streamline 1.x**. |
 
 ### DLSS Frame Generation probing
@@ -55,11 +55,11 @@ Full measurements, exceptions, and per-game evidence: **[Test findings](docs/Tes
 | --- | --- |
 | **FG SetOptions** | Observe `slDLSSGSetOptions` original/forwarded mode, frame count, multiplier, flags, and result. Independent of Reflex probing. |
 | **FG GetState** | Optional acquisition-time interception of `slDLSSGGetState` for capability/status and frame-presentation telemetry. Off by default; when off the genuine function pointer is preserved. |
-| **Force Auto to On** | Forward an `Auto` request as `On`. |
-| **Override FG Off** | Experimental game-requested **Off → active** override: **After success** (default) or **Always**. The checkbox starts unchecked. [History rules below](#experimental-fg-off-override). |
+| **Force Auto to On** | Checked by default; forward an `Auto` request as `On` when FG probing is enabled. |
+| **Override FG Off** | Experimental game-requested **Off → active** override: **After success** (default) or **Always**. The checkbox starts checked; FG probing itself is off by default. [History rules below](#experimental-fg-off-override). |
 | **Override FG multiplier** | Fixed **2X–6X** (generated count 1–5); the override takes precedence over the game's or stored count. Checkbox off and choice **2X** by default. Does not independently enable FG or change Dynamic mode. |
-| **Override menu detection** | Force fullscreen-menu-detection flag **0x10**; the default choice is **Off** but its checkbox starts unchecked. |
-| **Override FG resource retention** | Force flag **0x08**; the default choice is **On** but its checkbox starts unchecked. Other flag bits are preserved. |
+| **Override menu detection** | Force fullscreen-menu-detection flag **0x10**; the checkbox starts checked with **Off** selected (applies only with FG probing enabled). |
+| **Override FG resource retention** | Force flag **0x08**; the checkbox starts checked with **On** selected (applies only with FG probing enabled). Other flag bits are preserved. |
 | **Detailed FG diagnostics** | Compact or full SetOptions presentation in State changes mode; Raw debug is always detailed. GetState comparison excludes transient presentation counts. |
 | **FG status label** | Displays last **forwarded** FG mode, multiplier and menu flag; GetState calls do not change it. |
 
@@ -97,11 +97,11 @@ Open `ReflexProbe.sln` and build **Debug x64** or **Release x64**. Both projects
 ## Usage
 
 1. Start `ReflexProbe.exe` and select the **actual x64 game executable**, not a launcher wrapper.
-2. Enable **Reflex probing**, **DLSS Frame Generation probing**, **DXGI Presentation probing**, or any selected combination. Configure the desired overrides and optional Sleep counting / FG GetState interception. The FG Off dropdown defaults to **After success**; all override checkboxes begin unchecked.
+2. Enable **Reflex probing**, **DLSS Frame Generation probing**, **DXGI Presentation probing**, or any selected combination. Configure the desired overrides and optional Sleep counting / FG GetState interception. Reflex probing, its explicit limit and Force Boost start enabled. FG and DXGI probing start disabled; enabling FG probing activates the selected default policies (Auto to On, Off override **After success**, menu detection Off and resource retention On). FG multiplier and DXGI overrides start unchecked.
 3. Use **Launch + Inject**, **Watch + Inject**, or **Attach**. Watch is usually best for launcher-driven games or startup-only setters; Attach cannot recover calls already made or function pointers already cached. Probe selection, Sleep counting, and FG GetState interception are locked for the acquisition; applicable override policies can change live and affect the next game SetOptions call.
 4. Observe the **requested → forwarded** values and API result codes. **State changes** is the compact default; **Raw debug** records each event in a bounded RAM ring. **Clear**, available while idle, resets the visible history, frees raw capture, and reprints startup diagnostics without disk logging.
 
-Reflex FPS targets use `frameLimitUs = round(1,000,000 / FPS)` (165 FPS → 6061 µs); enabling a literal **0** forces zero. The FPS field begins at **158** with its override unchecked. A successful setter does not necessarily govern presentation.
+Refresh-rate presets use the empirically observed NVIDIA under-refresh formula `frameLimitUs = round(1,000,000 / Hz + 1,000,000 / 3600)` (240 Hz → 4444 µs). The initial preset is the current configured refresh rate of the controller's monitor (165 Hz fallback); detection runs once at startup. The FPS field displays the effective target and is editable only in **Custom** mode, which preserves the last custom entry. Custom targets retain `frameLimitUs = round(1,000,000 / FPS)` (165 FPS → 6061 µs); custom **0** forces zero. A successful setter does not necessarily govern presentation.
 
 ## Observed behavior
 

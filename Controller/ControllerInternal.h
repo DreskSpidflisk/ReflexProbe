@@ -62,7 +62,8 @@ enum ControlId : int {
     IDC_PRESENTATION_SYNC_CHOICE,
     IDC_PRESENTATION_TEARING_OVERRIDE,
     IDC_PRESENTATION_TEARING_OFF,
-    IDC_PRESENTATION_TEARING_ON
+    IDC_PRESENTATION_TEARING_ON,
+    IDC_OVERRIDE_REFRESH_CHOICE
 };
 
 struct FgPolicy {
@@ -165,7 +166,10 @@ struct AppState {
     HWND fgGetState = nullptr;
     HWND fgDetailedDiagnosticsControl = nullptr;
     HWND overrideEnable = nullptr;
+    HWND overrideRefreshChoice = nullptr;
     HWND overrideFps = nullptr;
+    uint32_t overrideRefreshHz = 0; // 0 = Custom FPS
+    wchar_t customOverrideFps[64] = L"158";
     HWND fpsLabel = nullptr;
     HWND forceBoost = nullptr;
     HWND countReflexSleep = nullptr;
