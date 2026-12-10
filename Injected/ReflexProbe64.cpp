@@ -655,10 +655,13 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
     auto d = NewFgInput(ReflexProbeProtocol::FgInputTag);
     d.viewport = static_cast<uint32_t>(viewport);
     InspectFgTags(d, tags, count);
-    if (d.viewport == 0 && (d.tagMask & 0x02u) &&
+    const bool motion = d.tagMask == 0x02u;
+    const bool depth = d.tagMask == 0x01u;
+    if (d.viewport == 0 &&
         g_zeroMotionNativeOn.load(std::memory_order_acquire) &&
-        ExperimentalZeroMotion::Enabled()) {
-        if (auto* texture = ExperimentalZeroMotion::Select(tags, count, cmd, d)) {
+        ((motion && ExperimentalZeroMotion::Enabled()) ||
+         (depth && ExperimentalZeroMotion::DepthEnabled()))) {
+        if (auto* texture = ExperimentalZeroMotion::Select(tags, count, cmd, d, depth)) {
             sl::Resource replacement(sl::ResourceType::eTex2d, texture, nullptr, nullptr,
                 static_cast<uint32_t>(D3D12_RESOURCE_STATE_COPY_SOURCE));
             replacement.width = d.zeroMotionWidth;
@@ -666,7 +669,7 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
             replacement.nativeFormat = d.zeroMotionFormat;
             replacement.mipLevels = replacement.arrayLayers = 1;
             replacement.flags = 0;
-            sl::ResourceTag tag(&replacement, sl::kBufferTypeMotionVectors,
+            sl::ResourceTag tag(&replacement, tags[0].type,
                 sl::ResourceLifecycle::eOnlyValidNow, &tags[0].extent);
             const auto result = real(viewport, &tag, 1, cmd);
             // Report the original metadata plus substitution status and the real

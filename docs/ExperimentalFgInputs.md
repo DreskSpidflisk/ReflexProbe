@@ -99,3 +99,34 @@ forwarding. The .50 change admits RGBA16F without changing the texture
 format, upload algorithm, or any other eligibility guard. All four channels
 of the substitute are zero; semantics of the original extra channels are
 not established. Runtime initialization and substitution remain unverified.
+
+
+## Second positive control (.51, protocol 19)
+
+The .50 capture at 01:19:28–01:19:53 contained 384 equivalent applied
+RGBA16F 1280x720 zero-motion substitutions, successful tag returns, and
+normal exit. The ~15 application frames/sec with the 4X/~59 FPS settings
+remained consistent with active FG; the tester noticed no visual degradation.
+The capture does not directly count generated presentations.
+
+To add flat depth, set both variables in the target's batch launcher:
+```bat
+set "REFLEXPROBE_EXPERIMENT_ZERO_MOTION=1"
+set "REFLEXPROBE_EXPERIMENT_FLAT_DEPTH=1"
+```
+The new flag requires the original opt-in. It substitutes only the single
+volatile kBufferTypeDepth tag on the same native-On viewport, not linear
+depth, other tag types, or missing tags. Constant normalized depth is 0.5
+(approximately 0.5 for R16_UNORM), avoiding either depth-range endpoint.
+Constants, depthInverted, color tags and frame tokens remain untouched.
+A second independent bounded allocation slot reuses the existing upload and
+fence path for R32_FLOAT, R16_FLOAT and R16_UNORM. D32_FLOAT/D16_UNORM
+and their depth-stencil-capable single-plane typeless resources instead use
+a private DSV clear followed by transition to COPY_SOURCE and fence completion.
+Other formats, including combined depth/stencil formats, pass through;
+original metadata and actual return code remain in the log, with
+flatDepth=applied/unsupported/init-failed/mismatch/busy. Existing zeroMV
+status remains separate by tag type; no protocol layout changes.
+As before, other SL features may consume these resources; startup-only test.
+There is no claim that constant depth is geometrically correct, and no
+claim that the new branch is native-build or runtime verified.
