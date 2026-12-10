@@ -956,3 +956,53 @@ per-evaluation indices. Advertised 6X is not independently verified
 as temporally distinct; code comments describe MFG midpoint issues.
 GPL/MIT mixed licensing, research reference only, no implementation
 copied into ReflexProbe.
+
+
+## .65 first synthetic result (December 10)
+
+14:55:57–14:56:37, Raw debug, protocol 23. Complete capture
+parsed: 16822 physical lines, 16736 recorded API calls, all
+result 0; no reported overruns, exit 0. Preparation succeeded.
+2830 FG setters, 3635 GetState, 8 Reflex setters, 7071 tokens
+(including 421 synthetic lookups), 1204 constants (783 native,
+421 synthetic), 1988 tags (1567 native, 421 synthetic).
+All 421 synthetic sequences succeeded. Frame ranges 1831,
+2664–2735, 2737–3084 (1, 72, 348). Three synthetic reset=1
+events, 418 reset=0. Each synthetic tag's next GetState reports
+two presentations and status 0x2. All setters forwarded On/2X.
+
+| Original mode | Setter range |
+| --- | --- |
+| Off | 1–921 |
+| On | 922–1575 |
+| Off | 1576–1908 |
+| On | 1909–2037 |
+| Off | 2038–2830 |
+
+GetState totals: 774 On/2/status0, 10 On/1/status0,
+2006 Off/1/status0, 424 Off/1/status2, 421 Off/2/status2.
+No common-constants-invalid status reported. SDK 2.9.0 and
+2.14.1 sl_dlss_g.h both define bit 1 as
+eFailReflexNotDetectedAtRuntime. Reflex Off #5 at 14:56:22
+and #8 at 14:56:25 precede the synthetic sequences; native
+On restored between them. Positive runtime presentation
+evidence, not proof of distinct generated images or visual
+quality; tester visual confirmation pending. Final 348-frame
+sequence ends at capture end, not the 600 attempt limit.
+
+## .66 independent Reflex retention control
+
+Optional REFLEXPROBE_EXPERIMENT_DEADZONE_KEEP_REFLEX=1 requires
+both Deadzone experiment flags and FG input tracing. Only modern
+Reflex SetOptions is affected. Learn a successful native On or
+On+Boost request; subsequently convert Off to On, then apply the
+existing Force Boost policy. Do not alter initial startup Off.
+Clear authorization on failed Reflex setter. This retains Reflex
+mode requests for the rest of the opted-in session; it is not a
+general-purpose UI override and cannot force the engine to keep
+calling Reflex sleep/markers. Existing capture reports original
+and effective mode. No changes to synthetic input timing, budget,
+formats, native tags or protocol layout. This isolates the effect
+of preserving Reflex options on the observed status bit; no
+promise that it will clear the bit or fill missing-token intervals.
+Native compilation and runtime unverified.

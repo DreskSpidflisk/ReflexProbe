@@ -37,6 +37,20 @@ inline bool ContinueEnabled()
     return enabled;
 }
 
+// Independent control: retain a successful native Reflex activation when
+// Deadzone subsequently asks for Off. Never force initial startup activation.
+inline bool KeepReflexEnabled()
+{
+    static const bool enabled = [] {
+        wchar_t value[2]{};
+        return ContinueEnabled() &&
+            GetEnvironmentVariableW(L"REFLEXPROBE_EXPERIMENT_DEADZONE_KEEP_REFLEX", value, 2) == 1 &&
+            value[0] == L'1';
+    }();
+    return enabled;
+}
+inline std::atomic<bool> g_reflexWasActive{false};
+
 // Separate private texture slots and one preparation attempt per process.
 // These objects are never shared with the Cyberpunk experiment.
 inline ExperimentalZeroMotion::TextureSlot g_depth, g_motion;

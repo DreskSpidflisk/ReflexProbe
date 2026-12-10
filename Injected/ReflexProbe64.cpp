@@ -1700,12 +1700,21 @@ sl::Result HookReflexSetOptions(const sl::ReflexOptions& options)
 
     sl::ReflexOptions forwarded = options;
     const LONG requestedMode = static_cast<LONG>(options.mode);
-    const LONG effectiveMode = ApplyConfiguredModeOverride(requestedMode);
+    const bool keepReflex = IsFgInputTraceEnabled() && ExperimentalDeadzone::KeepReflexEnabled();
+    const bool retain = keepReflex && requestedMode == 0 &&
+        ExperimentalDeadzone::g_reflexWasActive.load(std::memory_order_acquire);
+    const LONG effectiveMode = ApplyConfiguredModeOverride(retain ? 1 : requestedMode);
     const uint32_t effectiveUs = ApplyConfiguredOverride(options.frameLimitUs);
     forwarded.mode = static_cast<sl::ReflexMode>(effectiveMode);
     forwarded.frameLimitUs = effectiveUs;
 
     const sl::Result result = real(forwarded);
+    if (keepReflex) {
+        if (result != sl::Result::eOk)
+            ExperimentalDeadzone::g_reflexWasActive.store(false, std::memory_order_release);
+        else if (requestedMode == 1 || requestedMode == 2)
+            ExperimentalDeadzone::g_reflexWasActive.store(true, std::memory_order_release);
+    }
     PublishSettingsEvent(ReflexProbeProtocol::ReflexBackendModernSetOptions,
         requestedMode, effectiveMode, options.frameLimitUs, effectiveUs,
         static_cast<LONG>(result));
