@@ -773,3 +773,44 @@ blocks submission, investigate that separately; do not add both
 flags in the first comparison. This is a native-input strategy,
 not proof of success before the test. Retain synthetic preparation
 as an independent experiment for titles lacking such a switch.
+
+
+## Deadzone .63 Raw debug baseline before force-tagging
+
+December 10, 13:15:32–13:16:18, protocol 22. Complete pasted log
+parsed (21639 physical lines, 21557 API calls, all result 0, no
+reported transport overruns or retention loss, exit 0). Preparation
+successful, no synthetic submissions. 3663 setters, 4469 GetState,
+14 Reflex setters, 9786 token requests, 1208 constants, 1208 four-tag
+batches, 1209 two-tag batches. Original mode intervals:
+
+| Setter ordinals | Original mode | Constants associated with next setter |
+| --- | --- | ---: |
+| 1–1321 | Off | 0 |
+| 1322–1930 | On | 609 |
+| 1931–2000 | Off | 0 |
+| 2001–2599 | On | 599 |
+| 2600–3663 | Off | 0 |
+
+Every constants submission's frame index equals the immediately
+preceding captured token request's returned frame index. All 609
+first-interval constants frame indices equal the next setter ordinal;
+all 599 second-interval constants frame indices are exactly 255
+greater than the next setter ordinal. These are observed associations,
+not a guaranteed API contract. Frame tokens can move backward and
+forward among nearby frame indices.
+
+Between setters #1930 at 13:15:56 and #1931 at 13:15:59:
+298 GetState calls (one reporting two presentations, then 297
+reporting one), 768 token requests, five Reflex setters, one trailing
+two-tag batch, no constants or four-tag batches, and no FG setters.
+The application-supplied GetState options eventually request Off.
+This confirms a gap in setter traffic while observed FG output stops;
+it is not proof of the internal reason. A synthetic continuation
+triggered exclusively by FG setters would not cover that gap.
+The tester also reports returning to the main menu leaves FG inactive.
+
+Next comparison remains -slforcetagging with normal Always override
+and input tracing, without synthetic submission. No new binary needed.
+The UE force-tagging mechanism is an engine/plugin-specific option,
+not a replacement for the general synthetic research path.
