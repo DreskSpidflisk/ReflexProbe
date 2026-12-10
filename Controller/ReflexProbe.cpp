@@ -1741,6 +1741,49 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
+// Escape is a local controller shortcut, not a global hotkey. Defer to
+// controls and native UI interactions which may need to consume Escape.
+bool ShouldCloseOnEscape(HWND window, const MSG& message)
+{
+    if (message.message != WM_KEYDOWN || message.wParam != VK_ESCAPE ||
+        (message.lParam & (1L << 30)) != 0) // Ignore auto-repeat.
+        return false;
+    if (GetForegroundWindow() != window || !IsWindowEnabled(window) ||
+        (GetKeyState(VK_CONTROL) & 0x8000) ||
+        (GetKeyState(VK_SHIFT) & 0x8000) ||
+        (GetKeyState(VK_MENU) & 0x8000))
+        return false;
+
+    GUITHREADINFO gui{};
+    gui.cbSize = sizeof(gui);
+    if (!GetGUIThreadInfo(GetCurrentThreadId(), &gui) ||
+        gui.hwndActive != window || gui.hwndCapture ||
+        (gui.flags & (GUI_INMENUMODE | GUI_SYSTEMMENUMODE |
+                      GUI_POPUPMENUMODE | GUI_INMOVESIZE)))
+        return false;
+
+    const HWND focus = gui.hwndFocus;
+    if (!focus || message.hwnd != focus)
+        return false;
+    if (focus == window)
+        return true;
+    if (!IsChild(window, focus))
+        return false;
+
+    wchar_t className[64]{};
+    if (!GetClassNameW(focus, className, static_cast<int>(_countof(className))))
+        return false;
+    const LONG_PTR style = GetWindowLongPtrW(focus, GWL_STYLE);
+    if (_wcsicmp(className, L"EDIT") == 0)
+        return (style & ES_READONLY) != 0; // Log only; never close during editing.
+    if (_wcsicmp(className, L"COMBOBOX") == 0)
+        return (style & CBS_DROPDOWNLIST) == CBS_DROPDOWNLIST &&
+            !SendMessageW(focus, CB_GETDROPPEDSTATE, 0, 0);
+    // Current non-editing controls. Unknown future controls keep Escape.
+    return _wcsicmp(className, L"BUTTON") == 0 ||
+           _wcsicmp(className, L"STATIC") == 0;
+}
+
 void CenterWindowOnChosenMonitor(HWND window)
 {
     RECT windowRect{};
@@ -1805,6 +1848,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
 
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        if (ShouldCloseOnEscape(window, message)) {
+            SendMessageW(window, WM_CLOSE, 0, 0);
+            continue;
+        }
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
