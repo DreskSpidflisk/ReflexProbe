@@ -329,3 +329,48 @@ recursion or missing trace coverage. No Steam-specific code or
 behavior changes for this comparison. Lower multipliers can be
 tested separately afterward. Fixed resource format/size, per-interval
 budget and Cyberpunk-only scope remain experimental.
+
+
+## Steam overlay corroboration and live multiplier changes (.57)
+
+The initial Steam comparison omitted the target environment flags;
+do not classify it as a Steam compatibility failure. Repeated
+comparison with the flags enabled succeeded according to the tester:
+Steam overlay reported DLSS FG almost all the time after startup,
+including menus, with generally acceptable quality except rapid
+mouse scrubbing. Subjectively preferable in several ways to driver FG;
+no controlled comparative latency or image-quality measurement.
+
+Retained capture 02:56:58–02:58:32: 13,896,917 bytes, 108,019 lines,
+108,000 recorded API results, all zero. 5,142 synthetic submissions,
+20,476 original tag calls, 1,575 each motion/depth preparations and
+1,576 HUDless observations, zero native substitutions. Normal exit.
+Startup header discarded by rolling display, so build identity and
+initial coverage not independently verifiable from this paste.
+Transport overrun at 02:58:21 lost 2,824 calls; raw retention limit
+reached at 02:58:23. All counts refer only to retained evidence.
+
+With 6338 us / 157.778 FPS cap and Always override:
+* #2229–4654: Off to On 2X, 2426 setters, first 1800 synthetic
+  submissions, last at 02:57:31. Cadence 78–79/sec until budget
+  exhausted, then as high as 158/sec. 626 subsequent setters
+  without synthetic submissions.
+* #5296–7020: Off to On, 841 synthetic at 2X, 624 at 3X,
+  260 at 4X. Cadence settles near 79, 53, 39–40/sec respectively,
+  but also returns to 157–158/sec briefly at 2X and 3X despite
+  continuing successful synthetic calls.
+* #7122–8801: Off to On, 1077 recorded synthetic calls at 4X,
+  367 at 2X; 236 setter indices absent in transport gap.
+  4X cadence 39–40/sec through 02:58:14, then often near
+  158/sec despite synthetic submissions, before changing to 2X
+  and settling near 78–79/sec again.
+* #8852–9024: Off to On 2X, 173 synthetic calls, normal exit.
+Native On intervals still forward original resources unmodified.
+
+Steam compatibility demonstrated for this run. Live multiplier
+changes produce expected stable cadence in synthetic phases.
+Continuity is not literally uninterrupted: first budget cutoff
+and additional native-rate excursions even with successful tags.
+No timestamped overlay capture or GetState results in retained
+portion to resolve those excursions; investigate separately.
+Retain .57 behavioral baseline; no code changes in this commit.
