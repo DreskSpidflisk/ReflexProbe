@@ -437,3 +437,39 @@ state changes, no env flags. Look for early direct PE verification,
 dynamic hook armed, and actual input events. Native compile/runtime
 unverified. Export identity is not a guarantee against inline
 detours; the existing recursion guard remains essential.
+
+
+## Deadzone resource capture established (.59) and detail decoder (.60)
+
+.59 capture 03:30:21–03:31:15, 499,115 bytes / 3481 lines.
+All five input wrappers armed via dynamic resolver with early PE
+verification; frame token caller exclusion also observed (the
+eligible request was wrapped). Normal exit, all displayed results
+zero. 7869 frame-token calls and 1653 constants calls (including
+state repeats), 3306 explicitly displayed tag calls plus one
+reported equivalent tag call. Every displayed tag call uses
+viewport 1; 1653 batches of four and 1653 batches of two.
+All were entirely uninspected by the existing decoder. Native
+constants viewport 1 version 2 reset 0 camera motion 1 depth
+inverted 1. Tags disappear from displayed Off intervals and
+resume with native On. State-change grouping does not establish
+exact per-frame tag absence; raw capture needed if ambiguous.
+Reflex Off accompanies later FG Off intervals. No synthetic
+continuity attempted.
+
+NVIDIA public v2.9.0 and v2.14.1 sl_core_types.h / sl_struct.h
+declare ResourceTag and Resource v1 and identical ResourceTag
+layout. Do not infer an ABI mismatch or absent resources solely
+from the mask. .60 adds Deadzone-only first-four-tag descriptor
+metadata (version, first GUID word, type, lifecycle, resource
+version/GUID, native presence, descriptor format/dimensions/state
+and extent). Validate full known GUID and version before reading
+fields or continuing the array; no native object dereference or
+GPU query. Unknown fields print UINT32_MAX. Native descriptor
+format/dimensions may be unset for D3D12; not GetDesc results.
+No changes to existing tag mask or forwarding/substitution behavior.
+State-change grouping now includes count to separate alternating
+two- and four-tag batches. Protocol 21; rebuild both. Same Watch
+test, no env flags; short raw capture preferred to verify per-frame
+resource disappearance if needed, state changes sufficient for
+metadata. Native compilation and runtime unverified.

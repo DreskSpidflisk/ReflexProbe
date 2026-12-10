@@ -593,11 +593,59 @@ uint32_t FgTagBit(sl::BufferType type)
     }
 }
 
+// Deadzone-only observation. Do not guess array stride from an unknown
+// tag version or query a game-owned native GPU object. The two public SDKs
+// (2.9.0 and 2.14.1) use the same v1 ResourceTag layout.
+void InspectDeadzoneTagDetails(ReflexProbeProtocol::FgInputData& d,
+                               const sl::ResourceTag* tags, uint32_t count)
+{
+    using namespace ReflexProbeProtocol;
+    static const bool enabled = g_shared &&
+        _wcsicmp(PathFileName(g_shared->targetPath), L"DeadzoneSteam-Win64-Shipping.exe") == 0;
+    if (!enabled || !tags)
+        return;
+    const uint32_t limit = count < kFgTagDetailLimit ? count : kFgTagDetailLimit;
+    for (uint32_t i = 0; i < limit; ++i) {
+        auto& out = d.details[i];
+        out.tagVersion = out.tagGuidFirst = out.type = out.lifecycle = kFgInputUnknown;
+        out.resourceVersion = out.resourceGuidFirst = out.nativePresent = kFgInputUnknown;
+        out.format = out.width = out.height = out.state = kFgInputUnknown;
+        out.extentWidth = out.extentHeight = kFgInputUnknown;
+        ++d.detailCount;
+        const auto& tag = tags[i];
+        out.tagVersion = static_cast<uint32_t>(tag.structVersion);
+        out.tagGuidFirst = tag.structType.data1;
+        if (tag.structType != sl::ResourceTag::s_structType ||
+            tag.structVersion != sl::kStructVersion1)
+            break;
+        out.type = static_cast<uint32_t>(tag.type);
+        out.lifecycle = static_cast<uint32_t>(tag.lifecycle);
+        out.extentWidth = tag.extent.width;
+        out.extentHeight = tag.extent.height;
+        if (!tag.resource) {
+            out.nativePresent = 0;
+            continue;
+        }
+        const auto& resource = *tag.resource;
+        out.resourceVersion = static_cast<uint32_t>(resource.structVersion);
+        out.resourceGuidFirst = resource.structType.data1;
+        if (resource.structType != sl::Resource::s_structType ||
+            resource.structVersion != sl::kStructVersion1)
+            continue;
+        out.nativePresent = resource.native ? 1u : 0u;
+        out.format = resource.nativeFormat;
+        out.width = resource.width;
+        out.height = resource.height;
+        out.state = resource.state;
+    }
+}
+
 void InspectFgTags(ReflexProbeProtocol::FgInputData& d, const sl::ResourceTag* tags,
                    uint32_t count)
 {
     d.count = count;
     d.uninspected = count;
+    InspectDeadzoneTagDetails(d, tags, count);
     if (!tags)
         return;
     constexpr uint32_t maxTags = 256;

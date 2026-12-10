@@ -10,7 +10,7 @@
 namespace ReflexProbeProtocol {
 
 constexpr uint32_t kMagic = 0x31505246; // "FRP1" little-endian.
-constexpr uint32_t kVersion = 20;
+constexpr uint32_t kVersion = 21;
 constexpr uint32_t kEventCapacity = 4096;
 constexpr uint32_t kPathChars = 1024;
 constexpr uint32_t kVersionChars = 64;
@@ -18,7 +18,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-10.59-fg-early-export-verification";
+constexpr wchar_t kBuildTag[] = L"2026-12-10.60-fg-deadzone-tag-metadata";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -135,12 +135,22 @@ enum ZeroMotionStatus : uint32_t {
     ZeroMotionDisabled, ZeroMotionApplied, ZeroMotionUnsupported,
     ZeroMotionInitFailed, ZeroMotionMismatch, ZeroMotionBusy, ZeroMotionSynthetic, ZeroMotionPrepared
 };
+constexpr uint32_t kFgTagDetailLimit = 4;
+// Descriptor metadata only; no native pointer or resource contents leave the target.
+struct FgTagDetail {
+    uint32_t tagVersion, tagGuidFirst, type, lifecycle;
+    uint32_t resourceVersion, resourceGuidFirst, nativePresent;
+    uint32_t format, width, height, state;
+    uint32_t extentWidth, extentHeight;
+};
 struct FgInputData {
     uint32_t api, viewport, frame, version, count;
     uint32_t tagMask, nonNullMask, nullMask;
     uint32_t nowMask, evaluateMask, presentMask, uninspected;
     uint32_t reset, cameraMotion, depthInverted, loaded;
     uint32_t zeroMotionStatus, zeroMotionHr, zeroMotionFormat, zeroMotionWidth, zeroMotionHeight;
+    uint32_t detailCount;
+    FgTagDetail details[kFgTagDetailLimit];
 };
 
 struct ReflexEvent {

@@ -736,6 +736,17 @@ void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t 
             event.sequence, FgInputApiName(d.api), viewport, frame, d.count,
             d.tagMask, d.nonNullMask, d.nullMask, d.nowMask, d.evaluateMask,
             d.presentMask, d.uninspected, event.result);
+        for (uint32_t i = 0; i < d.detailCount && i < kFgTagDetailLimit; ++i) {
+            const auto& t = d.details[i];
+            const size_t used = wcslen(line);
+            if (used >= count || count - used < 220)
+                break;
+            swprintf_s(line + used, count - used,
+                L" t%u[v=%u g=%08X id=%u life=%u rv=%u rg=%08X n=%u fmt=%u %ux%u st=%08X ext=%ux%u]",
+                i, t.tagVersion, t.tagGuidFirst, t.type, t.lifecycle,
+                t.resourceVersion, t.resourceGuidFirst, t.nativePresent,
+                t.format, t.width, t.height, t.state, t.extentWidth, t.extentHeight);
+        }
         if (d.zeroMotionStatus != ZeroMotionDisabled) {
             const wchar_t* status = L"unknown";
             switch (d.zeroMotionStatus) {
@@ -797,7 +808,7 @@ void HandleFgInputEvent(const CapturedReflexEvent& event)
         }
         const auto& previous = run.event.fgInput;
         if (previous.api != d.api || previous.viewport != d.viewport ||
-            previous.tagMask != d.tagMask)
+            previous.tagMask != d.tagMask || previous.count != d.count)
             continue;
         auto oldState = previous;
         auto newState = d;
@@ -821,14 +832,14 @@ void HandleFgInputEvent(const CapturedReflexEvent& event)
     *available = {};
     available->used = true;
     available->event = event;
-    wchar_t line[512]{};
+    wchar_t line[1536]{};
     FormatFgInputEvent(event, line, _countof(line));
     AppendDisplayLineAtQpc(line, event.qpc);
 }
 
 bool AppendCapturedEventToBuffer(TextBuffer& buffer, const CapturedReflexEvent& event, bool newState)
 {
-    wchar_t line[512]{};
+    wchar_t line[1536]{};
     if (event.kind == ReflexProbeProtocol::FgInputEvent) {
         FormatFgInputEvent(event, line, _countof(line));
         return AppendTextBufferLineAtQpc(buffer, line, event.qpc);
