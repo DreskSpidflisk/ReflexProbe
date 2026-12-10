@@ -1150,3 +1150,65 @@ re-enter gameplay and repeat. Budget remains finite;
 at about 79 rendered frames/sec it permits roughly 152
 seconds of cumulative synthetic activity, not wall-clock
 session time. Native compile/runtime unverified.
+
+
+## .68 successful extended Deadzone continuity (December 10)
+
+15:29:19 injection; final captured API call 15:30:28; exit 0
+15:30:31. Protocol 23, Raw debug, 38705 physical lines,
+38618 API calls, all result 0, no reported transport/retention
+loss. 4968 setters (839 initial Off, 1369 On, 2760 subsequent
+Off), 5795 GetState, 20 Reflex setters, 18213 token requests
+(15455 native, 2758 synthetic), 4126 constants (1368 native,
+2758 synthetic), 5496 tags (2738 native, 2758 synthetic).
+Private preparation successful. Render-side tid 11532, other
+tid 10080. Six subsequent Reflex Off requests forwarded
+On+Boost. All 5795 GetState statuses zero. Each of the 2758
+synthetic sequences was followed by a GetState with two
+presentations. 2730 same-thread associations, 28 alternative
+source, two synthetic reset=1. Budget used 2758/12000.
+Tester confirmed all tested menus maintained visually acceptable
+2X FG, barely noticed an artifact; higher multipliers pending.
+
+| Native Off setter interval | Synthetic sequences | Other-thread | GetState 1 | GetState 2 |
+| --- | ---: | ---: | ---: | ---: |
+| 1–839 (initial) | 0 | 0 | 1133 | 0 |
+| 1596–2533 | 938 | 5 | 0 | 939 |
+| 2676–3065 | 390 | 5 | 0 | 390 |
+| 3244–3404 | 160 | 3 | 1 | 160 |
+| 3516–3891 | 376 | 5 | 0 | 376 |
+| 4049–4285 | 237 | 5 | 0 | 237 |
+| 4311–4968 | 657 | 5 | 95 | 657 |
+
+Grouping by preceding setter, excluding startup GetState
+before first setter. 2758/2760 post-native-Off setters
+received synthetic inputs. Two missed setters are not a
+persistent dropout. Final interval includes 94 single-
+presentation GetState calls during a short setter-free
+interruption: between #4504 and #4505 there are 18, then
+between #4505 and #4506 there are 76; #4505 itself submits
+frame 4758 successfully via fallback and its next GetState
+reports two. #4506 resumes normal synthetic submission at
+4759. Cause of interruption not established; no focus events
+recorded. Other two single-presentation GetState calls are
+#3977 and #5044 on transitions. Last frame 5221 synthetic
+accepted and GetState #5795 reports two/status0. This is
+strong positive evidence for practical 2X continuity, not
+proof of uninterrupted interpolation at every presentation,
+arbitrary resolutions, indefinite runtime or higher multipliers.
+
+## .69 remove artificial Deadzone attempt budget
+
+Remove both session-count termination checks and the numeric
+limit, retaining the diagnostic attempt counter as uint64_t.
+No other behavioral changes: all four existing gates,
+same-thread preference, guarded other-thread fallback,
+native input forwarding, Reflex retention, API-failure and
+unload stops, private texture preparation and fixed-size
+resource constraints remain. No per-frame allocation added,
+no protocol change. Cyberpunk experiment retains its own
+existing cap; not changed in this Deadzone-only commit.
+Native compilation/runtime unverified. Next substantive
+test is higher supported multipliers (3X/4X), not another
+arbitrary endurance target. Keep resolution unchanged until
+resource invalidation/recreation is addressed.

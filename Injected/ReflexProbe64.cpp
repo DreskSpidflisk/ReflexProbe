@@ -917,8 +917,7 @@ void ContinueDeadzoneInputs(const sl::ViewportHandle& viewport,
         return;
     }
     if (!f.armed || nativeConstants || nativeTags ||
-        data.mode != static_cast<uint32_t>(sl::DLSSGMode::eOff) ||
-        dz::g_attempts.load(std::memory_order_relaxed) >= dz::kAttemptLimit)
+        data.mode != static_cast<uint32_t>(sl::DLSSGMode::eOff))
         return;
 
     // A fresh same-thread observation always takes precedence. Otherwise,
@@ -944,8 +943,7 @@ void ContinueDeadzoneInputs(const sl::ViewportHandle& viewport,
     const FgInputCallScope tagScope(FgInputTag);
     if (!tokenScope.entered || !constantsScope.entered || !tagScope.entered)
         return;
-    if (dz::g_attempts.fetch_add(1, std::memory_order_relaxed) >= dz::kAttemptLimit)
-        return;
+    dz::g_attempts.fetch_add(1, std::memory_order_relaxed);
 
     sl::FrameToken* token = nullptr;
     const auto tokenResult = tokenFn(token, &index);
