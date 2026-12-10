@@ -196,7 +196,8 @@ inline ID3D12Resource* Select(const sl::ResourceTag* tags, uint32_t count,
         desc.Width > 8192 || desc.Height > 8192 || desc.Width * desc.Height > 32ull * 1024 * 1024 ||
         desc.DepthOrArraySize != 1 || desc.MipLevels != 1 ||
         desc.SampleDesc.Count != 1 || desc.SampleDesc.Quality != 0 ||
-        (desc.Format != DXGI_FORMAT_R16G16_FLOAT && desc.Format != DXGI_FORMAT_R32G32_FLOAT))
+        (desc.Format != DXGI_FORMAT_R16G16_FLOAT && desc.Format != DXGI_FORMAT_R32G32_FLOAT &&
+         desc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT))
         return nullptr;
     ComPtr<ID3D12Device> device;
     hr = native->GetDevice(IID_PPV_ARGS(device.GetAddressOf()));

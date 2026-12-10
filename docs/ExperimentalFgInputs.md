@@ -55,7 +55,7 @@ slEvaluateFeature are not traced in this first pass. Protocol 18 requires
 a matched EXE/DLL pair.
 
 
-## First substitution positive control (.48/.49, protocol 19)
+## First substitution positive control (.48–.50, protocol 19)
 
 The previous paragraphs describe passive input tracing. This separate
 branch-only experiment is disabled by default. Set
@@ -68,7 +68,8 @@ variable for an unmodified control. Keep all other settings identical
 
 The substitution runs only for viewport 0 following a successful native
 FG On request forwarded as On. It replaces a single extension-free volatile
-float RG motion-vector tag with a private, identically sized zero-filled D3D12
+floating-point motion-vector tag (RG16F, RG32F, or RGBA16F) with a private,
+identically sized zero-filled D3D12
 texture. It preserves the tag extent, lifecycle and original command-buffer
 argument. A private direct queue uploads zeros once and establishes completion
 with a fence before exposing the texture. No game-owned GPU memory is written
@@ -90,3 +91,11 @@ NOT missing-tag synthesis or an FG-only resource override. The menu has no
 observed slSetTag calls to substitute; adding our own tags at the correct
 presentation boundary is a separate experiment. No old pointers are replayed.
 Protocol 19 requires a matched EXE/DLL pair. Raw storage remains RAM-only.
+
+In the .49 Cyberpunk startup capture at 01:12:27–01:12:52, all 374
+motion-vector substitution attempts were rejected by the eligibility path
+with format 10 (RGBA16F), size 1280x720, and successful original tag
+forwarding. The .50 change admits RGBA16F without changing the texture
+format, upload algorithm, or any other eligibility guard. All four channels
+of the substitute are zero; semantics of the original extra channels are
+not established. Runtime initialization and substitution remain unverified.
