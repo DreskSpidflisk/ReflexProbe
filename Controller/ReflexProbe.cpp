@@ -316,6 +316,7 @@ FgPolicy ReadFgPolicyFromUi()
         policy.overrideRetention = Button_GetCheck(g_app.fgRetentionOverride) == BST_CHECKED;
         policy.retainResourcesWhenOff = Button_GetCheck(g_app.fgRetentionOn) == BST_CHECKED;
         policy.wrapGetState = Button_GetCheck(g_app.fgGetState) == BST_CHECKED;
+        policy.traceInputs = Button_GetCheck(g_app.fgInputTrace) == BST_CHECKED;
     }
     return policy;
 }
@@ -489,6 +490,8 @@ void UpdateAcquisitionControls()
         EnableWindow(g_app.fgRetentionOn, fgEnabled && !watching && retentionChecked);
     if (g_app.fgGetState)
         EnableWindow(g_app.fgGetState, fgEnabled && !probeSelectionLocked);
+    if (g_app.fgInputTrace)
+        EnableWindow(g_app.fgInputTrace, fgEnabled && !probeSelectionLocked);
     if (g_app.fgDetailedDiagnosticsControl)
         EnableWindow(g_app.fgDetailedDiagnosticsControl,
             fgEnabled && g_app.captureMode == CaptureModeStateChanges);
@@ -709,6 +712,8 @@ bool LaunchAndInject()
         : L"Presentation probing: disabled.");
     LogInitialPresentationPolicy(probePresentation);
     if (probeDlssFg) {
+        if (fgPolicy.traceInputs)
+            AppendStatusLine(L"EXPERIMENT: FG input trace enabled; Raw debug shows individual calls, State changes groups metadata. No substitution.");
         AppendStatusLine(fgPolicy.forceOnWhenAuto
             ? L"Initial FG Auto-to-On override: enabled."
             : L"Initial FG Auto-to-On override: disabled.");
@@ -1059,6 +1064,13 @@ void LayoutControls(int clientWidth, int clientHeight)
         MoveWindow(g_app.fgProbing, kMargin + 14, kFgGroupTop + reflexExtraHeight - 9,
             MeasureGroupHeadingWidth(g_app.fgProbing), 22, TRUE);
 
+    // Experimental acquisition-time switch in unused FG heading space.
+    if (g_app.fgInputTrace) {
+        const int width = MeasureGroupHeadingWidth(g_app.fgInputTrace);
+        MoveWindow(g_app.fgInputTrace, clientWidth - kMargin - 12 - width,
+            kFgGroupTop + reflexExtraHeight - 9, width, 22, TRUE);
+    }
+
     // Compact one-line FG override layout, including both independent Off/On
     // radio groups. Text-derived widths reclaim the blank areas of fixed slots
     // at the minimum window size while still using the actual UI font.
@@ -1267,6 +1279,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_PROBING),
             g_app.instance, nullptr);
         SetChildFont(g_app.fgProbing, font);
+        g_app.fgInputTrace = CreateWindowExW(0, L"BUTTON", L"Experimental FG input trace",
+            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_INPUT_TRACE), g_app.instance, nullptr);
+        SetChildFont(g_app.fgInputTrace, font);
 
         g_app.presentationGroup = CreateWindowExW(0, L"BUTTON", L"",
             WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
@@ -1619,6 +1635,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             return 0;
         case IDC_COUNT_REFLEX_SLEEP:
         case IDC_FG_WRAP_GET_STATE:
+        case IDC_FG_INPUT_TRACE:
             return 0;
         case IDC_FG_DETAILED_DIAGNOSTICS:
             if (HIWORD(wParam) == BN_CLICKED) {

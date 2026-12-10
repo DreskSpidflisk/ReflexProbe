@@ -63,7 +63,8 @@ enum ControlId : int {
     IDC_PRESENTATION_TEARING_OVERRIDE,
     IDC_PRESENTATION_TEARING_OFF,
     IDC_PRESENTATION_TEARING_ON,
-    IDC_OVERRIDE_REFRESH_CHOICE
+    IDC_OVERRIDE_REFRESH_CHOICE,
+    IDC_FG_INPUT_TRACE
 };
 
 struct FgPolicy {
@@ -77,6 +78,7 @@ struct FgPolicy {
     bool overrideRetention = false;
     bool retainResourcesWhenOff = true; // when checked, default radio is On
     bool wrapGetState = false;
+    bool traceInputs = false;
 };
 
 struct PresentationPolicy {
@@ -103,6 +105,7 @@ struct CapturedReflexEvent {
     uint32_t effectiveUs;
     ReflexProbeProtocol::FgEventData fg{};
     ReflexProbeProtocol::PresentationEventData presentation{};
+    ReflexProbeProtocol::FgInputData fgInput{};
 };
 
 struct FgStateRun {
@@ -122,6 +125,13 @@ struct PresentationStateRun {
     uint64_t swapChain = 0;
     uint32_t method = 0;
     CapturedReflexEvent state{};
+    uint64_t repeats = 0;
+};
+
+// Bounded, independent state-change streams, keyed by API/viewport/tag mask.
+struct FgInputRun {
+    bool used = false;
+    CapturedReflexEvent event{};
     uint64_t repeats = 0;
 };
 
@@ -167,6 +177,7 @@ struct AppState {
     HWND fgRetentionOn = nullptr;
     HWND fgForceAutoOn = nullptr;
     HWND fgGetState = nullptr;
+    HWND fgInputTrace = nullptr;
     HWND fgDetailedDiagnosticsControl = nullptr;
     HWND overrideEnable = nullptr;
     HWND overrideRefreshChoice = nullptr;
@@ -255,6 +266,8 @@ struct AppState {
     PresentationStateRun presentationRuns[kPresentationTrackedStreams]{};
     bool presentationTrackingOverflowWarned = false;
     bool fgTrackingOverflowWarned = false;
+    FgInputRun fgInputRuns[64]{};
+    bool fgInputOverflowWarned = false;
 };
 
 extern AppState g_app;

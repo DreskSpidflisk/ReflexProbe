@@ -425,6 +425,7 @@ bool CreateSharedState(DWORD processId, const wchar_t* targetPath,
         probePresentation && presentationPolicy.overrideTearing ? 1 : 0;
     g_app.shared->presentationTearingOverrideOn = presentationPolicy.allowTearing ? 1 : 0;
     g_app.shared->wrapFgGetState = probeDlssFg && fgPolicy.wrapGetState ? 1 : 0;
+    g_app.shared->traceFgInputs = probeDlssFg && fgPolicy.traceInputs ? 1 : 0;
     g_app.shared->fgForceOnWhenAuto = probeDlssFg && fgPolicy.forceOnWhenAuto ? 1 : 0;
     g_app.shared->fgForceOffAfterOn =
         probeDlssFg && fgPolicy.overrideOffAfterSuccessfulOn ? 1 : 0;
@@ -548,6 +549,8 @@ void LogInitialTargetPolicy(bool overrideEnabled, uint32_t overrideUs, bool forc
         : L"DLSS FG probing: disabled; FG function pointers pass through untouched.");
     LogInitialPresentationPolicy(probePresentation);
     if (probeDlssFg) {
+        if (fgPolicy.traceInputs)
+            AppendStatusLine(L"EXPERIMENT: FG input trace enabled; Raw debug shows individual calls, State changes groups metadata. No substitution.");
         AppendStatusLine(fgPolicy.forceOnWhenAuto
             ? L"Initial FG Auto-to-On override: enabled."
             : L"Initial FG Auto-to-On override: disabled.");

@@ -11,6 +11,7 @@
 #include <string.h>
 #include <winver.h>
 #include <intrin.h>
+#include <atomic>
 
 #include <sl.h>
 #include <sl_reflex.h>
@@ -171,6 +172,11 @@ bool IsPresentationProbingEnabled()
 bool IsFgProbingEnabled()
 {
     return g_shared && g_shared->probeDlssFgEnabled != 0;
+}
+
+bool IsFgInputTraceEnabled()
+{
+    return IsFgProbingEnabled() && g_shared->traceFgInputs != 0;
 }
 
 PFun_slGetFeatureFunction* g_realGetFeatureFunction = nullptr;
@@ -479,6 +485,208 @@ void PublishFgEvent(LONG kind, const ReflexProbeProtocol::FgEventData& data, LON
     event.fg = data;
 
     InterlockedExchange(&event.sequence, serial);
+}
+
+// Core SL2 exports. Explicit legacy signature avoids deprecated alias warnings.
+using FgInputTagFn = sl::Result(const sl::ViewportHandle&, const sl::ResourceTag*,
+    uint32_t, sl::CommandBuffer*);
+using FgInputTagForFrameFn = sl::Result(const sl::FrameToken&, const sl::ViewportHandle&,
+    const sl::ResourceTag*, uint32_t, sl::CommandBuffer*);
+std::atomic<PFun_slSetConstants*> g_realInputConstants{nullptr};
+std::atomic<FgInputTagFn*> g_realInputTag{nullptr};
+std::atomic<FgInputTagForFrameFn*> g_realInputTagForFrame{nullptr};
+std::atomic<PFun_slGetNewFrameToken*> g_realInputFrameToken{nullptr};
+std::atomic<PFun_slSetFeatureLoaded*> g_realInputFeatureLoaded{nullptr};
+
+ReflexProbeProtocol::FgInputData NewFgInput(uint32_t api)
+{
+    ReflexProbeProtocol::FgInputData d{};
+    d.api = api;
+    d.viewport = d.frame = d.reset = d.cameraMotion = d.depthInverted =
+        ReflexProbeProtocol::kFgInputUnknown;
+    return d;
+}
+
+void PublishFgInput(const ReflexProbeProtocol::FgInputData& data, sl::Result result)
+{
+    if (!IsFgInputTraceEnabled())
+        return;
+    const LONG callSequence = InterlockedIncrement(&g_shared->fgInputCallSerial);
+    const LONG serial = InterlockedIncrement(&g_shared->eventSerial);
+    const uint32_t index = static_cast<uint32_t>(serial - 1) % ReflexProbeProtocol::kEventCapacity;
+    auto& event = g_shared->events[index];
+    InterlockedExchange(&event.sequence, 0);
+    LARGE_INTEGER qpc{};
+    QueryPerformanceCounter(&qpc);
+    event.qpc = qpc.QuadPart;
+    event.kind = ReflexProbeProtocol::FgInputEvent;
+    event.callSequence = callSequence;
+    event.backend = ReflexProbeProtocol::ReflexBackendUnknown;
+    event.requestedMode = event.effectiveMode = 0;
+    event.requestedUs = event.effectiveUs = 0;
+    event.result = static_cast<LONG>(result);
+    event.fgInput = data;
+    InterlockedExchange(&event.sequence, serial);
+}
+
+uint32_t FgTagBit(sl::BufferType type)
+{
+    // Streamline stable buffer IDs; UIAlpha (69) arrived in newer SDKs.
+    switch (type) {
+    case 0: return 0x01;  // depth
+    case 1: return 0x02;  // motion vectors
+    case 2: return 0x04;  // HUDless
+    case 23: return 0x08; // UI color and alpha
+    case 49: return 0x10; // linear depth
+    case 48: return 0x20; // high-res depth
+    case 53: return 0x40; // backbuffer
+    case 69: return 0x80; // UI alpha
+    default: return 0;
+    }
+}
+
+void InspectFgTags(ReflexProbeProtocol::FgInputData& d, const sl::ResourceTag* tags,
+                   uint32_t count)
+{
+    d.count = count;
+    d.uninspected = count;
+    if (!tags)
+        return;
+    constexpr uint32_t maxTags = 256;
+    const uint32_t limit = count < maxTags ? count : maxTags;
+    for (uint32_t i = 0; i < limit; ++i) {
+        const auto& tag = tags[i];
+        // Stop at unknown array version; never walk an unknown stride.
+        if (tag.structVersion != sl::kStructVersion1)
+            break;
+        const uint32_t bit = FgTagBit(tag.type);
+        if (!bit || (tag.resource && tag.resource->structVersion != sl::kStructVersion1))
+            continue;
+        --d.uninspected;
+        d.tagMask |= bit;
+        if (tag.resource && tag.resource->native)
+            d.nonNullMask |= bit;
+        else
+            d.nullMask |= bit;
+        switch (tag.lifecycle) {
+        case sl::ResourceLifecycle::eOnlyValidNow: d.nowMask |= bit; break;
+        case sl::ResourceLifecycle::eValidUntilEvaluate: d.evaluateMask |= bit; break;
+        case sl::ResourceLifecycle::eValidUntilPresent: d.presentMask |= bit; break;
+        default: break;
+        }
+    }
+}
+
+sl::Result HookFgInputConstants(const sl::Constants& values, const sl::FrameToken& frame,
+                               const sl::ViewportHandle& viewport)
+{
+    auto* real = g_realInputConstants.load();
+    auto d = NewFgInput(ReflexProbeProtocol::FgInputConstants);
+    d.viewport = static_cast<uint32_t>(viewport);
+    d.frame = static_cast<uint32_t>(frame);
+    d.version = static_cast<uint32_t>(values.structVersion);
+    if (values.structVersion == sl::kStructVersion1 ||
+        values.structVersion == sl::kStructVersion2) {
+        d.reset = static_cast<uint32_t>(values.reset);
+        d.cameraMotion = static_cast<uint32_t>(values.cameraMotionIncluded);
+        d.depthInverted = static_cast<uint32_t>(values.depthInverted);
+    }
+    const auto result = real(values, frame, viewport);
+    PublishFgInput(d, result);
+    return result;
+}
+
+sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::ResourceTag* tags,
+                         uint32_t count, sl::CommandBuffer* cmd)
+{
+    auto* real = g_realInputTag.load();
+    auto d = NewFgInput(ReflexProbeProtocol::FgInputTag);
+    d.viewport = static_cast<uint32_t>(viewport);
+    InspectFgTags(d, tags, count);
+    const auto result = real(viewport, tags, count, cmd);
+    PublishFgInput(d, result);
+    return result;
+}
+
+sl::Result HookFgInputTagForFrame(const sl::FrameToken& frame, const sl::ViewportHandle& viewport,
+                                 const sl::ResourceTag* tags, uint32_t count, sl::CommandBuffer* cmd)
+{
+    auto* real = g_realInputTagForFrame.load();
+    auto d = NewFgInput(ReflexProbeProtocol::FgInputTagForFrame);
+    d.viewport = static_cast<uint32_t>(viewport);
+    d.frame = static_cast<uint32_t>(frame);
+    InspectFgTags(d, tags, count);
+    const auto result = real(frame, viewport, tags, count, cmd);
+    PublishFgInput(d, result);
+    return result;
+}
+
+sl::Result HookFgInputFrameToken(sl::FrameToken*& token, const uint32_t* frameIndex)
+{
+    auto* real = g_realInputFrameToken.load();
+    const auto result = real(token, frameIndex);
+    auto d = NewFgInput(ReflexProbeProtocol::FgInputFrameToken);
+    if (result == sl::Result::eOk && token)
+        d.frame = static_cast<uint32_t>(*token);
+    PublishFgInput(d, result);
+    return result;
+}
+
+sl::Result HookFgInputFeatureLoaded(sl::Feature feature, bool loaded)
+{
+    auto* real = g_realInputFeatureLoaded.load();
+    const auto result = real(feature, loaded);
+    if (feature == sl::kFeatureDLSS_G) {
+        auto d = NewFgInput(ReflexProbeProtocol::FgInputFeatureLoaded);
+        d.loaded = loaded ? 1u : 0u;
+        PublishFgInput(d, result);
+    }
+    return result;
+}
+
+struct FgInputExport { const char* name; const wchar_t* wideName; };
+constexpr FgInputExport kFgInputExports[] = {
+    {"slSetConstants", L"slSetConstants"},
+    {"slSetTag", L"slSetTag"},
+    {"slSetTagForFrame", L"slSetTagForFrame"},
+    {"slGetNewFrameToken", L"slGetNewFrameToken"},
+    {"slSetFeatureLoaded", L"slSetFeatureLoaded"}
+};
+static_assert(_countof(kFgInputExports) == ReflexProbeProtocol::FgInputApiCount);
+
+int FindFgInputExport(const char* name)
+{
+    if (IsFgInputTraceEnabled()) {
+        for (uint32_t i = 0; i < ReflexProbeProtocol::FgInputApiCount; ++i)
+            if (strcmp(name, kFgInputExports[i].name) == 0)
+                return static_cast<int>(i);
+    }
+    return -1;
+}
+
+template<typename T>
+FARPROC BindFgInputOriginal(std::atomic<T*>& original, FARPROC address, T* hook)
+{
+    auto* target = reinterpret_cast<T*>(address);
+    T* expected = nullptr;
+    if (target == hook)
+        return address;
+    if (!original.compare_exchange_strong(expected, target) && expected != target)
+        return address;
+    return reinterpret_cast<FARPROC>(hook);
+}
+
+FARPROC ResolveFgInputExport(uint32_t api, FARPROC address)
+{
+    using namespace ReflexProbeProtocol;
+    switch (api) {
+    case FgInputConstants: return BindFgInputOriginal(g_realInputConstants, address, &HookFgInputConstants);
+    case FgInputTag: return BindFgInputOriginal(g_realInputTag, address, &HookFgInputTag);
+    case FgInputTagForFrame: return BindFgInputOriginal(g_realInputTagForFrame, address, &HookFgInputTagForFrame);
+    case FgInputFrameToken: return BindFgInputOriginal(g_realInputFrameToken, address, &HookFgInputFrameToken);
+    case FgInputFeatureLoaded: return BindFgInputOriginal(g_realInputFeatureLoaded, address, &HookFgInputFeatureLoaded);
+    default: return address;
+    }
 }
 
 void CaptureFgOptions(const sl::DLSSGOptions& options, ReflexProbeProtocol::FgEventData& out)
@@ -997,6 +1205,7 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
     // is shared plumbing; individual feature substitution is NOT shared.
     const bool streamlineName = (IsReflexProbingEnabled() || IsFgProbingEnabled()) &&
         strcmp(procName, "slGetFeatureFunction") == 0;
+    const int inputApi = FindFgInputExport(procName);
     // Reject unrelated exports before consulting the Streamline backend state.
     // GetProcAddress can be common even when no NVAPI function is requested.
     const bool nvapiName = IsReflexProbingEnabled() &&
@@ -1006,7 +1215,7 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
         !HasStreamlineReflexBoundary();
     const bool presentationName = IsPresentationProbingEnabled() &&
         PresentationDxgi::IsDynamicExportName(procName);
-    if (!streamlineName && !nvapiName && !presentationName)
+    if (!streamlineName && !nvapiName && !presentationName && inputApi < 0)
         return result;
 
     wchar_t modulePath[ReflexProbeProtocol::kPathChars]{};
@@ -1035,6 +1244,14 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
         g_shared->countReflexSleepCalls) {
         g_realNvapiD3DSleep = reinterpret_cast<PFunNvapiD3DSleep*>(result);
         return reinterpret_cast<FARPROC>(&HookNvapiD3DSleep);
+    }
+
+    if (inputApi >= 0 && _wcsicmp(moduleName, L"sl.interposer.dll") == 0 &&
+        !IsLegacyStreamlineInterposer(module)) {
+        const FARPROC hook = ResolveFgInputExport(static_cast<uint32_t>(inputApi), result);
+        if (hook != result)
+            InterlockedOr(&g_shared->fgHookBits, ReflexProbeProtocol::kFgInputFirstHookBit << inputApi);
+        return hook;
     }
 
     if (!streamlineName || _wcsicmp(moduleName, L"sl.interposer.dll") != 0) {
@@ -1314,6 +1531,7 @@ struct StreamlineScanContext {
     void* modernResolver = nullptr;
     void* legacySetConstants = nullptr;
     bool legacy = false;
+    FARPROC inputExports[ReflexProbeProtocol::FgInputApiCount]{};
 };
 
 bool PatchLegacyPluginGatewayResolver(HMODULE module, bool& sawTarget,
@@ -1427,6 +1645,8 @@ bool PatchStreamlineImportsInModule(HMODULE module, bool& sawTarget,
     void* legacySetConstants = context.legacySetConstants;
     const bool useLegacyPublicPath = IsReflexProbingEnabled() &&
         context.legacy && legacySetConstants != nullptr;
+    const bool traceInputs = IsFgInputTraceEnabled() && !context.legacy &&
+        ShouldPatchGetProcAddressResolver(module);
 
     auto* descriptor = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + imports.VirtualAddress);
     for (; descriptor->Name; ++descriptor) {
@@ -1440,6 +1660,23 @@ bool PatchStreamlineImportsInModule(HMODULE module, bool& sawTarget,
         auto* thunk = reinterpret_cast<IMAGE_THUNK_DATA64*>(base + descriptor->FirstThunk);
         for (; thunk->u1.Function; ++thunk) {
             void* current = reinterpret_cast<void*>(static_cast<uintptr_t>(thunk->u1.Function));
+
+            if (traceInputs) {
+                for (uint32_t api = 0; api < ReflexProbeProtocol::FgInputApiCount; ++api) {
+                    const FARPROC target = context.inputExports[api];
+                    if (!target || current != reinterpret_cast<void*>(target))
+                        continue;
+                    const FARPROC hook = ResolveFgInputExport(api, target);
+                    if (hook != target) {
+                        if (!PatchImportSlot(thunk, reinterpret_cast<void*>(hook),
+                                kFgInputExports[api].wideName))
+                            return false;
+                        InterlockedOr(&g_shared->fgHookBits,
+                            ReflexProbeProtocol::kFgInputFirstHookBit << api);
+                    }
+                    break;
+                }
+            }
 
             if ((IsReflexProbingEnabled() || IsFgProbingEnabled()) && modernResolver &&
                 (current == modernResolver || current == reinterpret_cast<void*>(&HookGetFeatureFunction))) {
@@ -1510,8 +1747,12 @@ bool PatchLoadedStreamlineImports(bool& foundAny)
             GetProcAddress(context.interposer, "slGetFeatureFunction"));
         context.legacySetConstants = reinterpret_cast<void*>(
             GetProcAddress(context.interposer, "slSetFeatureConstants"));
-        if (IsReflexProbingEnabled())
+        if (IsReflexProbingEnabled() || IsFgInputTraceEnabled())
             context.legacy = IsLegacyStreamlineInterposer(context.interposer);
+        if (IsFgInputTraceEnabled() && !context.legacy) {
+            for (uint32_t api = 0; api < ReflexProbeProtocol::FgInputApiCount; ++api)
+                context.inputExports[api] = GetProcAddress(context.interposer, kFgInputExports[api].name);
+        }
     }
 
     MODULEENTRY32W entry{};
@@ -1647,7 +1888,10 @@ DWORD WINAPI WorkerThread(void*)
             !streamlineReflexSelected &&
             InterlockedCompareExchange(&g_nativeNvapiCaptured, 0, 0) == 0 &&
             InterlockedCompareExchange(&g_modernReflexCaptured, 0, 0) == 0;
-        if ((fgPending || reflexPending) &&
+        // Bounded extra startup discovery; an unused export is not a reason
+        // to keep scanning indefinitely. Existing resolver hooks remain active.
+        const bool inputDiscoveryPending = IsFgInputTraceEnabled() && attempt < 300;
+        if ((fgPending || reflexPending || inputDiscoveryPending) &&
             !PatchLoadedStreamlineImports(foundStreamlineImport))
             return 1;
         // Always perform Presentation discovery *after* Reflex/FG discovery.
@@ -1704,7 +1948,7 @@ DWORD WINAPI WorkerThread(void*)
         }
 
         // Reuse the acquisition-time GetState requirement computed above.
-        if (IsFgProbingEnabled() && !IsPresentationProbingEnabled() &&
+        if (IsFgProbingEnabled() && !IsPresentationProbingEnabled() && !inputDiscoveryPending &&
             (InterlockedCompareExchange(&g_shared->fgHookBits, 0, 0) & requiredFgHooks) ==
                 requiredFgHooks &&
             (!IsReflexProbingEnabled() ||

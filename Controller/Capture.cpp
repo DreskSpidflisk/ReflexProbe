@@ -19,6 +19,9 @@ void ResetLiveStateTracking()
     for (size_t i = 0; i < kPresentationTrackedStreams; ++i)
         g_app.presentationRuns[i] = {};
     g_app.presentationTrackingOverflowWarned = false;
+    for (auto& run : g_app.fgInputRuns)
+        run = {};
+    g_app.fgInputOverflowWarned = false;
 }
 
 bool EnsureRawDebugBuffer()
@@ -701,9 +704,110 @@ void UpdateCurrentPresentState(const CapturedReflexEvent& event)
     }
 }
 
+const wchar_t* FgInputApiName(uint32_t api)
+{
+    switch (api) {
+    case ReflexProbeProtocol::FgInputConstants: return L"slSetConstants";
+    case ReflexProbeProtocol::FgInputTag: return L"slSetTag";
+    case ReflexProbeProtocol::FgInputTagForFrame: return L"slSetTagForFrame";
+    case ReflexProbeProtocol::FgInputFrameToken: return L"slGetNewFrameToken";
+    case ReflexProbeProtocol::FgInputFeatureLoaded: return L"slSetFeatureLoaded(DLSS-G)";
+    default: return L"unknown input API";
+    }
+}
+
+void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t count)
+{
+    using namespace ReflexProbeProtocol;
+    const auto& d = event.fgInput;
+    wchar_t viewport[16] = L"-", frame[16] = L"-";
+    if (d.viewport != kFgInputUnknown)
+        swprintf_s(viewport, L"%u", d.viewport);
+    if (d.frame != kFgInputUnknown)
+        swprintf_s(frame, L"%u", d.frame);
+    if (d.api == FgInputConstants) {
+        swprintf_s(line, count,
+            L"FG input #%ld %s: vp=%s frame=%s v=%u reset=%u cameraMotion=%u depthInverted=%u result=%ld",
+            event.sequence, FgInputApiName(d.api), viewport, frame, d.version,
+            d.reset, d.cameraMotion, d.depthInverted, event.result);
+    } else if (d.api == FgInputTag || d.api == FgInputTagForFrame) {
+        swprintf_s(line, count,
+            L"FG input #%ld %s: vp=%s frame=%s count=%u tags=0x%02X nonNull=0x%02X null=0x%02X now=0x%02X eval=0x%02X present=0x%02X uninspected=%u result=%ld",
+            event.sequence, FgInputApiName(d.api), viewport, frame, d.count,
+            d.tagMask, d.nonNullMask, d.nullMask, d.nowMask, d.evaluateMask,
+            d.presentMask, d.uninspected, event.result);
+    } else if (d.api == FgInputFeatureLoaded) {
+        swprintf_s(line, count, L"FG input #%ld %s: requestedLoaded=%u result=%ld",
+            event.sequence, FgInputApiName(d.api), d.loaded, event.result);
+    } else {
+        swprintf_s(line, count, L"FG input #%ld %s: returnedFrame=%s result=%ld",
+            event.sequence, FgInputApiName(d.api), frame, event.result);
+    }
+}
+
+void AppendFgInputRepeat(const FgInputRun& run, LONGLONG qpc)
+{
+    if (!run.repeats)
+        return;
+    wchar_t line[256]{};
+    swprintf_s(line, L"- FG input: %llu equivalent calls since %s #%ld (frame index excluded).",
+        static_cast<unsigned long long>(run.repeats),
+        FgInputApiName(run.event.fgInput.api), run.event.sequence);
+    AppendDisplayLineAtQpc(line, qpc);
+}
+
+void HandleFgInputEvent(const CapturedReflexEvent& event)
+{
+    if (CurrentCaptureMode() == CaptureModeRawDebug) {
+        CaptureRawDebugEvent(event);
+        return;
+    }
+    const auto& d = event.fgInput;
+    FgInputRun* available = nullptr;
+    for (auto& run : g_app.fgInputRuns) {
+        if (!run.used) {
+            if (!available)
+                available = &run;
+            continue;
+        }
+        const auto& previous = run.event.fgInput;
+        if (previous.api != d.api || previous.viewport != d.viewport ||
+            previous.tagMask != d.tagMask)
+            continue;
+        auto oldState = previous;
+        auto newState = d;
+        oldState.frame = newState.frame = 0;
+        if (run.event.result == event.result &&
+            memcmp(&oldState, &newState, sizeof(oldState)) == 0) {
+            ++run.repeats;
+            return;
+        }
+        AppendFgInputRepeat(run, event.qpc);
+        available = &run;
+        break;
+    }
+    if (!available) {
+        if (!g_app.fgInputOverflowWarned) {
+            AppendDisplayLineAtQpc(L"WARNING: FG input state tracking full; use Raw debug for all input calls.", event.qpc);
+            g_app.fgInputOverflowWarned = true;
+        }
+        return;
+    }
+    *available = {};
+    available->used = true;
+    available->event = event;
+    wchar_t line[512]{};
+    FormatFgInputEvent(event, line, _countof(line));
+    AppendDisplayLineAtQpc(line, event.qpc);
+}
+
 bool AppendCapturedEventToBuffer(TextBuffer& buffer, const CapturedReflexEvent& event, bool newState)
 {
     wchar_t line[512]{};
+    if (event.kind == ReflexProbeProtocol::FgInputEvent) {
+        FormatFgInputEvent(event, line, _countof(line));
+        return AppendTextBufferLineAtQpc(buffer, line, event.qpc);
+    }
     if (event.kind == ReflexProbeProtocol::PresentationEventPresent ||
         event.kind == ReflexProbeProtocol::PresentationEventSwapChain) {
         FormatPresentationEvent(event, line, _countof(line));
@@ -798,6 +902,9 @@ void FinalizeStateRun(LONGLONG eventQpc)
     for (const auto& run : g_app.presentationRuns)
         if (run.used)
             AppendPresentationRepeat(run, eventQpc);
+    for (const auto& run : g_app.fgInputRuns)
+        if (run.used)
+            AppendFgInputRepeat(run, eventQpc);
     ResetLiveStateTracking();
 }
 
@@ -880,6 +987,10 @@ bool SetCaptureMode(CaptureMode mode)
 }
 void HandleCapturedReflexEvent(const CapturedReflexEvent& event)
 {
+    if (event.kind == ReflexProbeProtocol::FgInputEvent) {
+        HandleFgInputEvent(event);
+        return;
+    }
     if (event.kind == ReflexProbeProtocol::PresentationEventPresent ||
         event.kind == ReflexProbeProtocol::PresentationEventSwapChain) {
         if (CurrentCaptureMode() == CaptureModeRawDebug)
@@ -1011,6 +1122,14 @@ void PollSharedState()
         if (newFgHooks & 2) {
             AppendStatusLine(L"FG hook active: slDLSSGGetState (runtime-reported state now observable).");
         }
+        for (uint32_t api = 0; api < ReflexProbeProtocol::FgInputApiCount; ++api) {
+            const LONG bit = ReflexProbeProtocol::kFgInputFirstHookBit << api;
+            if (newFgHooks & bit) {
+                wchar_t line[192]{};
+                swprintf_s(line, L"EXPERIMENT: FG input hook armed: %s", FgInputApiName(api));
+                AppendStatusLine(line);
+            }
+        }
         g_app.lastFgHookBits = fgHookBits;
     }
 
@@ -1097,6 +1216,8 @@ void PollSharedState()
         if (captured.kind == ReflexProbeProtocol::FgEventSetOptions ||
             captured.kind == ReflexProbeProtocol::FgEventGetState)
             captured.fg = event.fg;
+        if (captured.kind == ReflexProbeProtocol::FgInputEvent)
+            captured.fgInput = event.fgInput;
         if (captured.kind == ReflexProbeProtocol::PresentationEventPresent ||
             captured.kind == ReflexProbeProtocol::PresentationEventSwapChain)
             captured.presentation = event.presentation;

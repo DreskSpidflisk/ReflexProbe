@@ -10,7 +10,7 @@
 namespace ReflexProbeProtocol {
 
 constexpr uint32_t kMagic = 0x31505246; // "FRP1" little-endian.
-constexpr uint32_t kVersion = 17;
+constexpr uint32_t kVersion = 18;
 constexpr uint32_t kEventCapacity = 4096;
 constexpr uint32_t kPathChars = 1024;
 constexpr uint32_t kVersionChars = 64;
@@ -18,7 +18,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-10-22.44-shared-resolver-filter";
+constexpr wchar_t kBuildTag[] = L"2026-12-09.45-experimental-fg-input-trace";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -44,7 +44,8 @@ enum ReflexEventKind : LONG {
     FgEventSetOptions = 2,
     FgEventGetState = 3,
     PresentationEventSwapChain = 4,
-    PresentationEventPresent = 5
+    PresentationEventPresent = 5,
+    FgInputEvent = 6
 };
 
 // Only POD values cross the shared-memory boundary. FG-specific fields are
@@ -103,6 +104,20 @@ struct PresentationEventData {
     uint32_t creationFlags;
 };
 
+// Experimental CPU-side input metadata; never GPU resource ownership.
+enum FgInputApi : uint32_t {
+    FgInputConstants, FgInputTag, FgInputTagForFrame,
+    FgInputFrameToken, FgInputFeatureLoaded, FgInputApiCount
+};
+constexpr uint32_t kFgInputUnknown = UINT32_MAX;
+constexpr LONG kFgInputFirstHookBit = 4;
+struct FgInputData {
+    uint32_t api, viewport, frame, version, count;
+    uint32_t tagMask, nonNullMask, nullMask;
+    uint32_t nowMask, evaluateMask, presentMask, uninspected;
+    uint32_t reset, cameraMotion, depthInverted, loaded;
+};
+
 struct ReflexEvent {
     volatile LONG sequence;
     LONGLONG qpc;
@@ -118,6 +133,7 @@ struct ReflexEvent {
     LONG result;
     FgEventData fg;
     PresentationEventData presentation;
+    FgInputData fgInput;
 };
 
 struct SharedState {
@@ -136,6 +152,7 @@ struct SharedState {
     LONG probeDlssFgEnabled;
     LONG probePresentationEnabled;
     LONG wrapFgGetState; // acquisition-time, original pointer when false
+    LONG traceFgInputs; // experimental, acquisition-time
     volatile LONG fgForceOnWhenAuto;
     volatile LONG fgForceOffAfterOn; // enables Off override; mode selected below
     volatile LONG fgOffOverrideAlways; // 0=after successful active call, 1=every Off call
@@ -157,6 +174,7 @@ struct SharedState {
     volatile LONG sleepCallSerial;
     volatile LONG fgSetCallSerial;
     volatile LONG fgGetCallSerial;
+    volatile LONG fgInputCallSerial;
     volatile LONG presentationCallSerial;
     volatile LONG presentationHookBits; // 1=factory, 2=Present, 4=Present1, 8=ResizeBuffers, 16=D3D11 helper, 32=factory recursion detected, 64=missing Present predecessor.
     volatile LONG fgHookBits; // 1 = SetOptions resolved; 2 = GetState resolved.
