@@ -222,3 +222,37 @@ next comparison. Quit after observing the menu, without entering
 gameplay. At the tested 2X cadence the new budget is approximately
 61 seconds; at 59 application frames/sec about 30 seconds.
 No native build or runtime verification of .55.
+
+
+## Preserve native rendering inputs (.56, protocol 19)
+
+The .55 capture (02:05:13–02:06:43, 8,597,388 bytes, 64,879 lines)
+uses Always, 4X override, 6338 us / 157.778 FPS cap. All 64,822
+recorded API results were successful; no reported transport overrun;
+normal exit. SetOptions #284–1280: 997 native-On frames, all three
+substitutions applied. #1281–2745: 1465 forced-Off-to-On frames with
+synthetic tags only, 39–40 constants/sec in most full seconds. The
+1800-call limit was not reached. #2746–3406: 661 native-On frames with
+all three positive-control substitutions applied again; synthetic
+submission had stopped. #3407–3732: Off-to-On, no synthetic tags,
+application cadence returned toward 158/sec. Tester reported better
+but still laggy menu mouse, no menu visual artifacts, then severe
+temporal/stair-step and shading artifacts during gameplay. Actual
+presentation order, generated counts and exact latency not measured.
+
+The positive controls deliberately corrupt native data and are not a
+suitable normal gameplay path. When all four environment flags are
+enabled, prepare the same private textures from native descriptors and
+learn extents from successful original tag submissions; forward all
+native tag calls unchanged, including HUDless. Log zeroMV=prepared,
+flatDepth=prepared and hudless=observed (actual original API result
+retained). Once first continuity interval finishes, stop preparing as
+well. Keep standalone substitution controls available with the fourth
+flag absent. Synthetic submission itself is unchanged: private motion,
+depth and null HUDless only on the first eligible forced-Off interval,
+bounded to 1800 calls. No changes to resource formats, constants,
+frame tokens, hooks or protocol layout. The synthetic path now clears
+HUDless at the transition rather than during preceding native frames;
+continuity with this change has not yet been validated. This is not
+repeated-interval, resize or generalized game support. Native build
+and runtime unverified.

@@ -530,7 +530,7 @@ std::atomic<PFun_slSetFeatureLoaded*> g_realInputFeatureLoaded{nullptr};
 // Positive control: substitute only while viewport 0 has a successful native
 // On request and forwarded On. Never substitute during the forced-Off path.
 std::atomic<bool> g_zeroMotionNativeOn{false};
-std::atomic<bool> g_hudlessClearAccepted{false};
+std::atomic<bool> g_hudlessReady{false};
 std::atomic<bool> g_continuityFinished{false};
 std::atomic<uint32_t> g_continuityCalls{0};
 SRWLOCK g_continuityLock = SRWLOCK_INIT;
@@ -647,7 +647,7 @@ void ContinueFgInputs(const sl::ViewportHandle& viewport,
             g_continuityFinished.store(true, std::memory_order_release);
         return;
     }
-    if (!g_hudlessClearAccepted.load(std::memory_order_acquire))
+    if (!g_hudlessReady.load(std::memory_order_acquire))
         return;
     ExperimentalZeroMotion::PreparedInput motion, depth;
     if (!ExperimentalZeroMotion::Snapshot(false, motion) ||
@@ -735,6 +735,42 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
     auto d = NewFgInput(ReflexProbeProtocol::FgInputTag);
     d.viewport = static_cast<uint32_t>(viewport);
     InspectFgTags(d, tags, count);
+    // Continuity mode learns from native tags without altering them.
+    // Positive controls remain available separately (without CONTINUE_INPUTS).
+    if (ExperimentalZeroMotion::ContinueInputsEnabled()) {
+        const bool learn = d.viewport == 0 &&
+            !g_continuityFinished.load(std::memory_order_acquire) &&
+            g_zeroMotionNativeOn.load(std::memory_order_acquire);
+        const bool depth = d.tagMask == 0x01u;
+        const bool motion = d.tagMask == 0x02u;
+        bool prepared = false;
+        bool hudless = false;
+        if (learn && (depth || motion)) {
+            prepared = ExperimentalZeroMotion::Select(tags, count, cmd, d, depth) != nullptr;
+            if (prepared)
+                d.zeroMotionStatus = ReflexProbeProtocol::ZeroMotionPrepared;
+        } else if (learn && d.tagMask == 0x04u) {
+            hudless = tags && count == 1 &&
+                tags[0].structVersion == sl::kStructVersion1 &&
+                tags[0].type == sl::kBufferTypeHUDLessColor && !tags[0].next &&
+                tags[0].lifecycle == sl::ResourceLifecycle::eOnlyValidNow &&
+                tags[0].resource && tags[0].resource->structVersion == sl::kStructVersion1 &&
+                !tags[0].resource->next && tags[0].resource->native;
+            d.zeroMotionStatus = hudless ? ReflexProbeProtocol::ZeroMotionPrepared
+                                        : ReflexProbeProtocol::ZeroMotionUnsupported;
+        }
+        // Always forward exactly the application's original pointer, count,
+        // and command buffer. No replacement or clearing on any native tag.
+        const auto result = real(viewport, tags, count, cmd);
+        if (learn && (depth || motion))
+            ExperimentalZeroMotion::RecordAccepted(depth,
+                prepared && result == sl::Result::eOk ? &tags[0].extent : nullptr);
+        else if (learn && d.tagMask == 0x04u)
+            g_hudlessReady.store(hudless && result == sl::Result::eOk,
+                std::memory_order_release);
+        PublishFgInput(d, result);
+        return result;
+    }
     // Third positive control: explicitly remove the optional HUDless tag.
     // Preserve the application's native On gate and never invent a successful
     // call. The original metadata is logged alongside the actual SL result.
@@ -742,7 +778,7 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
         g_zeroMotionNativeOn.load(std::memory_order_acquire) &&
         ExperimentalZeroMotion::ClearHudlessEnabled()) {
         d.zeroMotionStatus = ReflexProbeProtocol::ZeroMotionUnsupported;
-        g_hudlessClearAccepted.store(false, std::memory_order_release);
+        g_hudlessReady.store(false, std::memory_order_release);
         if (tags && count == 1 && tags[0].structVersion == sl::kStructVersion1 &&
             tags[0].type == sl::kBufferTypeHUDLessColor && !tags[0].next &&
             tags[0].lifecycle == sl::ResourceLifecycle::eOnlyValidNow &&
@@ -751,7 +787,7 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
             sl::ResourceTag clear(nullptr, sl::kBufferTypeHUDLessColor,
                 sl::ResourceLifecycle::eValidUntilPresent);
             const auto result = real(viewport, &clear, 1, cmd);
-            g_hudlessClearAccepted.store(result == sl::Result::eOk, std::memory_order_release);
+            g_hudlessReady.store(result == sl::Result::eOk, std::memory_order_release);
             d.zeroMotionStatus = ReflexProbeProtocol::ZeroMotionApplied;
             PublishFgInput(d, result);
             return result;
@@ -774,16 +810,11 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
             sl::ResourceTag tag(&replacement, tags[0].type,
                 sl::ResourceLifecycle::eOnlyValidNow, &tags[0].extent);
             const auto result = real(viewport, &tag, 1, cmd);
-            if (ExperimentalZeroMotion::ContinueInputsEnabled())
-                ExperimentalZeroMotion::RecordAccepted(depth,
-                    result == sl::Result::eOk ? &tags[0].extent : nullptr);
             // Report the original metadata plus substitution status and the real
             // SL result. Do not retry the tag: the first call may have side effects.
             PublishFgInput(d, result);
             return result;
         }
-        if (ExperimentalZeroMotion::ContinueInputsEnabled())
-            ExperimentalZeroMotion::RecordAccepted(depth, nullptr);
     }
     const auto result = real(viewport, tags, count, cmd);
     PublishFgInput(d, result);
@@ -836,7 +867,7 @@ sl::Result HookFgInputFeatureLoaded(sl::Feature feature, bool loaded)
     if (feature == sl::kFeatureDLSS_G) {
         if (!loaded && result == sl::Result::eOk) {
             g_zeroMotionNativeOn.store(false, std::memory_order_release);
-            g_hudlessClearAccepted.store(false, std::memory_order_release);
+            g_hudlessReady.store(false, std::memory_order_release);
             if (g_continuityCalls.load(std::memory_order_acquire))
                 g_continuityFinished.store(true, std::memory_order_release);
         }

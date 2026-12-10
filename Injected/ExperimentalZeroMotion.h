@@ -350,8 +350,9 @@ inline ID3D12Resource* Select(const sl::ResourceTag* tags, uint32_t count,
     d.zeroMotionStatus = ZeroMotionApplied;
     return slot.texture;
 }
-// Learn only metadata of a successfully forwarded private texture. The
-// source game resource and command list are never retained.
+// Learn metadata after successful native forwarding in continuity mode.
+// The private texture is prepared separately; no game resource or command
+// list is retained. Standalone positive controls still substitute inputs.
 inline void RecordAccepted(bool depth, const sl::Extent* extent)
 {
     auto& slot = depth ? g_depth : g_motion;

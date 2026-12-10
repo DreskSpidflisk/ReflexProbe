@@ -740,6 +740,7 @@ void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t 
             const wchar_t* status = L"unknown";
             switch (d.zeroMotionStatus) {
             case ZeroMotionApplied: status = L"applied"; break;
+            case ZeroMotionPrepared: status = L"prepared"; break;
             case ZeroMotionUnsupported: status = L"unsupported"; break;
             case ZeroMotionInitFailed: status = L"init-failed"; break;
             case ZeroMotionMismatch: status = L"mismatch"; break;
@@ -752,7 +753,8 @@ void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t 
                     swprintf_s(line + used, count - used, L" syntheticInputs=forwarded");
                 else if (d.tagMask == 0x04u)
                     swprintf_s(line + used, count - used, L" hudless=%s",
-                        d.zeroMotionStatus == ZeroMotionApplied ? L"clear-forwarded" : status);
+                        d.zeroMotionStatus == ZeroMotionApplied ? L"clear-forwarded" :
+                        d.zeroMotionStatus == ZeroMotionPrepared ? L"observed" : status);
                 else
                     swprintf_s(line + used, count - used, L" %s=%s fmt=%u size=%ux%u hr=0x%08X",
                         d.tagMask == 0x01u ? L"flatDepth" : L"zeroMV",

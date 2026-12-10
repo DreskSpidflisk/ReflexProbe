@@ -18,7 +18,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-10.55-fg-extended-continuity";
+constexpr wchar_t kBuildTag[] = L"2026-12-10.56-fg-preserve-native-inputs";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -113,7 +113,7 @@ constexpr uint32_t kFgInputUnknown = UINT32_MAX;
 constexpr LONG kFgInputFirstHookBit = 4;
 enum ZeroMotionStatus : uint32_t {
     ZeroMotionDisabled, ZeroMotionApplied, ZeroMotionUnsupported,
-    ZeroMotionInitFailed, ZeroMotionMismatch, ZeroMotionBusy, ZeroMotionSynthetic
+    ZeroMotionInitFailed, ZeroMotionMismatch, ZeroMotionBusy, ZeroMotionSynthetic, ZeroMotionPrepared
 };
 struct FgInputData {
     uint32_t api, viewport, frame, version, count;
