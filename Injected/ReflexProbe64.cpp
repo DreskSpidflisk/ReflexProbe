@@ -655,6 +655,26 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
     auto d = NewFgInput(ReflexProbeProtocol::FgInputTag);
     d.viewport = static_cast<uint32_t>(viewport);
     InspectFgTags(d, tags, count);
+    // Third positive control: explicitly remove the optional HUDless tag.
+    // Preserve the application's native On gate and never invent a successful
+    // call. The original metadata is logged alongside the actual SL result.
+    if (d.viewport == 0 && d.tagMask == 0x04u &&
+        g_zeroMotionNativeOn.load(std::memory_order_acquire) &&
+        ExperimentalZeroMotion::ClearHudlessEnabled()) {
+        d.zeroMotionStatus = ReflexProbeProtocol::ZeroMotionUnsupported;
+        if (tags && count == 1 && tags[0].structVersion == sl::kStructVersion1 &&
+            tags[0].type == sl::kBufferTypeHUDLessColor && !tags[0].next &&
+            tags[0].lifecycle == sl::ResourceLifecycle::eOnlyValidNow &&
+            tags[0].resource && tags[0].resource->structVersion == sl::kStructVersion1 &&
+            !tags[0].resource->next && tags[0].resource->native) {
+            sl::ResourceTag clear(nullptr, sl::kBufferTypeHUDLessColor,
+                sl::ResourceLifecycle::eValidUntilPresent);
+            const auto result = real(viewport, &clear, 1, cmd);
+            d.zeroMotionStatus = ReflexProbeProtocol::ZeroMotionApplied;
+            PublishFgInput(d, result);
+            return result;
+        }
+    }
     const bool motion = d.tagMask == 0x02u;
     const bool depth = d.tagMask == 0x01u;
     if (d.viewport == 0 &&

@@ -747,10 +747,15 @@ void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t 
             default: break;
             }
             const size_t used = wcslen(line);
-            if (used < count)
-                swprintf_s(line + used, count - used, L" %s=%s fmt=%u size=%ux%u hr=0x%08X",
-                    d.tagMask == 0x01u ? L"flatDepth" : L"zeroMV",
-                    status, d.zeroMotionFormat, d.zeroMotionWidth, d.zeroMotionHeight, d.zeroMotionHr);
+            if (used < count) {
+                if (d.tagMask == 0x04u)
+                    swprintf_s(line + used, count - used, L" hudless=%s",
+                        d.zeroMotionStatus == ZeroMotionApplied ? L"clear-forwarded" : status);
+                else
+                    swprintf_s(line + used, count - used, L" %s=%s fmt=%u size=%ux%u hr=0x%08X",
+                        d.tagMask == 0x01u ? L"flatDepth" : L"zeroMV",
+                        status, d.zeroMotionFormat, d.zeroMotionWidth, d.zeroMotionHeight, d.zeroMotionHr);
+            }
         }
     } else if (d.api == FgInputFeatureLoaded) {
         swprintf_s(line, count, L"FG input #%ld %s: requestedLoaded=%u result=%ld",

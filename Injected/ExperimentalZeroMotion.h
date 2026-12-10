@@ -41,6 +41,17 @@ inline bool DepthEnabled()
     return enabled;
 }
 
+inline bool ClearHudlessEnabled()
+{
+    static const bool enabled = [] {
+        wchar_t value[2]{};
+        return DepthEnabled() &&
+            GetEnvironmentVariableW(L"REFLEXPROBE_EXPERIMENT_CLEAR_HUDLESS", value, 2) == 1 &&
+            value[0] == L'1';
+    }();
+    return enabled;
+}
+
 // Independent one-attempt cache for each input. Immutable textures and
 // device references survive until process exit. No game resource is retained.
 struct TextureSlot {

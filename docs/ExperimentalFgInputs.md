@@ -130,3 +130,39 @@ status remains separate by tag type; no protocol layout changes.
 As before, other SL features may consume these resources; startup-only test.
 There is no claim that constant depth is geometrically correct, and no
 claim that the new branch is native-build or runtime verified.
+
+
+## Third positive control (.52, protocol 19)
+
+The .51 raw startup capture at 01:26:26–01:26:51 contains 376 applied
+zero-motion RGBA16F 1280x720 tags and 376 applied flat-depth R32_TYPELESS
+1280x720 tags, all result=0. All 10,698 recorded API returns are successful;
+normal process exit. Sustained ~14.75 application frames/sec at 4X and
+59.018 FPS cap, with no visual degradation reported. Generated presentation
+counts were not sampled during playback.
+
+Streamline v2.14.1 ProgrammingGuideDLSS_G.md section 5.1 lists backbuffer
+(automatically intercepted), depth and motion vectors as required; HUDless
+and UI inputs improve UI handling. ProgrammingGuide.md documents removal
+of a tag by passing a ResourceTag with a null resource pointer. The next
+control tests that documented behavior in Cyberpunk, rather than supplying
+a black or stale color buffer.
+
+Add a third target environment variable, retaining the preceding two:
+```bat
+set "REFLEXPROBE_EXPERIMENT_ZERO_MOTION=1"
+set "REFLEXPROBE_EXPERIMENT_FLAT_DEPTH=1"
+set "REFLEXPROBE_EXPERIMENT_CLEAR_HUDLESS=1"
+```
+Only the single, extension-free, volatile HUDless tag on the native-On
+viewport zero path is replaced by a null-resource HUDless tag with
+eValidUntilPresent, retaining the original command-buffer argument.
+The log preserves original metadata and appends hudless=clear-forwarded
+(or unsupported), with the actual Streamline return code. No synthetic
+success, no additional texture allocation, no changes to other tags,
+constants or frame tokens. The backbuffer is still provided by the
+existing Streamline swap-chain integration. This does not clear every
+possible UI-related tag or claim the ten uninspected tag types are absent.
+This remains a startup-only positive control; missing-tag synthesis in
+menus is not implemented yet. Other SL features may consume shared tags.
+No native build or runtime verification of .52 has been performed.
