@@ -1586,3 +1586,47 @@ an experimental assumption and resize/device changes are not covered.
 Distinct syntheticInputs=frame-tag-clear-only marker. Same protocol 24
 layout, rebuild both for status labels. Windows compile and actual FG
 through map/main menu unverified.
+
+
+## .78 Witcher 3 clear-only continuity validation (December 10)
+
+Tester confirms map and returned main menu retain FG, unlike .77.
+Initial main menu remains inactive. This run deliberately uses After
+success instead of Always; startup Off requests remain Off. Native
+activation is still required by the experimental input state machine.
+Do not confuse startup bootstrap with preservation of established FG.
+
+Watch PID 8724 at 17:19:17, exit 0 at 17:20:23. Source .78,
+protocol 24, both builds 17:18:23. EXE SHA-256
+b80f017735be1ce018e65cbd080095f2ca172e5d1076b05b22f491fd06b7a369;
+DLL 3d408149f529bcdfb7578ad8388ca896e33e4dd4ffd370e8a2e09698c75672cf.
+Full 9984594-byte log parsed locally: 54917 physical lines, 54844 API
+calls, all result 0, no reported loss. 31965 tokens, 17220 frame-based
+tags (16312 native, 908 synthetic), 1892 setters, 1671 constants,
+1671 Reflex setters, 424 GetState, one feature-loaded call.
+GetState statuses all OK: 419 two-present, three one-present, two
+zero-present. Private fmt19/34 1280x720 prepared at frame 348,
+17:19:36, inputs #12425/#12430. Owner thread 11624, viewport 348957.
+
+Native setter intervals: 1-555 Off unchanged, 556-674 On,
+675-715 Off (41 long synthetic), 716-756 On, 757-842 Off
+(86 long), 843-896 On, 897-1153 Off (2 long, 255 clear-only),
+1154-1202 On, 1203-1549 Off (2 long, 345 clear-only),
+1550-1708 On, 1709-1892 Off (68 long, 109 clear-only, seven repeated
+frame setters skipped). All 915 post-activation Off requests
+forwarded On. 908 distinct eligible frames received exactly one
+synthetic batch, 199 long and 709 clear-only; no duplicates and none
+during native On/startup. Setters 1779-1785 repeat frame 1564
+without new constants, correctly skipped. Repeated native clears
+could overwrite previous tags for that same frame; absence of a
+new rendered presentation is not independently proven. First
+clear-only synthetic input #23214, frame 685, 17:19:48. Final
+synthetic #50854, frame 1671, 17:20:22, result 0. No preparation
+rejection. User's overlay observation supports actual menu FG,
+not a per-frame proof of generated image delivery or uniqueness.
+
+Scope: successful 2X preservation through observed menus after
+native activation. Startup FG, resolution changes, higher multiplier
+quality, device changes, and general frame-based integration
+compatibility remain unverified. Recommend retaining the post-success
+scope rather than expanding to independent startup bootstrap now.
