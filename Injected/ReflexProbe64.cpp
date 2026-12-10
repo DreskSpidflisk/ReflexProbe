@@ -19,6 +19,7 @@
 
 #include "../Common/Protocol.h"
 #include "PresentationDxgi.h"
+#include "ExperimentalZeroMotion.h"
 
 #pragma comment(lib, "version.lib")
 
@@ -526,6 +527,18 @@ std::atomic<FgInputTagFn*> g_realInputTag{nullptr};
 std::atomic<FgInputTagForFrameFn*> g_realInputTagForFrame{nullptr};
 std::atomic<PFun_slGetNewFrameToken*> g_realInputFrameToken{nullptr};
 std::atomic<PFun_slSetFeatureLoaded*> g_realInputFeatureLoaded{nullptr};
+// Positive control: substitute only while viewport 0 has a successful native
+// On request and forwarded On. Never substitute during the forced-Off path.
+std::atomic<bool> g_zeroMotionNativeOn{false};
+
+void UpdateZeroMotionGate(const ReflexProbeProtocol::FgEventData& data, sl::Result result)
+{
+    if (data.viewport == 0)
+        g_zeroMotionNativeOn.store(result == sl::Result::eOk &&
+            data.mode == static_cast<uint32_t>(sl::DLSSGMode::eOn) &&
+            data.forwardedMode == static_cast<uint32_t>(sl::DLSSGMode::eOn),
+            std::memory_order_release);
+}
 
 ReflexProbeProtocol::FgInputData NewFgInput(uint32_t api)
 {
@@ -642,6 +655,26 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
     auto d = NewFgInput(ReflexProbeProtocol::FgInputTag);
     d.viewport = static_cast<uint32_t>(viewport);
     InspectFgTags(d, tags, count);
+    if (d.viewport == 0 && (d.tagMask & 0x02u) &&
+        g_zeroMotionNativeOn.load(std::memory_order_acquire) &&
+        ExperimentalZeroMotion::Enabled()) {
+        if (auto* texture = ExperimentalZeroMotion::Select(tags, count, cmd, d)) {
+            sl::Resource replacement(sl::ResourceType::eTex2d, texture, nullptr, nullptr,
+                static_cast<uint32_t>(D3D12_RESOURCE_STATE_COPY_SOURCE));
+            replacement.width = d.zeroMotionWidth;
+            replacement.height = d.zeroMotionHeight;
+            replacement.nativeFormat = d.zeroMotionFormat;
+            replacement.mipLevels = replacement.arrayLayers = 1;
+            replacement.flags = 0;
+            sl::ResourceTag tag(&replacement, sl::kBufferTypeMvec,
+                sl::ResourceLifecycle::eOnlyValidNow, &tags[0].extent);
+            const auto result = real(viewport, &tag, 1, cmd);
+            // Report the original metadata plus substitution status and the real
+            // SL result. Do not retry the tag: the first call may have side effects.
+            PublishFgInput(d, result);
+            return result;
+        }
+    }
     const auto result = real(viewport, tags, count, cmd);
     PublishFgInput(d, result);
     return result;
@@ -691,6 +724,8 @@ sl::Result HookFgInputFeatureLoaded(sl::Feature feature, bool loaded)
         return sl::Result::eErrorInvalidState;
     const auto result = real(feature, loaded);
     if (feature == sl::kFeatureDLSS_G) {
+        if (!loaded && result == sl::Result::eOk)
+            g_zeroMotionNativeOn.store(false, std::memory_order_release);
         auto d = NewFgInput(ReflexProbeProtocol::FgInputFeatureLoaded);
         d.loaded = loaded ? 1u : 0u;
         PublishFgInput(d, result);
@@ -850,6 +885,7 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
         // The ordinary observational path remains a direct pass-through.
         const sl::Result result = real(viewport, options);
         RememberVerifiedFgRequest(data.viewport, data, result, allowOffBootstrap);
+        UpdateZeroMotionGate(data, result);
         PublishFgEvent(ReflexProbeProtocol::FgEventSetOptions, data, static_cast<LONG>(result));
         return result;
     }
@@ -887,6 +923,7 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
 
     const sl::Result result = real(viewport, forwarded);
     RememberVerifiedFgRequest(data.viewport, data, result, allowOffBootstrap);
+    UpdateZeroMotionGate(data, result);
     PublishFgEvent(ReflexProbeProtocol::FgEventSetOptions, data, static_cast<LONG>(result));
     return result;
 }

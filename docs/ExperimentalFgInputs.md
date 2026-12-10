@@ -53,3 +53,40 @@ All original calls and return codes are preserved. No substitution, resource
 allocation, retention, or disk capture. Local tags passed through
 slEvaluateFeature are not traced in this first pass. Protocol 18 requires
 a matched EXE/DLL pair.
+
+
+## First substitution positive control (.48, protocol 19)
+
+The previous paragraphs describe passive input tracing. This separate
+branch-only experiment is disabled by default. Set
+`REFLEXPROBE_EXPERIMENT_ZERO_MOTION=1` in the environment inherited by the
+**target Cyberpunk2077.exe process**, not merely the controller. Launch the
+GOG executable directly after Watch is armed. Enable FG probing and the
+experimental input trace. No DXGI probing is required. Clear the environment
+variable for an unmodified control. Keep all other settings identical
+(4X and the same ~59 FPS Reflex limit for the startup comparison).
+
+The substitution runs only for viewport 0 following a successful native
+FG On request forwarded as On. It replaces a single extension-free volatile
+float RG motion-vector tag with a private, identically sized zero-filled D3D12
+texture. It preserves the tag extent, lifecycle and original command-buffer
+argument. A private direct queue uploads zeros once and establishes completion
+with a fence before exposing the texture. No game-owned GPU memory is written
+or retained. The source pointer is inspected during its valid tag call only.
+No additional allocations on later calls; a new device, format, or dimension
+passes through. A failed setup passes through; if GPU completion is uncertain,
+one bounded allocation set is retained until process exit. One setup attempt
+per target; initialization may briefly stall the render thread (2 s wait bound
+after submission, driver calls themselves may block). The successful dummy
+texture and device reference also live until process exit.
+
+The log appends zeroMV=applied/unsupported/init-failed/mismatch/busy plus
+DXGI format, dimensions and setup HRESULT to attempted motion-vector tags.
+The normal result is still the actual slSetTag return code. An applied tag
+does not prove FG generated frames. Because slSetTag is global, other SL
+features using motion vectors may also see the replacement: restrict the
+first test to startup playback and quit at the menu. This is deliberately
+NOT missing-tag synthesis or an FG-only resource override. The menu has no
+observed slSetTag calls to substitute; adding our own tags at the correct
+presentation boundary is a separate experiment. No old pointers are replayed.
+Protocol 19 requires a matched EXE/DLL pair. Raw storage remains RAM-only.

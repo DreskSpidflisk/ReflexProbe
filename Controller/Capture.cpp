@@ -736,6 +736,21 @@ void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t 
             event.sequence, FgInputApiName(d.api), viewport, frame, d.count,
             d.tagMask, d.nonNullMask, d.nullMask, d.nowMask, d.evaluateMask,
             d.presentMask, d.uninspected, event.result);
+        if (d.zeroMotionStatus != ZeroMotionDisabled) {
+            const wchar_t* status = L"unknown";
+            switch (d.zeroMotionStatus) {
+            case ZeroMotionApplied: status = L"applied"; break;
+            case ZeroMotionUnsupported: status = L"unsupported"; break;
+            case ZeroMotionInitFailed: status = L"init-failed"; break;
+            case ZeroMotionMismatch: status = L"mismatch"; break;
+            case ZeroMotionBusy: status = L"busy"; break;
+            default: break;
+            }
+            const size_t used = wcslen(line);
+            if (used < count)
+                swprintf_s(line + used, count - used, L" zeroMV=%s fmt=%u size=%ux%u hr=0x%08X",
+                    status, d.zeroMotionFormat, d.zeroMotionWidth, d.zeroMotionHeight, d.zeroMotionHr);
+        }
     } else if (d.api == FgInputFeatureLoaded) {
         swprintf_s(line, count, L"FG input #%ld %s: requestedLoaded=%u result=%ld",
             event.sequence, FgInputApiName(d.api), d.loaded, event.result);
