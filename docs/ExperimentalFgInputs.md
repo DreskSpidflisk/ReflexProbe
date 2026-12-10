@@ -544,3 +544,31 @@ Shared structure layout unchanged (protocol 21). Native Windows
 compile/runtime unverified. Rebuild both binaries, reenable input
 trace, state changes, no env flags; activate native FG as before
 and briefly exercise menu transitions.
+
+
+## Historical binary startup regression control (December 10)
+
+Tester reran the October 23 controller and DLL, source tag
+2026-10-22.44-shared-resolver-filter, protocol 17. Controller SHA-256
+e9ac4008f62057dc6926fa9c6441dfa17eeb210e4c4de9924d3a366d4481f31a;
+DLL SHA-256
+8b9c3f774777550f582cc75617eab38d281ebb0987cda1fff994868bd3333512.
+Initial non-elevated Watch attempt at 03:48:54 failed at OpenProcess
+with Win32 error 5; tester confirmed forgetting elevation. Rerun
+elevated succeeded at 03:51:47. Same local interposer 2.9.0.0 and
+NGX Reflex/FG 2.14.16.0 as the .60 comparisons.
+
+Presentation off, Reflex and FG SetOptions/GetState on, Always Off
+override, fixed 2X, retention on, menu detection off, Force Boost;
+6329 us cap (versus 6338 us in .60). Initial Reflex Off at 03:51:51.
+FG setters #1–516 requested Off/2X, forwarded On/2X, result 0.
+At 03:52:03 #517 requested native On/2X, forwarded On/2X, result 0;
+403 repeats through normal exit 03:52:11. Reflex changed to On
+with original 16666 us, then 0, then 16666 us, all forwarded
+On + Boost/6329 us. GetState viewport 0 changed VSyncAvailable
+Yes to No at #943; SetOptions viewport 1. Tester confirms similar
+main-menu activation trouble with the historical binary and recalls
+the longstanding initial 60 FPS menu cap. This is a historical
+binary control against a regression introduced by the new input hooks,
+not a no-probe baseline or a byte-identical comparison of game and
+driver versions. No behavioral changes required from this control.
