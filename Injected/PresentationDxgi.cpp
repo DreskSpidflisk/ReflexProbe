@@ -6,7 +6,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#include <dxgi1_2.h>
+#include <dxgi1_4.h>
 #include <d3d11.h>
 #include <stdint.h>
 #include <string.h>
@@ -418,6 +418,21 @@ HRESULT STDMETHODCALLTYPE HookResize(
     return result;
 }
 
+HRESULT STDMETHODCALLTYPE HookResize1(
+    IDXGISwapChain3* chain, UINT count, UINT width, UINT height, DXGI_FORMAT format,
+    UINT flags, const UINT* nodeMasks, IUnknown* const* queues)
+{
+    using Resize1 = HRESULT (STDMETHODCALLTYPE)(IDXGISwapChain3*, UINT, UINT, UINT,
+        DXGI_FORMAT, UINT, const UINT*, IUnknown* const*);
+    auto* real = reinterpret_cast<Resize1*>(Original(chain, 39));
+    if (!real)
+        return DXGI_ERROR_INVALID_CALL;
+    const HRESULT result = real(chain, count, width, height, format, flags, nodeMasks, queues);
+    if (SUCCEEDED(result))
+        PublishChain(chain, 8);
+    return result;
+}
+
 void HookChain(IDXGISwapChain* chain, uint32_t origin)
 {
     if (!chain)
@@ -434,6 +449,13 @@ void HookChain(IDXGISwapChain* chain, uint32_t origin)
         if (HookSlot(chain1, 22, reinterpret_cast<void*>(&HookPresent1)) && g_shared)
             InterlockedOr(&g_shared->presentationHookBits, 4);
         chain1->Release();
+    }
+    IDXGISwapChain3* chain3 = nullptr;
+    if (SUCCEEDED(chain->QueryInterface(__uuidof(IDXGISwapChain3),
+            reinterpret_cast<void**>(&chain3))) && chain3) {
+        if (HookSlot(chain3, 39, reinterpret_cast<void*>(&HookResize1)) && g_shared)
+            InterlockedOr(&g_shared->presentationHookBits, 8);
+        chain3->Release();
     }
 }
 
