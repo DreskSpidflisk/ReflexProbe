@@ -492,6 +492,11 @@ using FgInputTagFn = sl::Result(const sl::ViewportHandle&, const sl::ResourceTag
     uint32_t, sl::CommandBuffer*);
 using FgInputTagForFrameFn = sl::Result(const sl::FrameToken&, const sl::ViewportHandle&,
     const sl::ResourceTag*, uint32_t, sl::CommandBuffer*);
+// Only the discovery worker classifies Streamline versions. Never query
+// file version information from the application GetProcAddress hook:
+// version APIs can reenter it through overlays and exhaust the stack.
+// Unknown/unclassified modules pass through unchanged.
+std::atomic<HMODULE> g_fgInputModernInterposer{nullptr};
 std::atomic<PFun_slSetConstants*> g_realInputConstants{nullptr};
 std::atomic<FgInputTagFn*> g_realInputTag{nullptr};
 std::atomic<FgInputTagForFrameFn*> g_realInputTagForFrame{nullptr};
@@ -1247,7 +1252,7 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
     }
 
     if (inputApi >= 0 && _wcsicmp(moduleName, L"sl.interposer.dll") == 0 &&
-        !IsLegacyStreamlineInterposer(module)) {
+        g_fgInputModernInterposer.load(std::memory_order_acquire) == module) {
         const FARPROC hook = ResolveFgInputExport(static_cast<uint32_t>(inputApi), result);
         if (hook != result)
             InterlockedOr(&g_shared->fgHookBits, ReflexProbeProtocol::kFgInputFirstHookBit << inputApi);
@@ -1749,10 +1754,18 @@ bool PatchLoadedStreamlineImports(bool& foundAny)
             GetProcAddress(context.interposer, "slSetFeatureConstants"));
         if (IsReflexProbingEnabled() || IsFgInputTraceEnabled())
             context.legacy = IsLegacyStreamlineInterposer(context.interposer);
-        if (IsFgInputTraceEnabled() && !context.legacy) {
+        if (IsFgInputTraceEnabled() && !context.legacy && context.modernResolver) {
+            // Publish only after worker-side classification, before resolving
+            // or patching diagnostic exports. No version/loader queries in
+            // the diagnostic resolver condition.
+            g_fgInputModernInterposer.store(context.interposer, std::memory_order_release);
             for (uint32_t api = 0; api < ReflexProbeProtocol::FgInputApiCount; ++api)
                 context.inputExports[api] = GetProcAddress(context.interposer, kFgInputExports[api].name);
+        } else if (IsFgInputTraceEnabled()) {
+            g_fgInputModernInterposer.store(nullptr, std::memory_order_release);
         }
+    } else if (IsFgInputTraceEnabled()) {
+        g_fgInputModernInterposer.store(nullptr, std::memory_order_release);
     }
 
     MODULEENTRY32W entry{};

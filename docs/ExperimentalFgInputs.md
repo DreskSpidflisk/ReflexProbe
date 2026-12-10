@@ -12,6 +12,12 @@ slSetFeatureLoaded (DLSS-G calls only). Existing direct IAT and application
 GetProcAddress discovery are used. Extra startup scans are bounded to the
 first 300 attempts (~51 seconds plus scan overhead). Cached pointers and late
 modules may escape observation. Hook armed does not prove calls occurred.
+The diagnostic dynamic resolver only wraps a module after the worker has
+classified it as modern Streamline and found its feature resolver. Early
+lookups before classification are forwarded unchanged, so dynamic pointers
+cached in that interval can also escape observation. Do not perform file
+version queries inside the application resolver: the first Deadzone test
+(Dec 9) produced EXCEPTION_STACK_OVERFLOW through Steam overlay reentrancy.
 
 Tag masks are per call, not a complete frame or persistent resource table:
 
