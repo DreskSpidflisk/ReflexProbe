@@ -572,3 +572,44 @@ the longstanding initial 60 FPS menu cap. This is a historical
 binary control against a regression introduced by the new input hooks,
 not a no-probe baseline or a byte-identical comparison of game and
 driver versions. No behavioral changes required from this control.
+
+
+## Deadzone .61 zero-header observation result (December 10)
+
+Source tag 2026-12-10.61-fg-deadzone-zero-header-observation,
+protocol 21, controller build 03:59:31. Trace-enabled capture
+04:03:43–04:04:27. All five input hooks armed with early export
+verification; normal exit. All displayed API results zero.
+SetOptions 3975 calls (846 native On, 3129 native Off), all
+forwarded On/2X, GetState 4800, Reflex SetOptions 8. Frame-token
+calls 10025, constants 846, four-tag batches 846, two-tag batches
+847 (including equivalent-call counts). Again the native-On
+setter count matches constants and four-tag submissions exactly;
+grouped capture does not prove temporal absence on every Off frame.
+
+All six v1 tags on viewport 1 have life=0 and zero-header-candidate
+Resource descriptors. Candidate scalar observations:
+
+| Tag ID | Native present | Descriptor format | Descriptor dimensions | State | Tagged extent |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 1 | 0 | 0x0 | 0x8E0 | 1536x864 |
+| 1 | 1 | 0 | 0x0 | 0x800 | 1536x864 |
+| 54 | 0 | 0 | 0x0 | 0x0 | 0x0 |
+| 2 | 1 | 0 | 0x0 | 0x800 | 1920x1080 |
+| 53 | 1 | 0 | 0x0 | 0x800 | 1920x1080 |
+| 23 | 1 | 0 | 0x0 | 0x800 | 1920x1080 |
+
+The plausible COPY_SOURCE state values (depth additionally carries
+read-state bits) support the candidate v1 layout, but do not validate
+the native objects. Descriptor dimensions and format are unset;
+actual D3D12 GetDesc remains necessary before creating replacement
+textures. Existing strict decoder still reports all tags uninspected,
+as intended. No substitutions, native GPU calls or synthetic constants
+were attempted. Native compile and execution of .61 are confirmed.
+
+Next session: establish native resource type/format/dimensions with
+narrow read-only validation on known D3D12 tags; learn viewport 1
+and account for batch submissions, differing render/output extents,
+and the apparent loss of constants during Off intervals. Do not
+blindly replay old pointers or assume Cyberpunk's resource dimensions
+and viewport. No new build or further testing requested tonight.
