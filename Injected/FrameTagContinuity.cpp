@@ -99,6 +99,13 @@ HRESULT PrepareOrValidateImpl(const sl::ResourceTag& tag, bool depth,
     if (FAILED(hr))
         return hr;
     const auto& other = depth ? g_motion : g_depth;
+    // Retained dimensions are diagnostic only; do not alter the compatibility gate.
+    const auto& retained = slot.texture ? slot : other;
+    if (retained.texture && (retained.sourceDesc.Width != desc.Width ||
+        retained.sourceDesc.Height != desc.Height)) {
+        data.zeroMotionWidth = static_cast<uint32_t>(retained.sourceDesc.Width);
+        data.zeroMotionHeight = retained.sourceDesc.Height;
+    }
     if (other.texture && (other.device != device.Get() ||
         other.sourceDesc.Width != desc.Width || other.sourceDesc.Height != desc.Height))
         return E_INVALIDARG;
