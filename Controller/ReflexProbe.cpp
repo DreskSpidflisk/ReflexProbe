@@ -1193,6 +1193,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_FORCE_AUTO_ON),
             g_app.instance, nullptr);
         SetChildFont(g_app.fgForceAutoOn, font);
+        Button_SetCheck(g_app.fgForceAutoOn, BST_CHECKED);
 
         g_app.fgMultiplierOverride = CreateWindowExW(0, L"BUTTON",
             L"Override FG multiplier",
@@ -1224,6 +1225,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_OVERRIDE_OFF_AFTER_ON),
             g_app.instance, nullptr);
         SetChildFont(g_app.fgOverrideOffAfterOn, font);
+        Button_SetCheck(g_app.fgOverrideOffAfterOn, BST_CHECKED);
 
         g_app.fgOffModeChoice = CreateWindowExW(0, L"COMBOBOX", L"",
             WS_CHILD | WS_VISIBLE | WS_DISABLED | WS_VSCROLL | CBS_DROPDOWNLIST,
@@ -1242,6 +1244,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_MENU_OVERRIDE),
             g_app.instance, nullptr);
         SetChildFont(g_app.fgMenuOverride, font);
+        Button_SetCheck(g_app.fgMenuOverride, BST_CHECKED);
 
         g_app.fgMenuOff = CreateWindowExW(0, L"BUTTON", L"Off",
             WS_CHILD | WS_VISIBLE | WS_GROUP | BS_AUTORADIOBUTTON,
@@ -1262,9 +1265,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_RETENTION_OVERRIDE),
             g_app.instance, nullptr);
         SetChildFont(g_app.fgRetentionOverride, font);
+        Button_SetCheck(g_app.fgRetentionOverride, BST_CHECKED);
 
-        // Independent radio group: On is the default *selection*, but the
-        // override checkbox itself starts unchecked (no intervention).
+        // Independent radio group: On is the default selection.
+        // The override applies only when FG probing is enabled.
         g_app.fgRetentionOff = CreateWindowExW(0, L"BUTTON", L"Off",
             WS_CHILD | WS_VISIBLE | WS_GROUP | BS_AUTORADIOBUTTON,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_RETENTION_OFF),
@@ -1297,6 +1301,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_OVERRIDE_ENABLE), g_app.instance, nullptr);
         SetChildFont(g_app.overrideEnable, font);
+        Button_SetCheck(g_app.overrideEnable, BST_CHECKED);
 
         g_app.overrideFps = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"158",
             WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
@@ -1312,6 +1317,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FORCE_BOOST), g_app.instance, nullptr);
         SetChildFont(g_app.forceBoost, font);
+        Button_SetCheck(g_app.forceBoost, BST_CHECKED);
 
         g_app.countReflexSleep = CreateWindowExW(0, L"BUTTON", L"Count Reflex Sleep Calls",
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
