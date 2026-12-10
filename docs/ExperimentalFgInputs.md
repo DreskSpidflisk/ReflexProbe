@@ -55,7 +55,7 @@ slEvaluateFeature are not traced in this first pass. Protocol 18 requires
 a matched EXE/DLL pair.
 
 
-## First substitution positive control (.48, protocol 19)
+## First substitution positive control (.48/.49, protocol 19)
 
 The previous paragraphs describe passive input tracing. This separate
 branch-only experiment is disabled by default. Set

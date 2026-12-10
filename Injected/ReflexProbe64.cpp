@@ -666,7 +666,7 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
             replacement.nativeFormat = d.zeroMotionFormat;
             replacement.mipLevels = replacement.arrayLayers = 1;
             replacement.flags = 0;
-            sl::ResourceTag tag(&replacement, sl::kBufferTypeMvec,
+            sl::ResourceTag tag(&replacement, sl::kBufferTypeMotionVectors,
                 sl::ResourceLifecycle::eOnlyValidNow, &tags[0].extent);
             const auto result = real(viewport, &tag, 1, cmd);
             // Report the original metadata plus substitution status and the real

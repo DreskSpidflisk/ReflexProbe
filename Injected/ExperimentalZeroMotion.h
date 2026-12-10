@@ -173,7 +173,7 @@ inline ID3D12Resource* Select(const sl::ResourceTag* tags, uint32_t count,
 {
     d.zeroMotionStatus = ZeroMotionUnsupported;
     if (!tags || count != 1 || !cmd || tags->structVersion != sl::kStructVersion1 ||
-        tags->type != sl::kBufferTypeMvec || tags->next ||
+        tags->type != sl::kBufferTypeMotionVectors || tags->next ||
         tags->lifecycle != sl::ResourceLifecycle::eOnlyValidNow)
         return nullptr;
     const auto* source = tags->resource;
