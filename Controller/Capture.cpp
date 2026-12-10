@@ -871,6 +871,24 @@ void HandleFgInputEvent(const CapturedReflexEvent& event)
             (previous.zeroMotionStatus != d.zeroMotionStatus ||
              previous.explicitFrameIndex != d.explicitFrameIndex))
             continue;
+        // Single frame-based resource tags can represent several independent
+        // roles within every rendered frame. The coarse mask aliases unknown
+        // IDs (including scaling input/output), and even known IDs may be
+        // submitted with distinct D3D12 states or cleared around evaluation.
+        // Count these roles independently; do not treat their interleaving
+        // as a change of metadata within a role.
+        if (d.api == ReflexProbeProtocol::FgInputTagForFrame &&
+            d.count == 1) {
+            if (previous.detailCount != d.detailCount)
+                continue;
+            if (d.detailCount == 1) {
+                const auto& a = previous.details[0];
+                const auto& b = d.details[0];
+                if (a.type != b.type || a.nativePresent != b.nativePresent ||
+                    a.state != b.state)
+                    continue;
+            }
+        }
         auto oldState = previous;
         auto newState = d;
         oldState.frame = newState.frame = 0;

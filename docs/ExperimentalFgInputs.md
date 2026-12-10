@@ -1630,3 +1630,52 @@ native activation. Startup FG, resolution changes, higher multiplier
 quality, device changes, and general frame-based integration
 compatibility remain unverified. Recommend retaining the post-success
 scope rather than expanding to independent startup bootstrap now.
+
+
+## .78 Witcher 3 4X subjective quality and capture compression
+
+Tester reports excellent mouse feel with 4X, smooth map and other
+menus, but awful stutter in the Escape overlay menu coincident with
+log spam. Normal 165 Hz configuration, 6338 us (157.778 FPS),
+After success, State changes, protocol 24, same .78 binary hashes.
+Watch PID 15404 at 17:26:08, exit 0 at 17:27:37.
+Full 2383163-byte compressed capture parsed locally: 8228 physical
+lines, 127905 represented API calls, 75596 token lookups, 38868
+frame-based tags, 4110 constants, 4110 Reflex setters, 4325 FG
+setters, 896 GetState, one feature-load call. No displayed nonzero
+API result or reported transport loss. Native setter ranges:
+1-1833 Off unchanged, 1834-1989 On, 1990-2021 Off, 2022-2250 On,
+2251-3403 Off, 3404-3833 On, 3834-3961 Off, 3962-4040 On,
+4041-4325 Off. 1598 post-activation Off requests and 1598 represented
+synthetic batches (448 long, 1150 clear-only). Preparation at frame
+1625, inputs #45646/#45648, fmt19/34 1280x720. Only one displayed
+GetState status (OK, initial transient 0); repeat counts do not
+establish actual presentation counts or timing.
+
+6735 displayed tag records. Native On frames repeatedly alternate
+MV state 0x8 and 0x0, and scaling tag IDs 3/4 share the same zero
+mask; the long Off pattern additionally alternates null and live
+depth/MV. Clear-only interval compresses well. Log spam therefore
+occurs in gameplay too, and is especially large in the long Off
+path. It is not repeated synthetic failure. Correlation with stutter
+is not proof of causality. Cached firstNativeDesc dimensions must
+not be interpreted as per-frame live dimensions.
+
+## .79 controller single-frame-tag compression
+
+For single-tag frame-based calls, extend the existing stream key
+with detail count, actual tag ID, native presence, and reported
+resource state. These are independent resource-submission roles,
+not necessarily sequential state changes within one role. Keep
+full metadata and result equivalence checks within each stream;
+record repeat counts and initial metadata per role. Returning to
+an already-seen role does not itself emit a new state line; FG
+setter transitions remain logged. Raw debug and injected behavior
+unchanged. Existing bounded stream capacity and overflow warning
+retained; more complex integrations could exhaust that capacity.
+No protocol layout change. Native compile and performance effect
+unverified. Retest Escape at same settings after rebuilding both
+for consistent build identification, without additional Raw trace.
+If stutter persists with quiet logging, investigate timing of the
+live COM validation / original tag submission and actual frame
+delivery separately from compression.
