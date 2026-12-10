@@ -374,3 +374,35 @@ and additional native-rate excursions even with successful tags.
 No timestamped overlay capture or GetState results in retained
 portion to resolve those excursions; investigate separately.
 Retain .57 behavioral baseline; no code changes in this commit.
+
+
+## Deadzone input discovery (.58, protocol 20)
+
+The .57 Deadzone retest (03:06:37 onward, Streamline interposer
+2.9.0.0, NGX 2.14.16.0) again showed no experimental input hook
+armed and no input events. The existing FG setter and getter
+worked; SetOptions viewport 1, GetState viewport 0. The user
+did not set the environment flags; even with them, .57's explicit
+Cyberpunk executable gate and viewport/format requirements exclude
+Deadzone. This is not a failed test of synthetic continuity.
+
+Add bounded discovery observations for each of the five input
+exports: worker verification/missing/foreign ownership; dynamic
+resolver requests and rejection reasons; named direct IAT imports
+and mismatches; successful wrapper acquisition; and feature resolver
+requests. Named imports are diagnostic only, not authority to
+patch. A reason is emitted once per API per process, at most 75
+notes, through shared pending bits rather than the capture ring.
+Controller drains them into the status log. No changes to original
+forwarding eligibility, synthetic input code, or discovery duration.
+No additional loader/version queries in resolver. Absence of a
+request is not proof that the game never called that API (early
+cached pointers, delay imports, another resolver or indirect
+boundary remain possible). Notes are observations, not chronological
+call traces; each controller poll may group several reasons.
+
+Test Deadzone through normal Steam launch, Watch, FG trace enabled,
+state-change capture sufficient for discovery notes (Raw optional),
+same FG/GetState/Reflex settings as .57. No environment flags.
+Both binaries must be rebuilt for protocol 20. Native compile and
+runtime unverified.

@@ -913,6 +913,16 @@ constexpr FgInputExport kFgInputExports[] = {
 };
 static_assert(_countof(kFgInputExports) == ReflexProbeProtocol::FgInputApiCount);
 
+volatile LONG g_fgInputDiscoverySeen[ReflexProbeProtocol::FgInputApiCount]{};
+
+void NoteFgInputDiscovery(uint32_t api, LONG bit)
+{
+    if (!IsFgInputTraceEnabled() || api >= ReflexProbeProtocol::FgInputApiCount)
+        return;
+    if (!(InterlockedOr(&g_fgInputDiscoverySeen[api], bit) & bit))
+        InterlockedOr(&g_shared->fgInputDiscoveryPending[api], bit);
+}
+
 int FindFgInputExport(const char* name)
 {
     if (IsFgInputTraceEnabled()) {
@@ -1419,6 +1429,12 @@ sl::Result HookGetFeatureFunction(sl::Feature feature, const char* functionName,
         return sl::Result::eErrorNotInitialized;
 
     const sl::Result result = real(feature, functionName, function);
+    if (functionName) {
+        const int api = FindFgInputExport(functionName);
+        if (api >= 0)
+            NoteFgInputDiscovery(static_cast<uint32_t>(api),
+                ReflexProbeProtocol::FgDiscoveryFeatureResolver);
+    }
     if (result != sl::Result::eOk || !functionName || !function)
         return result;
 
@@ -1455,10 +1471,17 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
         return nullptr;
 
     FARPROC result = real(module, procName);
-    if (!result || !module || !procName)
+    if (!module || !procName || reinterpret_cast<uintptr_t>(procName) <= 0xFFFFu)
         return result;
 
-    if (reinterpret_cast<uintptr_t>(procName) <= 0xFFFFu)
+    const int inputApi = FindFgInputExport(procName);
+    if (inputApi >= 0) {
+        const auto api = static_cast<uint32_t>(inputApi);
+        NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryResolverSeen);
+        if (!result)
+            NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryResolverNull);
+    }
+    if (!result)
         return result;
 
     // Most GetProcAddress calls are unrelated to Reflex/FG/DXGI. Do not
@@ -1468,7 +1491,6 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
     // is shared plumbing; individual feature substitution is NOT shared.
     const bool streamlineName = (IsReflexProbingEnabled() || IsFgProbingEnabled()) &&
         strcmp(procName, "slGetFeatureFunction") == 0;
-    const int inputApi = FindFgInputExport(procName);
     // Reject unrelated exports before consulting the Streamline backend state.
     // GetProcAddress can be common even when no NVAPI function is requested.
     const bool nvapiName = IsReflexProbingEnabled() &&
@@ -1509,19 +1531,35 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
         return reinterpret_cast<FARPROC>(&HookNvapiD3DSleep);
     }
 
+    if (inputApi >= 0 && _wcsicmp(moduleName, L"sl.interposer.dll") != 0)
+        NoteFgInputDiscovery(static_cast<uint32_t>(inputApi),
+            ReflexProbeProtocol::FgDiscoveryOtherModule);
+
     if (inputApi >= 0 && _wcsicmp(moduleName, L"sl.interposer.dll") == 0) {
         // Do not wrap overlay trampolines or return our wrapper to an
         // overlay's internal resolver. The worker must have identified the
         // exact export in the interposer, and the caller must be application
         // code. Otherwise preserve the resolver result verbatim.
         const uint32_t api = static_cast<uint32_t>(inputApi);
-        if (g_fgInputModernInterposer.load(std::memory_order_acquire) != module ||
-            g_fgInputVerifiedExports[api].load(std::memory_order_acquire) != result ||
-            !PresentationDxgi::IsApplicationCaller(_ReturnAddress()))
+        if (g_fgInputModernInterposer.load(std::memory_order_acquire) != module) {
+            NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryBeforeVerification);
             return result;
+        }
+        if (g_fgInputVerifiedExports[api].load(std::memory_order_acquire) != result) {
+            NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryPointerMismatch);
+            return result;
+        }
+        if (!PresentationDxgi::IsApplicationCaller(_ReturnAddress())) {
+            NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryCallerRejected);
+            return result;
+        }
         const FARPROC hook = ResolveFgInputExport(api, result);
-        if (hook != result)
+        if (hook != result) {
             InterlockedOr(&g_shared->fgHookBits, ReflexProbeProtocol::kFgInputFirstHookBit << api);
+            NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryDynamicArmed);
+        } else {
+            NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryBindingRejected);
+        }
         return hook;
     }
 
@@ -1929,10 +1967,39 @@ bool PatchStreamlineImportsInModule(HMODULE module, bool& sawTarget,
             continue;
 
         auto* thunk = reinterpret_cast<IMAGE_THUNK_DATA64*>(base + descriptor->FirstThunk);
-        for (; thunk->u1.Function; ++thunk) {
+        // Names are diagnostic only: never use a name match to acquire ownership.
+        const size_t imageSize = nt->OptionalHeader.SizeOfImage;
+        const size_t namesRva = descriptor->OriginalFirstThunk;
+        size_t slotIndex = 0;
+        for (; thunk->u1.Function; ++thunk, ++slotIndex) {
             void* current = reinterpret_cast<void*>(static_cast<uintptr_t>(thunk->u1.Function));
 
             if (traceInputs) {
+                if (namesRva && namesRva < imageSize &&
+                    slotIndex < (imageSize - namesRva) / sizeof(IMAGE_THUNK_DATA64)) {
+                    const auto& nameThunk =
+                        reinterpret_cast<const IMAGE_THUNK_DATA64*>(base + namesRva)[slotIndex];
+                    const auto nameRva = nameThunk.u1.AddressOfData;
+                    if (nameRva && !IMAGE_SNAP_BY_ORDINAL64(nameRva) &&
+                        nameRva < imageSize && imageSize - static_cast<size_t>(nameRva) > 2) {
+                        const char* name = reinterpret_cast<const char*>(
+                            base + static_cast<size_t>(nameRva) + 2);
+                        const size_t available = imageSize - static_cast<size_t>(nameRva) - 2;
+                        // Compare only the small known names, never scan an arbitrary string.
+                        for (uint32_t api = 0; api < ReflexProbeProtocol::FgInputApiCount; ++api) {
+                            const size_t bytes = strlen(kFgInputExports[api].name) + 1;
+                            if (available < bytes || memcmp(name, kFgInputExports[api].name, bytes))
+                                continue;
+                            NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryNamedImport);
+                            if (context.inputExports[api] &&
+                                current != reinterpret_cast<void*>(context.inputExports[api]) &&
+                                !(InterlockedCompareExchange(&g_shared->fgHookBits, 0, 0) &
+                                  (ReflexProbeProtocol::kFgInputFirstHookBit << api)))
+                                NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryImportMismatch);
+                            break;
+                        }
+                    }
+                }
                 for (uint32_t api = 0; api < ReflexProbeProtocol::FgInputApiCount; ++api) {
                     const FARPROC target = context.inputExports[api];
                     if (!target || current != reinterpret_cast<void*>(target))
@@ -1944,6 +2011,9 @@ bool PatchStreamlineImportsInModule(HMODULE module, bool& sawTarget,
                             return false;
                         InterlockedOr(&g_shared->fgHookBits,
                             ReflexProbeProtocol::kFgInputFirstHookBit << api);
+                        NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryImportArmed);
+                    } else {
+                        NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryBindingRejected);
                     }
                     break;
                 }
@@ -2032,6 +2102,10 @@ bool PatchLoadedStreamlineImports(bool& foundAny)
                         reinterpret_cast<LPCWSTR>(candidate), &owner) && owner == context.interposer) {
                     context.inputExports[api] = candidate;
                 }
+                NoteFgInputDiscovery(api, context.inputExports[api]
+                    ? ReflexProbeProtocol::FgDiscoveryExportVerified
+                    : (candidate ? ReflexProbeProtocol::FgDiscoveryExportForeign
+                                 : ReflexProbeProtocol::FgDiscoveryExportMissing));
                 g_fgInputVerifiedExports[api].store(context.inputExports[api], std::memory_order_release);
             }
             g_fgInputModernInterposer.store(context.interposer, std::memory_order_release);

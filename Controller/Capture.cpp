@@ -1158,6 +1158,38 @@ void PollSharedState()
         g_app.lastFgHookBits = fgHookBits;
     }
 
+    // One-shot discovery notes are outside the high-volume capture ring.
+    // The injected side remembers each reported bit for the process lifetime.
+    using namespace ReflexProbeProtocol;
+    struct DiscoveryLabel { LONG bit; const wchar_t* label; };
+    static constexpr DiscoveryLabel discoveryLabels[] = {
+        {FgDiscoveryExportVerified, L"worker verified interposer export"},
+        {FgDiscoveryExportMissing, L"worker export unavailable"},
+        {FgDiscoveryExportForeign, L"worker export not owned by interposer"},
+        {FgDiscoveryResolverSeen, L"GetProcAddress request observed"},
+        {FgDiscoveryResolverNull, L"GetProcAddress returned null"},
+        {FgDiscoveryOtherModule, L"resolver requested another module"},
+        {FgDiscoveryBeforeVerification, L"resolver before matching interposer verification"},
+        {FgDiscoveryPointerMismatch, L"resolver result differs from verified export"},
+        {FgDiscoveryCallerRejected, L"resolver caller excluded"},
+        {FgDiscoveryBindingRejected, L"original binding rejected"},
+        {FgDiscoveryDynamicArmed, L"dynamic wrapper returned"},
+        {FgDiscoveryNamedImport, L"named interposer IAT import observed"},
+        {FgDiscoveryImportMismatch, L"named IAT slot differs from verified export before hook armed"},
+        {FgDiscoveryImportArmed, L"direct IAT wrapper installed"},
+        {FgDiscoveryFeatureResolver, L"slGetFeatureFunction request observed"}
+    };
+    for (uint32_t api = 0; api < FgInputApiCount; ++api) {
+        const LONG notes = InterlockedExchange(&g_app.shared->fgInputDiscoveryPending[api], 0);
+        for (const auto& item : discoveryLabels) {
+            if (!(notes & item.bit))
+                continue;
+            wchar_t line[256]{};
+            swprintf_s(line, L"EXPERIMENT: FG discovery: %s: %s", FgInputApiName(api), item.label);
+            AppendStatusLine(line);
+        }
+    }
+
     const LONG presentationBits = InterlockedCompareExchange(
         &g_app.shared->presentationHookBits, 0, 0);
     const LONG newPresentationHooks = presentationBits & ~g_app.lastPresentationHookBits;

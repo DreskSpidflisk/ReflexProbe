@@ -10,7 +10,7 @@
 namespace ReflexProbeProtocol {
 
 constexpr uint32_t kMagic = 0x31505246; // "FRP1" little-endian.
-constexpr uint32_t kVersion = 19;
+constexpr uint32_t kVersion = 20;
 constexpr uint32_t kEventCapacity = 4096;
 constexpr uint32_t kPathChars = 1024;
 constexpr uint32_t kVersionChars = 64;
@@ -18,7 +18,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-10.57-fg-repeat-continuity";
+constexpr wchar_t kBuildTag[] = L"2026-12-10.58-fg-input-discovery-diagnostics";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -111,6 +111,24 @@ enum FgInputApi : uint32_t {
 };
 constexpr uint32_t kFgInputUnknown = UINT32_MAX;
 constexpr LONG kFgInputFirstHookBit = 4;
+// One-shot discovery observations, independent of per-call capture.
+enum FgInputDiscovery : LONG {
+    FgDiscoveryExportVerified = 1 << 0,
+    FgDiscoveryExportMissing = 1 << 1,
+    FgDiscoveryExportForeign = 1 << 2,
+    FgDiscoveryResolverSeen = 1 << 3,
+    FgDiscoveryResolverNull = 1 << 4,
+    FgDiscoveryOtherModule = 1 << 5,
+    FgDiscoveryBeforeVerification = 1 << 6,
+    FgDiscoveryPointerMismatch = 1 << 7,
+    FgDiscoveryCallerRejected = 1 << 8,
+    FgDiscoveryBindingRejected = 1 << 9,
+    FgDiscoveryDynamicArmed = 1 << 10,
+    FgDiscoveryNamedImport = 1 << 11,
+    FgDiscoveryImportMismatch = 1 << 12,
+    FgDiscoveryImportArmed = 1 << 13,
+    FgDiscoveryFeatureResolver = 1 << 14
+};
 enum ZeroMotionStatus : uint32_t {
     ZeroMotionDisabled, ZeroMotionApplied, ZeroMotionUnsupported,
     ZeroMotionInitFailed, ZeroMotionMismatch, ZeroMotionBusy, ZeroMotionSynthetic, ZeroMotionPrepared
@@ -183,6 +201,7 @@ struct SharedState {
     volatile LONG presentationCallSerial;
     volatile LONG presentationHookBits; // 1=factory, 2=Present, 4=Present1, 8=ResizeBuffers, 16=D3D11 helper, 32=factory recursion detected, 64=missing Present predecessor.
     volatile LONG fgHookBits; // 1 = SetOptions resolved; 2 = GetState resolved.
+    volatile LONG fgInputDiscoveryPending[FgInputApiCount]; // one-shot observations, drained by controller
 
     wchar_t targetPath[kPathChars];
     wchar_t reflexPath[kPathChars];
