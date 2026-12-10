@@ -41,7 +41,11 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\Common\Protocol.h" />
+    <ClInclude Include="..\Common\Version.h" />
     <ClInclude Include="ControllerInternal.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="ReflexProbe.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

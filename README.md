@@ -63,13 +63,13 @@ Full measurements, exceptions, and per-game evidence: **[Test findings](docs/Tes
 | **Detailed FG diagnostics** | Compact or full SetOptions presentation in State changes mode; Raw debug is always detailed. GetState comparison excludes transient presentation counts. |
 | **FG status label** | Displays last **forwarded** FG mode, multiplier and menu flag; GetState calls do not change it. |
 
-All override checkboxes start **unchecked**. Unknown future options structure versions pass through unchanged. Setter `result=0` indicates the forwarded API request was accepted, **not** that frames were actually generated.
+FG probing starts disabled; its preselected overrides apply only when the probe is enabled. Unknown future options structure versions pass through unchanged. Setter `result=0` indicates the forwarded API request was accepted, **not** that frames were actually generated.
 
 ### Experimental DXGI Presentation probing
 
 An acquisition-time checkbox enables DXGI factory/swap-chain, Present/Present1 and ResizeBuffers observation. Two independent live overrides are **unchecked by default**: SyncInterval dropdown 0–4 (initial selection 0) and ALLOW_TEARING Off/On (initial selection Off). Unchecked forwards the game request. Forcing a nonzero SyncInterval clears the incompatible tearing bit; Force On skips ineligible chains rather than changing swap-chain creation.
 
-DXGI's ALLOW_TEARING (0x200) needs an eligible swap chain created with flag 0x800, cannot be used in exclusive fullscreen, and **does not prove actual tearing** or override driver synchronization. The third status row shows the last successful *forwarded* `SyncInterval` and human-readable **Allow Tearing: On/Off**, with numeric caching to avoid redundant GUI updates. The window title is fixed at **ReflexProbe**; prior Reflex/FPS title updates and their buffers were removed. Vulkan presentation is separate and not implemented. See [architecture invariants](docs/Architecture.md#feature-gates-and-non-regression-invariants).
+DXGI's ALLOW_TEARING (0x200) needs an eligible swap chain created with flag 0x800, cannot be used in exclusive fullscreen, and **does not prove actual tearing** or override driver synchronization. The third status row shows the last successful *forwarded* `SyncInterval` and human-readable **Allow Tearing: On/Off**, with numeric caching to avoid redundant GUI updates. The window title is static and includes the product version (for example, **ReflexProbe - v1.0.0**); prior live Reflex/FPS title updates and their buffers remain removed. Vulkan presentation is separate and not implemented. See [architecture invariants](docs/Architecture.md#feature-gates-and-non-regression-invariants).
 
 ### Experimental FG Off override
 
@@ -87,11 +87,14 @@ This is an experimental interception technique, **not a universal menu workaroun
 
 Open `ReflexProbe.sln` and build **Debug x64** or **Release x64**. Both projects treat warning-level-4 compiler warnings as errors. Output is placed in `bin\x64\Debug\` or `bin\x64\Release\`.
 
+For a release, update the three product-version components in `Common/Version.h`. Both binaries receive native Windows version resources at build time; the controller title and startup banner use the same version. Product versioning is independent of the shared-memory protocol, source tag, build timestamps and binary hashes.
+
 | Location | Purpose |
 | --- | --- |
 | `Controller/` | Win32 UI, process acquisition/injection, capture, and status reporting |
 | `Injected/ReflexProbe64.cpp` | In-process Reflex and DLSS FG interception |
 | `Common/Protocol.h` | Shared-memory event and policy protocol |
+| `Common/Version.h` | Manually maintained product version, shared by the controller and DLL version resources |
 | `ThirdParty/MinHook` | Pinned historical submodule; **not currently built or used** |
 
 ## Usage

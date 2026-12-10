@@ -1,4 +1,5 @@
 #include "ControllerInternal.h"
+#include "../Common/Version.h"
 
 #include <windowsx.h>
 #include <commdlg.h>
@@ -1527,7 +1528,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         UpdateAcquisitionControls();
 
         g_app.capturingStartupDiagnostics = true;
-        AppendStatusLine(L"ReflexProbe bootstrap: Launch, Watch or Attach selected API probes.");
+        AppendStatusLine(L"ReflexProbe v" REFLEXPROBE_VERSION_WIDE
+            L" bootstrap: Launch, Watch or Attach selected API probes.");
         AppendStatusLine(L"State values: game request -> forwarded value. State-change markers: + new state; - repeated calls for the preceding state.");
         AppendStatusLine(L"Reflex probing is ON by default; DLSS FG and Presentation probing are OFF. Presentation DXGI overrides are opt-in.");
         AppendStatusLine(L"Capture mode defaults to State changes. Raw debug retains at most 131072 calls in RAM. ReflexProbe never writes capture data to disk.");
@@ -1758,7 +1760,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
     if (!RegisterClassW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
         return 1;
 
-    HWND window = CreateWindowExW(0, kWindowClass, L"ReflexProbe",
+    HWND window = CreateWindowExW(0, kWindowClass, L"ReflexProbe - v" REFLEXPROBE_VERSION_WIDE,
         WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT, CW_USEDEFAULT, 1100, 760,
         nullptr, nullptr, instance, nullptr);
