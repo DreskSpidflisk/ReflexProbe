@@ -18,7 +18,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-10.77-frame-tag-continuity";
+constexpr wchar_t kBuildTag[] = L"2026-12-10.78-frame-tag-clear-only";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -136,7 +136,8 @@ enum ZeroMotionStatus : uint32_t {
     ZeroMotionInitFailed, ZeroMotionMismatch, ZeroMotionBusy, ZeroMotionSynthetic, ZeroMotionPrepared,
     ZeroMotionDeadzonePrepared, ZeroMotionDeadzoneSourceFailed,
     ZeroMotionDeadzoneDepthFailed, ZeroMotionDeadzoneMotionFailed,
-    ZeroMotionFrameTagPrepared, ZeroMotionFrameTagRejected, ZeroMotionFrameTagSynthetic
+    ZeroMotionFrameTagPrepared, ZeroMotionFrameTagRejected, ZeroMotionFrameTagSynthetic,
+    ZeroMotionFrameTagSyntheticClearOnly
 };
 constexpr uint32_t kFgTagDetailLimit = 4;
 // Descriptor metadata only; no native pointer or resource contents leave the target.

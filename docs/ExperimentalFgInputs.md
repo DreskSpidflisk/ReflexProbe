@@ -1541,3 +1541,48 @@ token lookup calls. No image-quality or higher-multiplier claim.
 Next: same .77, no rebuild, return to main menu after gameplay,
 observe menu continuity and subsequent gameplay reentry. Do not
 change implementation until that behavior is known.
+
+
+## .77 Witcher 3 follow-up: partial menu continuity, not universal
+
+Tester clarified ordinary in-game overlay menu retains FG, but map and
+returned main menu do not. Initial main menu also remains unsupported.
+Second run PID 1384, Watch 17:11:25, exit 0 17:12:14, same .77 hashes
+as previous capture. Full 8110525-byte file parsed: 43854 physical
+lines, 43782 API calls, all result 0, no reported capture loss.
+25426 token requests, 14056 frame-based tag calls (318 synthetic),
+1481 FG setters, 372 GetState (366 two-present, four one-present,
+two zero-present), 1223 constants, 1223 Reflex setters, one feature
+load. Prepared private 1280x720 fmt19/34 at frame 256 (input #10628
+and #10630). All 611 post-activation native Off setter intervals:
+620-654 35 synthetic, 675-706 32, 851-922 72, 954-955 2,
+956-1107 zero (152), 1164-1340 177, 1341-1481 zero (141).
+318/318 full fourteen-tag patterns receive one synthetic batch;
+0/293 eight-null-tag patterns receive one. At setter 956 frame 705
+17:12:00 (line 26622), and setter 1341 frame 1090 17:12:10
+(line 39989), the intermediate scaling/depth/MV tags disappear.
+The new pattern is null 0/1/2/69, native constants and Reflex On,
+null 0/1/2/69. Same viewport/thread. Seven extra setters #1343-1349
+repeat frame 1091 with no new constants. Last synthetic at frame
+1089 input #37109. UI phase identity inferred from tester report and
+ordering, not individually timestamped by the game. Previous result
+was a narrower success than initially characterized.
+
+## .78 opt-in clear-only frame-tag continuity
+
+Extend existing explicitly authorized frame-tag experiment, no extra
+environment variable. Recognize the two exact native Off patterns
+by the fifth tag, require same owner/viewport/frame, original
+successful native tags, prior native-On readiness and current native
+constants for each new synthetic frame. For the eight-null pattern
+reuse the immutable private pair, submit after final null UI alpha.
+No new native pointers, no synthetic constants, no additional token
+lookup. Repeated frame IDs accepted only after a completed clear-only
+frame, require the same complete clear-only pattern, skip repeat
+synthetic submissions. No startup bootstrap. Preserve live COM source
+validation for the long pattern. No live dimension/device validation
+is possible in the null-only path: last validated private extent is
+an experimental assumption and resize/device changes are not covered.
+Distinct syntheticInputs=frame-tag-clear-only marker. Same protocol 24
+layout, rebuild both for status labels. Windows compile and actual FG
+through map/main menu unverified.
