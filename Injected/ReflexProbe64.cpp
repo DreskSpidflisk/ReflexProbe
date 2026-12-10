@@ -642,7 +642,7 @@ void ContinueFgInputs(const sl::ViewportHandle& viewport,
         data.forwardedMode == static_cast<uint32_t>(sl::DLSSGMode::eOn) &&
         data.forwardedGeneratedFrames > 0;
     const auto calls = g_continuityCalls.load(std::memory_order_relaxed);
-    if (!eligible || calls >= 600) {
+    if (!eligible || calls >= 1800) {
         if (calls)
             g_continuityFinished.store(true, std::memory_order_release);
         return;

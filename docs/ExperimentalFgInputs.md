@@ -193,3 +193,32 @@ main-menu experiment, not a generic menu classifier, not resize-safe
 or a solution for gameplay. Quit at the main menu after observing motion
 and monitor FPS. No new presentation hook, allocation or protocol layout.
 Native build and runtime unverified.
+
+
+## First continuity result and extended window (.55, protocol 19)
+
+The .54 capture (01:45:43–01:46:37) used After success, no multiplier
+override (native 2X), and a 16944 us / 59.018 FPS Reflex cap. It contains
+26902 successful recorded API results, 695 native-On frames with all
+three controls applied, and 600 successful synthetic slSetTag calls
+after the original mode changed to Off at SetOptions #815. No native
+tag calls occur in the subsequent forced-Off interval. Application
+constants cadence stays at 29–30/sec through 01:46:32, as expected for
+2X. At 01:46:33 the 600-call experimental limit is reached (last synthetic
+tag after SetOptions #1414); cadence returns to 59/sec at 01:46:34,
+with forced On still accepted. 125 further SetOptions calls lack
+synthetic tags. The tester reported normal cinematic motion and
+apparently inactive FG at the final main menu. Exact menu entry time
+and generated presentation counts were not independently captured.
+Normal process exit; no reported transport overrun.
+
+This is strong cadence-based evidence of continuity dependent on the
+private input submissions, not direct presentation-count confirmation.
+Extend only the bounded submission budget from 600 to 1800, to avoid
+cutting off during the breach/menu transition. Retain all existing gates,
+formats, lifetimes, stop-on-error behavior, environment variables,
+and first-interval restriction. Same 2X settings recommended for the
+next comparison. Quit after observing the menu, without entering
+gameplay. At the tested 2X cadence the new budget is approximately
+61 seconds; at 59 application frames/sec about 30 seconds.
+No native build or runtime verification of .55.
