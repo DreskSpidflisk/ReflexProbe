@@ -122,7 +122,7 @@ void PublishFgInput(const ReflexProbeProtocol::FgInputData& data, sl::Result res
     event.requestedUs = event.effectiveUs = 0;
     event.result = static_cast<LONG>(result);
     event.fgInput = data;
-    event.fgTraceThreadId = ExperimentalDeadzone::Enabled() ? GetCurrentThreadId() : 0;
+    event.fgTraceThreadId = GetCurrentThreadId();
     InterlockedExchange(&event.sequence, serial);
 }
 
@@ -258,17 +258,17 @@ void ReadDeadzoneResourceDetails(ReflexProbeProtocol::FgTagDetail& out,
     }
 }
 
-// Deadzone-only observation. Do not guess array stride from an unknown
-// tag version. Native sampling is limited to five first observations. The two public SDKs
-// (2.9.0 and 2.14.1) use the same v1 ResourceTag layout.
-void InspectDeadzoneTagDetails(ReflexProbeProtocol::FgInputData& d,
+// Generic scalar observation. Never guess array stride from an unknown
+// tag version. Native COM sampling remains restricted to the demonstrated
+// D3D12 reference; scalar observation does not imply a rendering API.
+void InspectTagDetails(ReflexProbeProtocol::FgInputData& d,
                                const sl::ResourceTag* tags, uint32_t count)
 {
     using namespace ReflexProbeProtocol;
-    static const bool enabled = g_shared &&
-        _wcsicmp(PathFileName(g_shared->targetPath), L"DeadzoneSteam-Win64-Shipping.exe") == 0;
-    if (!enabled || !tags)
+    if (!IsFgInputTraceEnabled() || !tags)
         return;
+    static const bool sampleNativeD3D12 = g_shared &&
+        _wcsicmp(PathFileName(g_shared->targetPath), L"DeadzoneSteam-Win64-Shipping.exe") == 0;
     const uint32_t limit = count < kFgTagDetailLimit ? count : kFgTagDetailLimit;
     for (uint32_t i = 0; i < limit; ++i) {
         auto& out = d.details[i];
@@ -292,7 +292,8 @@ void InspectDeadzoneTagDetails(ReflexProbeProtocol::FgInputData& d,
             continue;
         }
         ReadDeadzoneResourceDetails(out, tag.resource);
-        SampleDeadzoneNativeDesc(out, tag.resource);
+        if (sampleNativeD3D12)
+            SampleDeadzoneNativeDesc(out, tag.resource);
     }
 }
 
@@ -301,7 +302,7 @@ void InspectFgTags(ReflexProbeProtocol::FgInputData& d, const sl::ResourceTag* t
 {
     d.count = count;
     d.uninspected = count;
-    InspectDeadzoneTagDetails(d, tags, count);
+    InspectTagDetails(d, tags, count);
     if (!tags)
         return;
     constexpr uint32_t maxTags = 256;
@@ -309,10 +310,13 @@ void InspectFgTags(ReflexProbeProtocol::FgInputData& d, const sl::ResourceTag* t
     for (uint32_t i = 0; i < limit; ++i) {
         const auto& tag = tags[i];
         // Stop at unknown array version; never walk an unknown stride.
-        if (tag.structVersion != sl::kStructVersion1)
+        if (tag.structVersion != sl::kStructVersion1 ||
+            tag.structType != sl::ResourceTag::s_structType)
             break;
         const uint32_t bit = FgTagBit(tag.type);
-        if (!bit || (tag.resource && tag.resource->structVersion != sl::kStructVersion1))
+        if (!bit || (tag.resource &&
+            (tag.resource->structVersion != sl::kStructVersion1 ||
+             tag.resource->structType != sl::Resource::s_structType)))
             continue;
         --d.uninspected;
         d.tagMask |= bit;
@@ -720,7 +724,7 @@ sl::Result HookFgInputFrameToken(sl::FrameToken*& token, const uint32_t* frameIn
     if (!real)
         return sl::Result::eErrorInvalidState;
     auto d = NewFgInput(ReflexProbeProtocol::FgInputFrameToken);
-    if (IsFgInputTraceEnabled() && ExperimentalDeadzone::Enabled()) {
+    if (IsFgInputTraceEnabled()) {
         d.explicitFrameIndex = frameIndex ? 1u : 0u;
         d.requestedFrame = frameIndex ? *frameIndex : 0u;
     }

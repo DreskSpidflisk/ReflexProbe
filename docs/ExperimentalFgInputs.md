@@ -1275,3 +1275,21 @@ forwarding. No replacement allocation on resize yet: retirement and
 changes while tags are absent remain unresolved. Additional native COM
 queries may impose overhead; measure before production. No new game
 eligibility, no protocol layout change, native build not verified.
+
+## .72 generic read-only input discovery
+
+Remove the executable-name restriction from explicit token-index/thread
+telemetry, bounded scalar tag details and early direct modern SL2 export
+verification when the input probe is selected. Early verification still
+requires the named interposer module, direct exact export identity,
+modern resolver/frame-tag exports, and application caller ownership.
+No file-version API in the resolver. No input-probe behavior with tracing
+disabled. Full v1 GUID validation for strict tag masks; zero-header
+payloads remain diagnostic candidates, not accepted v1 masks.
+The native COM first-sample diagnostic remains restricted to known Deadzone
+D3D12, not applied to arbitrary Vulkan handles. No executable-independent
+synthetic eligibility yet. No extra shared event bytes; more populated
+metadata and potentially more verbose Raw output when tracing is selected.
+Next Witcher trace can expose tag layouts, frame associations and native
+Off behavior without any experiment environment variables. Native build
+and runtime unverified; no stable main changes.

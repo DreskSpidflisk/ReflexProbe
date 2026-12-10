@@ -487,8 +487,7 @@ void PublishFgEvent(LONG kind, const ReflexProbeProtocol::FgEventData& data, LON
     event.effectiveUs = 0;
     event.result = result;
     event.fg = data;
-    event.fgTraceThreadId = IsFgInputTraceEnabled() && ExperimentalDeadzone::Enabled()
-        ? GetCurrentThreadId() : 0;
+    event.fgTraceThreadId = IsFgInputTraceEnabled() ? GetCurrentThreadId() : 0;
 
     InterlockedExchange(&event.sequence, serial);
 }
@@ -610,12 +609,12 @@ FARPROC FindDirectImageExport(HMODULE module, const char* name)
     return nullptr;
 }
 
-bool VerifyEarlyDeadzoneInput(HMODULE module, const char* name, FARPROC result)
+bool VerifyEarlyFgInput(HMODULE module, const char* name, FARPROC result)
 {
-    // First correct the demonstrated race in this specific modern SL title.
-    // Do not change the working Cyberpunk or legacy Streamline paths.
-    if (!g_shared ||
-        _wcsicmp(PathFileName(g_shared->targetPath), L"DeadzoneSteam-Win64-Shipping.exe") != 0)
+    // Only the explicitly selected input probe may use this path. The
+    // caller has already identified sl.interposer.dll by module filename.
+    // Check direct modern-family exports without reentrant version APIs.
+    if (!IsFgInputTraceEnabled())
         return false;
     // Require the modern feature resolver and frame-tag API as additional
     // ABI-family checks, not as a substitute for exact pointer verification.
@@ -1220,7 +1219,7 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
         const uint32_t api = static_cast<uint32_t>(inputApi);
         if (g_fgInputModernInterposer.load(std::memory_order_acquire) != module) {
             NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryBeforeVerification);
-            if (!VerifyEarlyDeadzoneInput(module, procName, result)) {
+            if (!VerifyEarlyFgInput(module, procName, result)) {
                 NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryEarlyExportRejected);
                 return result;
             }
