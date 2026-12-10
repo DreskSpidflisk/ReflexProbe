@@ -151,7 +151,7 @@ struct DeadzoneNativeSample {
 };
 DeadzoneNativeSample g_deadzoneNativeSamples[5]{};
 
-void ReleaseDeadzoneSampleResource(ID3D12Resource* resource)
+void ReleaseD3D12SampleResource(ID3D12Resource* resource)
 {
     __try {
         if (resource)
@@ -161,7 +161,7 @@ void ReleaseDeadzoneSampleResource(ID3D12Resource* resource)
     }
 }
 
-void QueryDeadzoneNativeDesc(ReflexProbeProtocol::FgNativeDesc& out, void* native)
+void QueryD3D12NativeDesc(ReflexProbeProtocol::FgNativeDesc& out, void* native)
 {
     using namespace ReflexProbeProtocol;
     ID3D12Resource* resource = nullptr;
@@ -188,7 +188,7 @@ void QueryDeadzoneNativeDesc(ReflexProbeProtocol::FgNativeDesc& out, void* nativ
         out = {};
         out.status = FgNativeDescException;
     }
-    ReleaseDeadzoneSampleResource(resource);
+    ReleaseD3D12SampleResource(resource);
 }
 
 void SampleDeadzoneNativeDesc(ReflexProbeProtocol::FgTagDetail& out,
@@ -216,7 +216,7 @@ void SampleDeadzoneNativeDesc(ReflexProbeProtocol::FgTagDetail& out,
         __try {
             if (resource->type == sl::ResourceType::eTex2d &&
                 !resource->memory && !resource->view && resource->native)
-                QueryDeadzoneNativeDesc(slot.desc, resource->native);
+                QueryD3D12NativeDesc(slot.desc, resource->native);
             else
                 slot.desc.status = FgNativeDescRejected;
         } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -226,6 +226,78 @@ void SampleDeadzoneNativeDesc(ReflexProbeProtocol::FgTagDetail& out,
     }
     out.firstNativeDesc = slot.desc;
     ReleaseSRWLockExclusive(&slot.lock);
+}
+
+// Explicit D3D12-only diagnostic, independent of executable identity. The
+// operator must know the target rendering API. Never probe arbitrary
+// Vulkan handles merely because scalar Resource fields look plausible.
+// Keep a bounded first-sample cache separate from Deadzone readiness.
+struct NativeDescSample {
+    bool used = false;
+    uint32_t viewport = 0, type = 0, width = 0, height = 0, state = 0;
+    ReflexProbeProtocol::FgNativeDesc desc{};
+};
+SRWLOCK g_nativeDescLock = SRWLOCK_INIT;
+NativeDescSample g_nativeDescSamples[32]{};
+
+bool ExplicitD3D12SamplingEnabled()
+{
+    static const bool enabled = [] {
+        wchar_t value[2]{};
+        return GetEnvironmentVariableW(L"REFLEXPROBE_EXPERIMENT_D3D12_DESCRIPTORS",
+                                      value, 2) == 1 && value[0] == L'1';
+    }();
+    return enabled;
+}
+
+void SampleExplicitD3D12Desc(uint32_t viewport,
+                             ReflexProbeProtocol::FgTagDetail& out,
+                             const sl::Resource* resource)
+{
+    using namespace ReflexProbeProtocol;
+    if (out.nativePresent != 1 ||
+        out.resourceVersion != sl::kStructVersion1 ||
+        (!FgTagBit(out.type) && out.type != 3 && out.type != 4))
+        return;
+    if (!TryAcquireSRWLockExclusive(&g_nativeDescLock))
+        return;
+    NativeDescSample* freeSlot = nullptr;
+    NativeDescSample* slot = nullptr;
+    for (auto& entry : g_nativeDescSamples) {
+        if (!entry.used) {
+            if (!freeSlot)
+                freeSlot = &entry;
+        } else if (entry.viewport == viewport && entry.type == out.type &&
+                   entry.width == out.extentWidth && entry.height == out.extentHeight &&
+                   entry.state == out.state) {
+            slot = &entry;
+            break;
+        }
+    }
+    if (!slot && freeSlot) {
+        slot = freeSlot;
+        slot->used = true;
+        slot->viewport = viewport;
+        slot->type = out.type;
+        slot->width = out.extentWidth;
+        slot->height = out.extentHeight;
+        slot->state = out.state;
+        __try {
+            if (resource->structType == sl::Resource::s_structType &&
+                resource->structVersion == sl::kStructVersion1 &&
+                resource->type == sl::ResourceType::eTex2d &&
+                !resource->memory && !resource->view && resource->native)
+                QueryD3D12NativeDesc(slot->desc, resource->native);
+            else
+                slot->desc.status = FgNativeDescRejected;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            slot->desc = {};
+            slot->desc.status = FgNativeDescException;
+        }
+    }
+    if (slot)
+        out.firstNativeDesc = slot->desc;
+    ReleaseSRWLockExclusive(&g_nativeDescLock);
 }
 
 // The public v1 Resource layout is a candidate for the zero-header
@@ -294,6 +366,8 @@ void InspectTagDetails(ReflexProbeProtocol::FgInputData& d,
         ReadDeadzoneResourceDetails(out, tag.resource);
         if (sampleNativeD3D12)
             SampleDeadzoneNativeDesc(out, tag.resource);
+        else if (ExplicitD3D12SamplingEnabled())
+            SampleExplicitD3D12Desc(d.viewport, out, tag.resource);
     }
 }
 

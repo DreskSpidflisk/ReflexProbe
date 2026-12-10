@@ -1382,3 +1382,57 @@ and tag stream grouping unchanged. Clarify trace startup banner:
 tracing alone does not substitute inputs, but separately opted-in
 experiments can. No injected behavior or protocol change.
 Native compilation and new compression output unverified.
+
+
+## .75 Witcher 3 clean frame-based capture (December 10)
+
+GOG DX12, Watch, PID 3776, build 16:17:07 controller / 16:17:06 DLL,
+protocol 24, Streamline Reflex and DLSS-G 2.14.1.0. Forced 2X,
+16944 us (59.018 FPS), Force Boost, Auto-to-On, Always Off-to-On,
+retention On, menu detection Off. Injection 16:25:30, exit 0
+16:26:07. 36515 physical lines, 36443 API calls: 21125 token
+lookups, 11904 frame-based tags, 1197 FG setters, 324 GetState,
+946 constants, 946 Reflex setters, one feature-loaded call (true).
+All result 0; no reported transport or retention loss. No legacy
+tag calls. All FG setters, constants, tags and state queries use
+viewport 348957 in this capture. All 946 Reflex requests native On
+forwarded Boost. GetState status OK throughout: 317 two-present,
+five one-present and two initial zero-present samples. Native Off
+intervals do not have regular GetState calls; do not infer menu
+presentation counts from native On samples.
+
+Native setter ranges: 1-484 Off, 485-603 On, 604-658 Off,
+659-710 On, 711-916 Off, 917-1067 On, 1068-1197 Off.
+All 875 native Off setters accepted as On. After first native On,
+all 391 Off setter intervals contain the same 14-tag sequence:
+null 0/1/2/69, nonnull 0/1/0/1/3/4, null 0/1/2/69.
+Example setter #604, frame 353, input #13254-13283. Native
+depth and motion vectors remain available, likely for upscaling;
+their actual use by an evaluation has not been instrumented.
+Tags 3/4 are scaling input/output color, 69 is UI alpha, verified
+against SL v2.14.1 include/sl_core_types.h. Do not replace the
+nonnull inputs or earlier null batch blindly. Native Off is not
+simply missing resource submission. The later clearing of depth/MV
+is a candidate intervention point, but evaluation ordering, resource
+identity/state and lifetimes still require validation. Real depth/MV
+states are 0x400/0x8, later MV state 0; extent 1280x720. Native
+HUDless/UI alpha 1920x1080 state 0x4. Frame zero startup depth/MV
+extent 1920x1080; not a suitable sole template for gameplay.
+Resource header v1 and actual native pointers present; scalar format
+and dimensions 0. Actual texture formats unknown.
+
+## .76 bounded explicit D3D12 descriptor observation
+
+Add REFLEXPROBE_EXPERIMENT_D3D12_DESCRIPTORS=1 opt-in for a known
+D3D12 target, with tracing enabled. Generic (no new game names).
+Use existing guarded COM QI/GetDesc/Release, only verified v1
+texture descriptors with native pointer and no Vulkan memory/view.
+Separate bounded 32-entry cache by viewport, tag ID, extent and
+reported state; include scaling input/output and UI alpha. No
+native pointers retained, no GPU work or tag substitutions.
+First-sample snapshots, not live per-frame descriptor validation;
+formats can change without a key change. At most 32 queries,
+no eviction, contention skips. Existing Deadzone diagnostic and
+readiness path unchanged. No protocol layout change. Native
+compilation unverified. Use a short 60 Hz test through gameplay
+and one FG-disabling menu, no other experimental flags.
