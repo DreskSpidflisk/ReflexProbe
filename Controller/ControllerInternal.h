@@ -103,11 +103,18 @@ struct CapturedReflexEvent {
     LONG backend;
     uint32_t requestedUs;
     uint32_t effectiveUs;
-    ReflexProbeProtocol::FgEventData fg{};
-    uint32_t fgTraceThreadId; // occupies padding before the aligned presentation payload on x64
-    ReflexProbeProtocol::PresentationEventData presentation{};
-    ReflexProbeProtocol::FgInputData fgInput{};
+    uint32_t fgTraceThreadId;
+    // Same discriminator as the transport event. Capture.cpp already copies
+    // only the matching member and checks the published sequence afterward.
+    union {
+        ReflexProbeProtocol::FgEventData fg{};
+        ReflexProbeProtocol::PresentationEventData presentation;
+        ReflexProbeProtocol::FgInputData fgInput;
+    };
 };
+#ifdef _WIN64
+static_assert(sizeof(CapturedReflexEvent) == 520, "Unexpected x64 capture event layout");
+#endif
 
 struct FgStateRun {
     bool used = false;

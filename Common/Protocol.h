@@ -10,7 +10,7 @@
 namespace ReflexProbeProtocol {
 
 constexpr uint32_t kMagic = 0x31505246; // "FRP1" little-endian.
-constexpr uint32_t kVersion = 23;
+constexpr uint32_t kVersion = 24;
 constexpr uint32_t kEventCapacity = 4096;
 constexpr uint32_t kPathChars = 1024;
 constexpr uint32_t kVersionChars = 64;
@@ -18,7 +18,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-10.72-fg-generic-observation";
+constexpr wchar_t kBuildTag[] = L"2026-12-10.73-compact-event-payload";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -184,10 +184,17 @@ struct ReflexEvent {
     uint32_t requestedUs;
     uint32_t effectiveUs;
     LONG result;
-    FgEventData fg;
-    PresentationEventData presentation;
-    FgInputData fgInput;
+    // Event kind selects exactly one payload; Reflex settings/Sleep use none.
+    // Producers publish only their own member before the sequence commit.
+    union {
+        FgEventData fg;
+        PresentationEventData presentation;
+        FgInputData fgInput;
+    };
 };
+#ifdef _WIN64
+static_assert(sizeof(ReflexEvent) == 520, "Unexpected x64 transport event layout");
+#endif
 
 struct SharedState {
     uint32_t magic;

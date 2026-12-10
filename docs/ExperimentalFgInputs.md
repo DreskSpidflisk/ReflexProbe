@@ -1293,3 +1293,21 @@ metadata and potentially more verbose Raw output when tracing is selected.
 Next Witcher trace can expose tag layouts, frame associations and native
 Off behavior without any experiment environment variables. Native build
 and runtime unverified; no stable main changes.
+
+## .73 QoL: compact tagged capture payload
+
+Audit the transport writers, controller drain and format/state dispatch:
+all already select FG options, FG input or presentation by event kind.
+Replace the three simultaneous payloads with an anonymous POD union in
+both transport and controller capture. Reflex-only calls have no active
+payload requirement. Keep existing sequence publication and recheck,
+raw capacity 131072, transport capacity 4096, and RAM-only policy.
+Protocol 24; rebuild both binaries. x64 layout arithmetic predicts
+712 -> 520 bytes per transport event (2.78125 -> 2.03125 MiB ring)
+and 704 -> 520 bytes per captured event (88 -> 65 MiB raw allocation).
+Static assertions enforce the new sizes at native build time. These are
+layout estimates, not measured process working sets. The largest FG
+input payload still sets the union size even with tracing off; an optional
+sidecar remains a possible later improvement, not implemented here.
+No intended output/logging or compression changes. Native build and
+all-probe regression unverified.
