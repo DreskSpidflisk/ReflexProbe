@@ -18,7 +18,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-10.76-d3d12-descriptor-observation";
+constexpr wchar_t kBuildTag[] = L"2026-12-10.77-frame-tag-continuity";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -135,7 +135,8 @@ enum ZeroMotionStatus : uint32_t {
     ZeroMotionDisabled, ZeroMotionApplied, ZeroMotionUnsupported,
     ZeroMotionInitFailed, ZeroMotionMismatch, ZeroMotionBusy, ZeroMotionSynthetic, ZeroMotionPrepared,
     ZeroMotionDeadzonePrepared, ZeroMotionDeadzoneSourceFailed,
-    ZeroMotionDeadzoneDepthFailed, ZeroMotionDeadzoneMotionFailed
+    ZeroMotionDeadzoneDepthFailed, ZeroMotionDeadzoneMotionFailed,
+    ZeroMotionFrameTagPrepared, ZeroMotionFrameTagRejected, ZeroMotionFrameTagSynthetic
 };
 constexpr uint32_t kFgTagDetailLimit = 4;
 // Descriptor metadata only; no native pointer or resource contents leave the target.
@@ -143,7 +144,7 @@ enum FgNativeDescStatus : uint32_t {
     FgNativeDescNone, FgNativeDescVerified, FgNativeDescRejected,
     FgNativeDescQueryFailed, FgNativeDescException
 };
-// First eligible native-object sample per tag type in Deadzone only.
+// First eligible native-object sample from the selected diagnostic cache.
 // Not a live description of every subsequently submitted resource.
 struct FgNativeDesc {
     uint32_t status, hr, dimension, format, width, height;

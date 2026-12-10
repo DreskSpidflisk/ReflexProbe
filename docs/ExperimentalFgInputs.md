@@ -1436,3 +1436,71 @@ no eviction, contention skips. Existing Deadzone diagnostic and
 readiness path unchanged. No protocol layout change. Native
 compilation unverified. Use a short 60 Hz test through gameplay
 and one FG-disabling menu, no other experimental flags.
+
+
+## .76 Witcher 3 descriptor result (December 10)
+
+The initial .76 run had no descriptor records; tester confirmed the
+environment variable absent from the game process. Switching the non-Steam
+GOG shortcut to the known Cyberpunk cmd.exe /d /c call batch arrangement
+worked. Batch sets the D3D12 descriptor variable and launches witcher3.exe
+with start "" /D "%~dp0" "%~dp0witcher3.exe". Exact reason inline Steam
+launch options did not propagate the variable is unknown.
+
+Successful .76 run PID 6660, Watch 16:57:05, exit 0 at 16:57:35,
+build 16:34:19 controller/16:34:18 DLL, protocol 24. EXE SHA-256
+7838d09a5c7d9a102944d1d0654e5aed4beac63aa97245739ce0c9f01ae26db6,
+DLL 046782c472f5c0e1158f696b83d416715009be1f9e3af70eef8812ec191ce066.
+Complete 26816 physical lines; 26744 API calls: 15410 tokens, 8854
+frame-based tags, 929 setters, 682 constants, 682 Reflex setters,
+186 GetState, one feature-loaded call. All API results 0; no
+reported loss. GetState statuses 0: 180 two-present, four one-present,
+two zero-present. Native setters 1-505 Off, 506-624 On, 625-736 Off,
+737-801 On, 802-929 Off. All 240 post-activation Off intervals match
+the 14-tag pattern described above. On intervals: 178 full eight-tag
+sequences (nonnull 0/1/0/1/3/4/2/69), six shorter 0/1/2/69.
+Owner thread 3516; observed viewport 348957, not a permanent ID.
+2894 successful cached native descriptor records across ten distinct
+keys. Initial depth/MV 1920x1080; gameplay second pair depth format 19
+R32G8X24_TYPELESS and MV format 34 R16G16_FLOAT, 1280x720.
+Native depth flags 0x20 (no ALLOW_DEPTH_STENCIL), MV flags 0x25.
+HUDless fmt 28 and UI alpha fmt 61, 1920x1080, both flags 0x25.
+Scaling input/output fmt 10, 1280x720/1920x1080, flags 0x25.
+At frame 258 sample actual depth/MV 960x540 but tag extent 1280x720;
+cached first MV sample persists for state 0x8. Later state 0 MV
+sample confirms 1280x720. Not evidence that every state 0x8 MV
+allocation is 960x540. Live source validation is required.
+
+## .77 first frame-based continuity intervention
+
+Separate FrameTagContinuity.cpp/h. Explicit opt-in requires both
+REFLEXPROBE_EXPERIMENT_D3D12_DESCRIPTORS=1 and
+REFLEXPROBE_EXPERIMENT_FRAME_TAG_CONTINUITY=1 plus FG input trace.
+No executable, viewport, or literal resolution matching. Learn one
+owner from accepted native On/Auto, require exact full native-On
+eight-tag sequence and current valid native v2 constants before
+arming. Shorter native sequences do not arm. Same-thread exact
+frame-based tag identity, validated v1 single tags with present
+lifetime, full-size second depth/MV pair, device and actual COM
+desc validation (not descriptor cache), no resource pointers from
+the game retained. One immutable private texture per type; packed
+depth privately allocated with ALLOW_DEPTH_STENCIL, flat depth 0.5,
+zero RG16F MV. Validate current source dimensions/device against
+private slots; no resize recreation. Require the complete native
+Off 14-tag sequence and same-frame native constants; append exactly
+one two-resource frame-based tag batch after final native null UI
+alpha. All original calls preserved, their results unchanged.
+HUDless and UI alpha remain null. No synthetic constants or new
+frame token lookups, no legacy tag calls. Direct original tag call
+inside existing frame-tag recursion guard, with null command list
+for valid-until-present resources. Separate synthetic log marker.
+Disarm on mismatched sequences/unsupported layouts and disable on
+synthetic failure or successful feature unload. This is a narrow
+observable-pattern experiment, not general frame-based support.
+Allocation may cause a bounded one-time stall. Native constants
+may not be ideal for synthetic depth/MV; actual FG and image
+quality unverified. COM live validation adds experimental overhead.
+Possible asynchronous SDK consumption/ordering behavior remains
+to be tested. Native Windows build unverified. Protocol 24 layout
+unchanged, rebuild both for new status labels. Keep 60 Hz and 2X,
+add the second variable to the existing working GOG batch.

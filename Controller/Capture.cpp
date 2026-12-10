@@ -802,6 +802,14 @@ void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t 
                         status, d.zeroMotionHr);
                 else if (d.zeroMotionStatus == ZeroMotionSynthetic)
                     swprintf_s(line + used, count - used, L" syntheticInputs=forwarded");
+                else if (d.zeroMotionStatus == ZeroMotionFrameTagPrepared)
+                    swprintf_s(line + used, count - used, L" frameTagPrepare=ready fmt=%u size=%ux%u",
+                        d.zeroMotionFormat, d.zeroMotionWidth, d.zeroMotionHeight);
+                else if (d.zeroMotionStatus == ZeroMotionFrameTagRejected)
+                    swprintf_s(line + used, count - used, L" frameTagPrepare=rejected hr=0x%08X",
+                        d.zeroMotionHr);
+                else if (d.zeroMotionStatus == ZeroMotionFrameTagSynthetic)
+                    swprintf_s(line + used, count - used, L" syntheticInputs=frame-tag-forwarded");
                 else if (d.tagMask == 0x04u)
                     swprintf_s(line + used, count - used, L" hudless=%s",
                         d.zeroMotionStatus == ZeroMotionApplied ? L"clear-forwarded" :

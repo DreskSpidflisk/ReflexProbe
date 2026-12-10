@@ -9,6 +9,7 @@
 #include <wchar.h>
 #include "ExperimentalZeroMotion.h"
 #include "ExperimentalDeadzone.h"
+#include "FrameTagContinuity.h"
 
 namespace FgInputHooks {
 namespace {
@@ -644,6 +645,7 @@ void OnSetOptions(const sl::ViewportHandle& viewport,
 {
     ContinueFgInputs(viewport, data, result);
     ContinueDeadzoneInputs(viewport, data, result);
+    FrameTagContinuity::ObserveOptions(data, result);
 }
 
 void OnGetState(uint32_t viewport)
@@ -691,6 +693,8 @@ sl::Result HookFgInputConstants(const sl::Constants& values, const sl::FrameToke
     const auto result = real(values, frame, viewport);
     if (d.viewport == 1 && IsFgInputTraceEnabled() && ExperimentalDeadzone::ContinueEnabled())
         ExperimentalDeadzone::ObserveConstants(values, d.frame, result == sl::Result::eOk);
+    if (IsFgInputTraceEnabled())
+        FrameTagContinuity::ObserveConstants(values, d.viewport, d.frame, result);
     PublishFgInput(d, result);
     return result;
 }
@@ -815,7 +819,15 @@ sl::Result HookFgInputTagForFrame(const sl::FrameToken& frame, const sl::Viewpor
     d.frame = static_cast<uint32_t>(frame);
     InspectFgTags(d, tags, count);
     const auto result = real(frame, viewport, tags, count, cmd);
+    const bool complete = IsFgInputTraceEnabled() &&
+        FrameTagContinuity::ObserveTag(tags, count, d, result);
     PublishFgInput(d, result);
+    if (complete) {
+        ReflexProbeProtocol::FgInputData synthetic{};
+        sl::Result syntheticResult = sl::Result::eErrorInvalidState;
+        if (FrameTagContinuity::Submit(real, frame, viewport, synthetic, syntheticResult))
+            PublishFgInput(synthetic, syntheticResult);
+    }
     return result;
 }
 
@@ -853,6 +865,7 @@ sl::Result HookFgInputFeatureLoaded(sl::Feature feature, bool loaded)
     const auto result = real(feature, loaded);
     if (feature == sl::kFeatureDLSS_G) {
         if (!loaded && result == sl::Result::eOk) {
+            FrameTagContinuity::OnUnload();
             if (ExperimentalDeadzone::ContinueEnabled())
                 ExperimentalDeadzone::g_faulted.store(true, std::memory_order_release);
             g_zeroMotionNativeOn.store(false, std::memory_order_release);
