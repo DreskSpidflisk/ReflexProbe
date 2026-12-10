@@ -149,6 +149,7 @@ struct AppState {
     HWND presentationSyncOverride = nullptr;
     HWND presentationSyncChoice = nullptr;
     HWND presentationTearingOverride = nullptr;
+    HWND presentationTearingFrame = nullptr;
     HWND presentationTearingOff = nullptr;
     HWND presentationTearingOn = nullptr;
     HWND fgProbing = nullptr;
@@ -157,9 +158,11 @@ struct AppState {
     HWND fgOverrideOffAfterOn = nullptr;
     HWND fgOffModeChoice = nullptr;
     HWND fgMenuOverride = nullptr;
+    HWND fgMenuFrame = nullptr;
     HWND fgMenuOff = nullptr;
     HWND fgMenuOn = nullptr;
     HWND fgRetentionOverride = nullptr;
+    HWND fgRetentionFrame = nullptr;
     HWND fgRetentionOff = nullptr;
     HWND fgRetentionOn = nullptr;
     HWND fgForceAutoOn = nullptr;

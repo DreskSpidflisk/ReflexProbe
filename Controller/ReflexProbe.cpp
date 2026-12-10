@@ -933,6 +933,27 @@ int MeasureCompactRadioWidth(HWND radio)
     return width > 8 ? width - 6 : 40;
 }
 
+// Decorative frames are siblings, not radio-button parents. Keep the existing
+// WS_GROUP boundaries and native radio behavior unchanged.
+int LayoutFramedRadioPair(HWND frame, HWND off, HWND on, int x, int y, int height)
+{
+    const int horizontalPadding = frame ? 4 : 0;
+    const int verticalPadding = 2;
+    const int offWidth = off ? MeasureCompactRadioWidth(off) : 0;
+    const int onWidth = on ? MeasureCompactRadioWidth(on) : 0;
+    const int width = offWidth + onWidth + 2 * horizontalPadding;
+
+    if (frame)
+        MoveWindow(frame, x, y - verticalPadding,
+            width, height + 2 * verticalPadding, TRUE);
+    if (off)
+        MoveWindow(off, x + horizontalPadding, y, offWidth, height, TRUE);
+    if (on)
+        MoveWindow(on, x + horizontalPadding + offWidth, y, onWidth, height, TRUE);
+
+    return width;
+}
+
 int MeasureInlineCheckboxWidth(HWND checkbox)
 {
     const int width = MeasureGroupHeadingWidth(checkbox);
@@ -1056,30 +1077,15 @@ void LayoutControls(int clientWidth, int clientHeight)
         MoveWindow(g_app.fgMenuOverride, fgX, fgRowY, width, fgControlHeight, TRUE);
         fgX += width + fgRadioGap;
     }
-    if (g_app.fgMenuOff) {
-        const int width = MeasureCompactRadioWidth(g_app.fgMenuOff);
-        MoveWindow(g_app.fgMenuOff, fgX, fgRowY, width, fgControlHeight, TRUE);
-        fgX += width;
-    }
-    if (g_app.fgMenuOn) {
-        const int width = MeasureCompactRadioWidth(g_app.fgMenuOn);
-        MoveWindow(g_app.fgMenuOn, fgX, fgRowY, width, fgControlHeight, TRUE);
-        fgX += width + fgGroupGap;
-    }
+    fgX += LayoutFramedRadioPair(g_app.fgMenuFrame, g_app.fgMenuOff,
+        g_app.fgMenuOn, fgX, fgRowY, fgControlHeight) + fgGroupGap;
     if (g_app.fgRetentionOverride) {
         const int width = MeasureGroupHeadingWidth(g_app.fgRetentionOverride);
         MoveWindow(g_app.fgRetentionOverride, fgX, fgRowY, width, fgControlHeight, TRUE);
         fgX += width + fgRadioGap;
     }
-    if (g_app.fgRetentionOff) {
-        const int width = MeasureCompactRadioWidth(g_app.fgRetentionOff);
-        MoveWindow(g_app.fgRetentionOff, fgX, fgRowY, width, fgControlHeight, TRUE);
-        fgX += width;
-    }
-    if (g_app.fgRetentionOn) {
-        const int width = MeasureCompactRadioWidth(g_app.fgRetentionOn);
-        MoveWindow(g_app.fgRetentionOn, fgX, fgRowY, width, fgControlHeight, TRUE);
-    }
+    LayoutFramedRadioPair(g_app.fgRetentionFrame, g_app.fgRetentionOff,
+        g_app.fgRetentionOn, fgX, fgRowY, fgControlHeight);
     // Pack the second FG row by actual caption widths, just like the first.
     // The multiplier combo only contains 2X-6X; do not reserve room for
     // longer placeholder labels or stretch the row to align with the one above.
@@ -1145,14 +1151,8 @@ void LayoutControls(int clientWidth, int clientHeight)
         MoveWindow(g_app.presentationTearingOverride, presentationX, presentationY, width, 22, TRUE);
         presentationX += width + fgRadioGap;
     }
-    if (g_app.presentationTearingOff) {
-        const int width = MeasureCompactRadioWidth(g_app.presentationTearingOff);
-        MoveWindow(g_app.presentationTearingOff, presentationX, presentationY, width, 22, TRUE);
-        presentationX += width;
-    }
-    if (g_app.presentationTearingOn)
-        MoveWindow(g_app.presentationTearingOn, presentationX, presentationY,
-            MeasureCompactRadioWidth(g_app.presentationTearingOn), 22, TRUE);
+    LayoutFramedRadioPair(g_app.presentationTearingFrame, g_app.presentationTearingOff,
+        g_app.presentationTearingOn, presentationX, presentationY, 22);
 
     const int attachX = clientWidth - kMargin - kAttachWidth;
     const int watchX = attachX - kAcquisitionGap - kWatchWidth;
@@ -1518,6 +1518,20 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_WORD_WRAP), g_app.instance, nullptr);
         SetChildFont(g_app.wordWrap, font);
         Button_SetCheck(g_app.wordWrap, BST_CHECKED);
+
+        // Native etched frames are created after the interactive controls so
+        // they sit behind the radio buttons in sibling Z order. They are
+        // disabled, have no control IDs or group/tab-stop styles, and draw
+        // only a decorative border without accepting input.
+        g_app.fgMenuFrame = CreateWindowExW(0, L"STATIC", L"",
+            WS_CHILD | WS_VISIBLE | WS_DISABLED | SS_ETCHEDFRAME,
+            0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
+        g_app.fgRetentionFrame = CreateWindowExW(0, L"STATIC", L"",
+            WS_CHILD | WS_VISIBLE | WS_DISABLED | SS_ETCHEDFRAME,
+            0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
+        g_app.presentationTearingFrame = CreateWindowExW(0, L"STATIC", L"",
+            WS_CHILD | WS_VISIBLE | WS_DISABLED | SS_ETCHEDFRAME,
+            0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
 
         RecreateStatusControl(true);
         ResetCurrentEffectiveState();
