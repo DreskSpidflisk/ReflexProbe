@@ -1,8 +1,9 @@
 #pragma once
 
-// Deadzone-only preparation experiment. Native tags are always forwarded
-// unchanged; no constants or synthetic tags are submitted in this build.
+// Deadzone-only preparation and bounded continuity experiment.
 #include "ExperimentalZeroMotion.h"
+#include <atomic>
+#include <cfloat>
 
 namespace ExperimentalDeadzone {
 using namespace ReflexProbeProtocol;
@@ -21,6 +22,17 @@ inline bool Enabled()
             return false;
         const wchar_t* name = wcsrchr(path, L'\\');
         return _wcsicmp(name ? name + 1 : path, L"DeadzoneSteam-Win64-Shipping.exe") == 0;
+    }();
+    return enabled;
+}
+
+inline bool ContinueEnabled()
+{
+    static const bool enabled = [] {
+        wchar_t value[2]{};
+        return Enabled() &&
+            GetEnvironmentVariableW(L"REFLEXPROBE_EXPERIMENT_DEADZONE_CONTINUE", value, 2) == 1 &&
+            value[0] == L'1';
     }();
     return enabled;
 }
@@ -113,5 +125,100 @@ inline void Prepare(const sl::ResourceTag* tags, uint32_t count,
     // guarantee of compatibility with any later resource or render size.
     d.zeroMotionStatus = g_status;
     d.zeroMotionHr = static_cast<uint32_t>(g_hr);
+}
+
+ // Only scalar frame identity and owned copies of native inputs survive an
+ // interception call. Never retain an application frame-token pointer.
+struct FrameObservation {
+    sl::Constants constants{};
+    sl::Extent depthExtent{}, motionExtent{};
+    uint32_t frame = 0, constantsFrame = 0, lastSubmittedFrame = 0;
+    bool fresh = false, nativeConstants = false, nativeTags = false, armed = false;
+};
+inline thread_local FrameObservation g_frame{};
+inline std::atomic<bool> g_faulted{false};
+inline std::atomic<uint32_t> g_attempts{0};
+
+inline void ObserveToken(uint32_t requested, uint32_t returned, bool success)
+{
+    g_frame.fresh = success && requested == returned;
+    g_frame.frame = returned;
+}
+
+inline void ObserveConstants(const sl::Constants& values, uint32_t frame, bool success)
+{
+    auto& f = g_frame;
+    f.nativeConstants = false;
+    if (!success || !f.fresh || f.frame != frame ||
+        values.structType != sl::Constants::s_structType ||
+        values.structVersion != sl::kStructVersion2 || values.next ||
+        values.depthInverted != sl::Boolean::eTrue ||
+        values.cameraMotionIncluded != sl::Boolean::eTrue)
+        return;
+    f.constants = values;
+    f.constants.next = nullptr;
+    f.constantsFrame = frame;
+    f.nativeConstants = true;
+}
+
+inline void ObserveTags(const sl::ResourceTag* tags, uint32_t count,
+                        const FgInputData& d, bool success)
+{
+    if (count != 4)
+        return;
+    auto& f = g_frame;
+    f.nativeTags = success && tags && d.detailCount == 4 &&
+        d.zeroMotionStatus == ZeroMotionDeadzonePrepared &&
+        EligibleTag(tags[0], d.details[0], sl::kBufferTypeDepth, DXGI_FORMAT_R32G8X24_TYPELESS) &&
+        EligibleTag(tags[1], d.details[1], sl::kBufferTypeMotionVectors, DXGI_FORMAT_R16G16_FLOAT);
+    if (f.nativeTags) {
+        f.depthExtent = tags[0].extent;
+        f.motionExtent = tags[1].extent;
+    }
+}
+
+inline void EndFrameObservation()
+{
+    g_frame.fresh = false;
+    g_frame.nativeConstants = false;
+    g_frame.nativeTags = false;
+}
+
+inline void SetIdentity(sl::float4x4& m)
+{
+    m[0] = sl::float4(1.f, 0.f, 0.f, 0.f);
+    m[1] = sl::float4(0.f, 1.f, 0.f, 0.f);
+    m[2] = sl::float4(0.f, 0.f, 1.f, 0.f);
+    m[3] = sl::float4(0.f, 0.f, 0.f, 1.f);
+}
+
+inline sl::Constants SyntheticConstants(const FrameObservation& f, uint32_t frame)
+{
+    auto values = f.constants;
+    SetIdentity(values.clipToPrevClip);
+    SetIdentity(values.prevClipToClip);
+    values.jitterOffset = sl::float2(0.f, 0.f);
+    values.motionVectors3D = sl::Boolean::eFalse;
+    values.motionVectorsJittered = sl::Boolean::eFalse;
+    if (values.motionVectorsInvalidValue == 0.f)
+        values.motionVectorsInvalidValue = FLT_MIN;
+    // After a gap, discard temporal history once rather than pretending
+    // these fabricated guides describe consecutive native camera frames.
+    values.reset = frame - f.lastSubmittedFrame == 1
+        ? sl::Boolean::eFalse : sl::Boolean::eTrue;
+    return values;
+}
+
+inline bool PreparedTextures(ID3D12Resource*& depth, ID3D12Resource*& motion)
+{
+    if (!TryAcquireSRWLockExclusive(&g_prepareLock))
+        return false;
+    const ExperimentalZeroMotion::LockScope lock{&g_prepareLock};
+    if (g_status != ZeroMotionDeadzonePrepared || !g_depth.texture || !g_motion.texture ||
+        g_depth.device != g_motion.device)
+        return false;
+    depth = g_depth.texture;
+    motion = g_motion.texture;
+    return true;
 }
 } // namespace ExperimentalDeadzone

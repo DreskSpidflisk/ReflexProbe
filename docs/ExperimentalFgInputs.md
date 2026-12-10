@@ -897,3 +897,62 @@ both binaries rebuilt. Test short Raw debug with the same preparation
 environment, no force-tagging argument. Identify render-thread token
 availability on Off setters before selecting a synthetic trigger.
 No native compile/runtime verification yet.
+
+
+## .64 native thread-association result (December 10)
+
+14:13:03–14:13:37, .64/protocol 23, Raw debug. 15224 physical
+lines, 15138 API calls, all result 0, no reported transport loss,
+exit 0. Preparation successful. No main-menu FG multiplier toggle
+this run, per tester. 2678 setters (832 Off, 624 On, 1222 Off),
+3483 GetState, 5 Reflex setters, 7099 tokens, 624 constants,
+624 four-tag and 625 two-tag batches. All tokens explicitly
+indexed; all returned indices match. Thread 9412: all setters,
+constants and tags, 3511 tokens and 3482 GetState. Thread 13308:
+3588 tokens and one GetState. Render-side/game-thread roles
+inferred, not independently named. All 624 constants match the
+latest same-thread token; all also have a token since the prior
+setter and GetState. The first Off interval has 311/832 such
+fresh associations; final Off has 871/1222, including 347
+consecutive setters #1459–1805 without a fresh token and 518
+consecutive fresh associations #2161–2678. Do not treat a stale
+token or the other thread's token as current.
+
+## .65 first bounded Deadzone continuity control
+
+Additional opt-in REFLEXPROBE_EXPERIMENT_DEADZONE_CONTINUE=1
+requires PREPARE, exact executable and FG input trace. Thread-local
+observation of explicit tokens, accepted v2 unchained native constants
+and compatible accepted four-tag batch. Native accepted On/Auto on
+viewport 1 arms only on matching fresh observations. GetState vp0
+and each setter consume freshness. Forced-Off accepted On with
+nonzero generated count can attempt only when fresh same-thread index
+advances and no accepted native constants or primary tags for the
+current cycle. At most 600 attempts total, fault on first failed
+synthetic call or mismatched token or successful DLSS-G unload.
+Re-request the observed explicit index (documented API, potential
+ring advancement if other thread changed the current token); use
+the returned pointer only within the call, never cache it. Replay
+native camera description with identity temporal transforms, zero
+jitter, 2D unjittered motion, nonzero invalid-motion sentinel, and
+reset after a frame gap. Submit private packed depth/zero motion
+and null HUDless using eValidUntilPresent; no native resource
+substitution, no borrowing a game command list. Legacy tag's
+logged frame is probe association only. Separate synthetic token,
+constants and tag events show actual API results. Skips missing
+fresh indices rather than manufacturing them. No guarantee of
+continued validity if resolution/device changes after native tags
+stop; first controlled run keep settings fixed. Optional UI/backbuffer
+tags are not changed. Expected partial coverage only. Protocol layout
+unchanged (23), rebuild matched binaries. Native compilation and
+runtime acceptance unverified.
+
+Q2RTX-MOD reference at 57c4c51d94f7e59778016e563c47e875d245eb8b:
+direct NGX D3D12/Vulkan integration in src/refresh/d3d12/ngx_dlssg.cpp,
+src/refresh/vkpt/DLSSG.cpp, dlssg_ngx.hpp and DLSS.c. Author's
+empirical observations include invalid-motion sentinel vs zero motion,
+projection/depth compatibility, create-time MFG count and separate
+per-evaluation indices. Advertised 6X is not independently verified
+as temporally distinct; code comments describe MFG midpoint issues.
+GPL/MIT mixed licensing, research reference only, no implementation
+copied into ReflexProbe.

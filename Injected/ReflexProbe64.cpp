@@ -883,6 +883,121 @@ void ContinueFgInputs(const sl::ViewportHandle& viewport,
         g_continuityFaulted.store(true, std::memory_order_release);
 }
 
+// First Deadzone continuity control: use an observed current render-side
+// index, never a setter ordinal or the other thread's last token.
+void ContinueDeadzoneInputs(const sl::ViewportHandle& viewport,
+                            const ReflexProbeProtocol::FgEventData& data, sl::Result result)
+{
+    using namespace ReflexProbeProtocol;
+    if (data.viewport != 1 || !IsFgInputTraceEnabled() || !ExperimentalDeadzone::ContinueEnabled())
+        return;
+    namespace dz = ExperimentalDeadzone;
+    auto& f = dz::g_frame;
+    const bool fresh = f.fresh;
+    const bool nativeConstants = f.nativeConstants;
+    const bool nativeTags = f.nativeTags;
+    dz::EndFrameObservation();
+    if (dz::g_faulted.load(std::memory_order_acquire))
+        return;
+    const bool accepted = result == sl::Result::eOk &&
+        data.forwardedMode == static_cast<uint32_t>(sl::DLSSGMode::eOn) &&
+        data.forwardedGeneratedFrames > 0;
+    if (!accepted) {
+        f.armed = false;
+        if (result != sl::Result::eOk)
+            dz::g_faulted.store(true, std::memory_order_release);
+        return;
+    }
+    if (data.mode == static_cast<uint32_t>(sl::DLSSGMode::eOn) ||
+        data.mode == static_cast<uint32_t>(sl::DLSSGMode::eAuto)) {
+        f.armed = fresh && nativeConstants && nativeTags && f.frame == f.constantsFrame;
+        if (f.armed)
+            f.lastSubmittedFrame = f.constantsFrame;
+        return;
+    }
+    if (!f.armed || !fresh || nativeConstants || nativeTags ||
+        data.mode != static_cast<uint32_t>(sl::DLSSGMode::eOff) ||
+        f.frame <= f.lastSubmittedFrame || dz::g_attempts.load(std::memory_order_relaxed) >= 600)
+        return;
+
+    auto* tokenFn = g_realInputFrameToken.load();
+    auto* constantsFn = g_realInputConstants.load();
+    auto* tagFn = g_realInputTag.load();
+    ID3D12Resource* depth = nullptr;
+    ID3D12Resource* motion = nullptr;
+    if (!tokenFn || !constantsFn || !tagFn || !dz::PreparedTextures(depth, motion))
+        return;
+    const FgInputCallScope tokenScope(FgInputFrameToken);
+    const FgInputCallScope constantsScope(FgInputConstants);
+    const FgInputCallScope tagScope(FgInputTag);
+    if (!tokenScope.entered || !constantsScope.entered || !tagScope.entered)
+        return;
+    if (dz::g_attempts.fetch_add(1, std::memory_order_relaxed) >= 600)
+        return;
+
+    const uint32_t index = f.frame;
+    sl::FrameToken* token = nullptr;
+    const auto tokenResult = tokenFn(token, &index);
+    auto td = NewFgInput(FgInputFrameToken);
+    td.explicitFrameIndex = 1;
+    td.requestedFrame = index;
+    if (tokenResult == sl::Result::eOk && token)
+        td.frame = static_cast<uint32_t>(*token);
+    td.zeroMotionStatus = ZeroMotionSynthetic;
+    PublishFgInput(td, tokenResult);
+    if (tokenResult != sl::Result::eOk || !token || td.frame != index) {
+        dz::g_faulted.store(true, std::memory_order_release);
+        return;
+    }
+
+    const auto values = dz::SyntheticConstants(f, index);
+    const auto constantsResult = constantsFn(values, *token, viewport);
+    auto cd = NewFgInput(FgInputConstants);
+    cd.viewport = data.viewport;
+    cd.frame = index;
+    cd.version = static_cast<uint32_t>(values.structVersion);
+    cd.reset = static_cast<uint32_t>(values.reset);
+    cd.cameraMotion = static_cast<uint32_t>(values.cameraMotionIncluded);
+    cd.depthInverted = static_cast<uint32_t>(values.depthInverted);
+    cd.zeroMotionStatus = ZeroMotionSynthetic;
+    PublishFgInput(cd, constantsResult);
+    if (constantsResult != sl::Result::eOk) {
+        dz::g_faulted.store(true, std::memory_order_release);
+        return;
+    }
+
+    sl::Resource z(sl::ResourceType::eTex2d, depth, nullptr, nullptr,
+        static_cast<uint32_t>(D3D12_RESOURCE_STATE_COPY_SOURCE));
+    z.width = 1536; z.height = 864; z.nativeFormat = DXGI_FORMAT_R32G8X24_TYPELESS;
+    z.mipLevels = z.arrayLayers = 1;
+    z.flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+    sl::Resource mv(sl::ResourceType::eTex2d, motion, nullptr, nullptr,
+        static_cast<uint32_t>(D3D12_RESOURCE_STATE_COPY_SOURCE));
+    mv.width = 1536; mv.height = 864; mv.nativeFormat = DXGI_FORMAT_R16G16_FLOAT;
+    mv.mipLevels = mv.arrayLayers = 1;
+    mv.flags = 0;
+    sl::ResourceTag tags[] = {
+        sl::ResourceTag(&z, sl::kBufferTypeDepth, sl::ResourceLifecycle::eValidUntilPresent, &f.depthExtent),
+        sl::ResourceTag(&mv, sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilPresent, &f.motionExtent),
+        sl::ResourceTag(nullptr, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eValidUntilPresent)
+    };
+    const auto tagResult = tagFn(viewport, tags, _countof(tags), nullptr);
+    auto d = NewFgInput(FgInputTag);
+    d.viewport = data.viewport;
+    d.frame = index; // association recorded by probe; legacy slSetTag has no token parameter
+    // These are our own known resources: avoid the Deadzone first-native
+    // description sampler for this synthetic event.
+    d.count = _countof(tags);
+    d.tagMask = d.presentMask = 0x07u;
+    d.nonNullMask = 0x03u;
+    d.nullMask = 0x04u;
+    d.zeroMotionStatus = ZeroMotionSynthetic;
+    PublishFgInput(d, tagResult);
+    f.lastSubmittedFrame = index;
+    if (tagResult != sl::Result::eOk)
+        dz::g_faulted.store(true, std::memory_order_release);
+}
+
 sl::Result HookFgInputConstants(const sl::Constants& values, const sl::FrameToken& frame,
                                const sl::ViewportHandle& viewport)
 {
@@ -903,6 +1018,8 @@ sl::Result HookFgInputConstants(const sl::Constants& values, const sl::FrameToke
         d.depthInverted = static_cast<uint32_t>(values.depthInverted);
     }
     const auto result = real(values, frame, viewport);
+    if (d.viewport == 1 && IsFgInputTraceEnabled() && ExperimentalDeadzone::ContinueEnabled())
+        ExperimentalDeadzone::ObserveConstants(values, d.frame, result == sl::Result::eOk);
     PublishFgInput(d, result);
     return result;
 }
@@ -922,6 +1039,8 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
     if (d.viewport == 1 && IsFgInputTraceEnabled() && ExperimentalDeadzone::Enabled()) {
         ExperimentalDeadzone::Prepare(tags, count, cmd, d);
         const auto result = real(viewport, tags, count, cmd);
+        if (ExperimentalDeadzone::ContinueEnabled())
+            ExperimentalDeadzone::ObserveTags(tags, count, d, result == sl::Result::eOk);
         PublishFgInput(d, result);
         return result;
     }
@@ -1045,6 +1164,9 @@ sl::Result HookFgInputFrameToken(sl::FrameToken*& token, const uint32_t* frameIn
     const auto result = real(token, frameIndex);
     if (result == sl::Result::eOk && token)
         d.frame = static_cast<uint32_t>(*token);
+    if (IsFgInputTraceEnabled() && ExperimentalDeadzone::ContinueEnabled())
+        ExperimentalDeadzone::ObserveToken(d.requestedFrame, d.frame,
+            d.explicitFrameIndex && token && result == sl::Result::eOk);
     PublishFgInput(d, result);
     return result;
 }
@@ -1060,6 +1182,8 @@ sl::Result HookFgInputFeatureLoaded(sl::Feature feature, bool loaded)
     const auto result = real(feature, loaded);
     if (feature == sl::kFeatureDLSS_G) {
         if (!loaded && result == sl::Result::eOk) {
+            if (ExperimentalDeadzone::ContinueEnabled())
+                ExperimentalDeadzone::g_faulted.store(true, std::memory_order_release);
             g_zeroMotionNativeOn.store(false, std::memory_order_release);
             g_hudlessReady.store(false, std::memory_order_release);
             if (g_continuityEverSubmitted.load(std::memory_order_acquire))
@@ -1331,6 +1455,7 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
         UpdateZeroMotionGate(data, result);
         PublishFgEvent(ReflexProbeProtocol::FgEventSetOptions, data, static_cast<LONG>(result));
         ContinueFgInputs(viewport, data, result);
+        ContinueDeadzoneInputs(viewport, data, result);
         return result;
     }
 
@@ -1370,6 +1495,7 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
     UpdateZeroMotionGate(data, result);
     PublishFgEvent(ReflexProbeProtocol::FgEventSetOptions, data, static_cast<LONG>(result));
     ContinueFgInputs(viewport, data, result);
+    ContinueDeadzoneInputs(viewport, data, result);
     return result;
 }
 
@@ -1400,6 +1526,8 @@ sl::Result HookFgGetState(const sl::ViewportHandle& viewport, sl::DLSSGState& st
         if (data.stateVersion >= 4)
             data.dynamicMfgAvailable = static_cast<uint32_t>(state.bIsDynamicMFGSupported);
     }
+    if (data.viewport == 0 && IsFgInputTraceEnabled() && ExperimentalDeadzone::ContinueEnabled())
+        ExperimentalDeadzone::EndFrameObservation();
     PublishFgEvent(ReflexProbeProtocol::FgEventGetState, data, static_cast<LONG>(result));
     return result;
 }

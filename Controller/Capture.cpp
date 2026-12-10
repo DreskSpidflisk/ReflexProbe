@@ -737,6 +737,8 @@ void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t 
             L"FG input #%ld %s: vp=%s frame=%s v=%u reset=%u cameraMotion=%u depthInverted=%u result=%ld",
             event.sequence, FgInputApiName(d.api), viewport, frame, d.version,
             d.reset, d.cameraMotion, d.depthInverted, event.result);
+        if (d.zeroMotionStatus == ZeroMotionSynthetic)
+            wcscat_s(line, count, L" syntheticConstants=forwarded");
     } else if (d.api == FgInputTag || d.api == FgInputTagForFrame) {
         swprintf_s(line, count,
             L"FG input #%ld %s: vp=%s frame=%s count=%u tags=0x%02X nonNull=0x%02X null=0x%02X now=0x%02X eval=0x%02X present=0x%02X uninspected=%u result=%ld",
@@ -816,6 +818,8 @@ void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t 
     } else {
         swprintf_s(line, count, L"FG input #%ld %s: returnedFrame=%s result=%ld",
             event.sequence, FgInputApiName(d.api), frame, event.result);
+        if (d.zeroMotionStatus == ZeroMotionSynthetic)
+            wcscat_s(line, count, L" syntheticToken=lookup");
     }
 }
 
