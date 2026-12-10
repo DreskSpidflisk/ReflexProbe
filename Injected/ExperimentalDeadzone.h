@@ -51,6 +51,19 @@ inline bool KeepReflexEnabled()
 }
 inline std::atomic<bool> g_reflexWasActive{false};
 
+// Separate opt-in for a hypothesized frame association during periods
+// where only the other observed engine thread requests frame tokens.
+inline bool OtherThreadFallbackEnabled()
+{
+    static const bool enabled = [] {
+        wchar_t value[2]{};
+        return ContinueEnabled() &&
+            GetEnvironmentVariableW(L"REFLEXPROBE_EXPERIMENT_DEADZONE_OTHER_THREAD", value, 2) == 1 &&
+            value[0] == L'1';
+    }();
+    return enabled;
+}
+
 // Separate private texture slots and one preparation attempt per process.
 // These objects are never shared with the Cyberpunk experiment.
 inline ExperimentalZeroMotion::TextureSlot g_depth, g_motion;
@@ -148,15 +161,94 @@ struct FrameObservation {
     sl::Extent depthExtent{}, motionExtent{};
     uint32_t frame = 0, constantsFrame = 0, lastSubmittedFrame = 0;
     bool fresh = false, nativeConstants = false, nativeTags = false, armed = false;
+    uint32_t otherThreadId = 0, otherNativeMatches = 0;
 };
 inline thread_local FrameObservation g_frame{};
 inline std::atomic<bool> g_faulted{false};
 inline std::atomic<uint32_t> g_attempts{0};
 
+// Bounded scalar observations of exactly two token-producing threads.
+// The upper 32 bits identify the calling thread, the lower 32 its last
+// verified explicit index. A third thread disables only this fallback.
+inline std::atomic<uint64_t> g_tokenSources[2]{};
+inline std::atomic<bool> g_tokenSourcesAmbiguous{false};
+
+inline void ObserveTokenSource(uint32_t frame)
+{
+    const uint64_t tid = GetCurrentThreadId();
+    const uint64_t packed = (tid << 32) | frame;
+    for (auto& slot : g_tokenSources) {
+        uint64_t previous = slot.load(std::memory_order_acquire);
+        if (!previous && slot.compare_exchange_strong(previous, packed,
+            std::memory_order_acq_rel, std::memory_order_acquire))
+            return;
+        if ((previous >> 32) == tid) {
+            slot.store(packed, std::memory_order_release);
+            return;
+        }
+    }
+    g_tokenSourcesAmbiguous.store(true, std::memory_order_release);
+}
+
+inline bool OtherThreadToken(uint32_t& tid, uint32_t& frame)
+{
+    if (g_tokenSourcesAmbiguous.load(std::memory_order_acquire))
+        return false;
+    const uint32_t self = GetCurrentThreadId();
+    bool sawSelf = false, sawOther = false;
+    for (auto& slot : g_tokenSources) {
+        const uint64_t packed = slot.load(std::memory_order_acquire);
+        const uint32_t source = static_cast<uint32_t>(packed >> 32);
+        if (source == self)
+            sawSelf = true;
+        else if (source) {
+            if (sawOther)
+                return false;
+            tid = source;
+            frame = static_cast<uint32_t>(packed);
+            sawOther = true;
+        }
+    }
+    return sawSelf && sawOther &&
+        !g_tokenSourcesAmbiguous.load(std::memory_order_acquire);
+}
+
+inline void LearnOtherThread(FrameObservation& f)
+{
+    if (!OtherThreadFallbackEnabled())
+        return;
+    uint32_t tid = 0, frame = 0;
+    if (!f.armed || !OtherThreadToken(tid, frame) ||
+        frame < f.constantsFrame || frame - f.constantsFrame > 1) {
+        f.otherThreadId = f.otherNativeMatches = 0;
+        return;
+    }
+    if (tid != f.otherThreadId) {
+        f.otherThreadId = tid;
+        f.otherNativeMatches = 0;
+    }
+    if (f.otherNativeMatches < 8)
+        ++f.otherNativeMatches;
+}
+
+inline bool OtherThreadNextFrame(const FrameObservation& f, uint32_t& index)
+{
+    if (!OtherThreadFallbackEnabled() || f.otherNativeMatches < 8)
+        return false;
+    uint32_t tid = 0, frame = 0;
+    if (!OtherThreadToken(tid, frame) || tid != f.otherThreadId ||
+        frame <= f.lastSubmittedFrame || frame - f.lastSubmittedFrame != 1)
+        return false;
+    index = frame;
+    return true;
+}
+
 inline void ObserveToken(uint32_t requested, uint32_t returned, bool success)
 {
     g_frame.fresh = success && requested == returned;
     g_frame.frame = returned;
+    if (g_frame.fresh && OtherThreadFallbackEnabled())
+        ObserveTokenSource(returned);
 }
 
 inline void ObserveConstants(const sl::Constants& values, uint32_t frame, bool success)

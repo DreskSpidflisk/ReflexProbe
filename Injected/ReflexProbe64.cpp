@@ -913,11 +913,23 @@ void ContinueDeadzoneInputs(const sl::ViewportHandle& viewport,
         f.armed = fresh && nativeConstants && nativeTags && f.frame == f.constantsFrame;
         if (f.armed)
             f.lastSubmittedFrame = f.constantsFrame;
+        dz::LearnOtherThread(f);
         return;
     }
-    if (!f.armed || !fresh || nativeConstants || nativeTags ||
+    if (!f.armed || nativeConstants || nativeTags ||
         data.mode != static_cast<uint32_t>(sl::DLSSGMode::eOff) ||
-        f.frame <= f.lastSubmittedFrame || dz::g_attempts.load(std::memory_order_relaxed) >= 600)
+        dz::g_attempts.load(std::memory_order_relaxed) >= 600)
+        return;
+
+    // A fresh same-thread observation always takes precedence. Otherwise,
+    // try only the exact next index actually observed on the second thread.
+    // Its association with this presentation is an experimental hypothesis,
+    // not an established Streamline/UE API contract.
+    uint32_t index = f.frame;
+    const bool otherThread = !fresh;
+    if (otherThread && !dz::OtherThreadNextFrame(f, index))
+        return;
+    if (index <= f.lastSubmittedFrame)
         return;
 
     auto* tokenFn = g_realInputFrameToken.load();
@@ -935,7 +947,6 @@ void ContinueDeadzoneInputs(const sl::ViewportHandle& viewport,
     if (dz::g_attempts.fetch_add(1, std::memory_order_relaxed) >= 600)
         return;
 
-    const uint32_t index = f.frame;
     sl::FrameToken* token = nullptr;
     const auto tokenResult = tokenFn(token, &index);
     auto td = NewFgInput(FgInputFrameToken);
@@ -944,6 +955,7 @@ void ContinueDeadzoneInputs(const sl::ViewportHandle& viewport,
     if (tokenResult == sl::Result::eOk && token)
         td.frame = static_cast<uint32_t>(*token);
     td.zeroMotionStatus = ZeroMotionSynthetic;
+    td.count = otherThread ? 1u : 0u; // token event: alternative source marker
     PublishFgInput(td, tokenResult);
     if (tokenResult != sl::Result::eOk || !token || td.frame != index) {
         dz::g_faulted.store(true, std::memory_order_release);

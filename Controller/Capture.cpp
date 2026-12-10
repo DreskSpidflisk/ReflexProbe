@@ -819,7 +819,8 @@ void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t 
         swprintf_s(line, count, L"FG input #%ld %s: returnedFrame=%s result=%ld",
             event.sequence, FgInputApiName(d.api), frame, event.result);
         if (d.zeroMotionStatus == ZeroMotionSynthetic)
-            wcscat_s(line, count, L" syntheticToken=lookup");
+            wcscat_s(line, count, d.count ? L" syntheticToken=lookup source=other-thread-next"
+                                         : L" syntheticToken=lookup");
     }
 }
 

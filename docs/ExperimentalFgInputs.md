@@ -1006,3 +1006,82 @@ formats, native tags or protocol layout. This isolates the effect
 of preserving Reflex options on the observed status bit; no
 promise that it will clear the bit or fill missing-token intervals.
 Native compilation and runtime unverified.
+
+
+## .66 Reflex retention result (December 10)
+
+15:11:36–15:12:16, protocol 23, Raw debug. 17036 physical
+lines (17037 including the trailing empty file-view line), 16949
+API calls, all result 0, no reported overruns, exit 0.
+3107 setters (713 native On, 2394 Off), 3907 GetState, 11
+Reflex setters, 7049 tokens (6680 native, 369 synthetic), 1081
+constants (712 native, 369 synthetic), 1794 tags (1425 native,
+369 synthetic). Initial Reflex Off untouched; later Off #5,
+#8, #11 forwarded On+Boost. All 3907 GetState statuses zero.
+Off/1: 2825; Off/2: 369; On/1: 10; On/2: 703. All 369
+synthetic submissions followed by status 0/two presentations.
+Tester visually confirmed FG stayed active on return to main
+menu at end, but otherwise switched off as normal.
+
+Synthetic frame ranges 1717, 2135, 2784–2788, 3000–3361
+(1, 1, 5, 362); four reset=1. 600 attempt limit not reached.
+Final 362-frame interval continues until last captured GetState
+#3907. Final native Off interval #2254–3107 has two gaps
+without fresh same-thread tokens: #2254–2529 (276) and
+#2535–2745 (211). Off intervals #1462–1787 and #1880–2217
+each permit only one synthetic submission. The missing
+render-side token, rather than Reflex status or attempt budget,
+is the remaining limiting condition in this capture.
+
+Two token-producing threads, 11764 (render-side) and 13608
+(other engine thread, role inferred). Latest other-thread
+index at native setters with an associated constants submission
+is one ahead of the constants frame in 709/712 cases and
+equal in 3/712. During missing-render-token intervals after
+native activation, the other thread continues issuing indices
+sequentially (e.g. 2508–2783 and 2789–2999 at setters
+#2254–2529 and #2535–2745). The other-thread index is not
+universally the current render frame: do not globally replace
+the same-thread source or infer frame numbers from setter
+ordinals. These observations suggest a bounded fallback worth
+testing, not proof of correct synchronization.
+
+## .67 separately gated observed-next-index fallback
+
+Additional REFLEXPROBE_EXPERIMENT_DEADZONE_OTHER_THREAD=1
+requires the existing preparation/continuity gates. Keep Reflex
+retention enabled for the next comparison. Two atomic packed
+thread/index slots hold only scalar explicit successful token
+observations. A third token-producing thread permanently disables
+the fallback, not the existing same-thread continuity path.
+Learn the other thread only on accepted native On/Auto with
+matching constants, native tags and fresh render token, and
+require eight matching native observations where its index is
+equal or one ahead. Mismatch resets the learning streak.
+When no fresh same-thread token exists, use only the learned
+other thread's observed index if exactly last submitted + 1.
+No new inferred index, no setter-ordinal calculation, no
+retained token pointer. Do not fall back if a fresh same-thread
+token exists but is stale. Log source=other-thread-next on
+the synthetic token event, using its otherwise unused count.
+The frame-to-presentation association remains a hypothesis
+during missing-token intervals, even with these guards. Explicit
+token lookup may still rotate the runtime token ring. No changes
+to resource/constant construction, Reflex policy, native forwarding
+or the existing total 600-attempt limit; early successful
+continuation may exhaust the budget before later menus.
+No capture layout changes, protocol 23. Native compile/runtime
+unverified. Test the first failing transition briefly before
+extending budget or adding new triggers.
+
+Historical research: PureDark's March 22, 2024 Dragon's
+Dogma 2 DLSS3 enabler forced native FG activation and instructed
+users to enable Reflex and DLSS. Contemporary reports associate
+Reflex Off with pink/purple output; other crashes/freezes remained.
+Capcom officially exposed FG May 31, 2024. The historical evidence
+does not establish why Capcom initially withheld the option.
+Reference: https://www.patreon.com/posts/dragons-dogma-2-100837988
+and https://forums.developer.nvidia.com/t/dlss-g-is-in-invalid-state-reflex-not-enabled/276654 .
+This is consistent with our .65 status-2 and .66 status-0
+comparison; it does not prove visual correctness of synthetic
+inputs or full Reflex marker continuity.
