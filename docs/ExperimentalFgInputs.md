@@ -1241,3 +1241,21 @@ no observed native gameplay degradation in these comparisons.
 This is not proof of pixel-identical native output, correct
 interpolation under all conditions, or all-resolution support.
 No behavioral changes; no rebuild needed for this record.
+
+## .70 QoL: extract input hooks
+
+Move the core SL2 input hooks, diagnostic publication, native descriptor
+sampling and both experimental submission paths into FgInputHooks.cpp,
+with a narrow header for resolver binding and post-setter dispatch. The
+shared mapping and error callback are bound after protocol validation,
+before hook installation. Resolver discovery and FG option policy stay
+in ReflexProbe64.cpp. No intended changes to native forwarding,
+experimental gates, frame limits, tags, capture layout or protocol 23.
+Inline experiment state is shared across translation units (C++17).
+Native build/runtime not verified.
+
+Satisfactory clarification: tester recalls ordinary menus maintaining FG
+and a distinct failed experiment attempting to keep Reflex active when
+requested Off. Historical TestFindings describes a failed FG Off override;
+retain that historical record pending a targeted capture rather than
+conflate Reflex Off with DLSS-G Off or overwrite the observation.
