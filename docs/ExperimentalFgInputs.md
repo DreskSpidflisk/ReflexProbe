@@ -1311,3 +1311,18 @@ input payload still sets the union size even with tracing off; an optional
 sidecar remains a possible later improvement, not implemented here.
 No intended output/logging or compression changes. Native build and
 all-probe regression unverified.
+
+## .74 QoL: isolate continuity policy dispatch
+
+Remove both game-specific experiment header dependencies from the main
+injected translation unit. Expose narrow input-module dispatch for FG
+setter/state and Reflex retention, preserving original/effective request
+logging and Force Boost ordering. The main hooks bypass experimental
+callbacks when input tracing is disabled. Cyberpunk readiness update
+also bypassed unless its positive-control gate is selected. No new
+experimental eligibility, no protocol change from 24, no UI changes.
+The previous environment gates remain reference controls. This ends the
+initial QoL series: generic scalar observation is ready for a new title,
+but generic synthetic authorization, safe resize retirement, independent
+UI policy and optional diagnostic sidecar remain future work.
+Native build and runtime unverified.

@@ -87,7 +87,7 @@ bool g_continuityNativePhase = false; // Protected by g_continuityLock.
 
 void UpdateZeroMotionGate(const ReflexProbeProtocol::FgEventData& data, sl::Result result)
 {
-    if (data.viewport == 0)
+    if (data.viewport == 0 && ExperimentalZeroMotion::Enabled())
         g_zeroMotionNativeOn.store(result == sl::Result::eOk &&
             data.mode == static_cast<uint32_t>(sl::DLSSGMode::eOn) &&
             data.forwardedMode == static_cast<uint32_t>(sl::DLSSGMode::eOn),
@@ -563,6 +563,36 @@ void ContinueDeadzoneInputs(const sl::ViewportHandle& viewport,
     f.lastSubmittedFrame = index;
     if (tagResult != sl::Result::eOk)
         dz::g_faulted.store(true, std::memory_order_release);
+}
+
+void OnSetOptions(const sl::ViewportHandle& viewport,
+                  const ReflexProbeProtocol::FgEventData& data, sl::Result result)
+{
+    ContinueFgInputs(viewport, data, result);
+    ContinueDeadzoneInputs(viewport, data, result);
+}
+
+void OnGetState(uint32_t viewport)
+{
+    if (viewport == 0 && ExperimentalDeadzone::ContinueEnabled())
+        ExperimentalDeadzone::EndFrameObservation();
+}
+
+LONG RetainedReflexMode(LONG requestedMode)
+{
+    return ExperimentalDeadzone::KeepReflexEnabled() && requestedMode == 0 &&
+        ExperimentalDeadzone::g_reflexWasActive.load(std::memory_order_acquire)
+        ? 1 : requestedMode;
+}
+
+void ObserveReflexResult(LONG requestedMode, sl::Result result)
+{
+    if (!ExperimentalDeadzone::KeepReflexEnabled())
+        return;
+    if (result != sl::Result::eOk)
+        ExperimentalDeadzone::g_reflexWasActive.store(false, std::memory_order_release);
+    else if (requestedMode == 1 || requestedMode == 2)
+        ExperimentalDeadzone::g_reflexWasActive.store(true, std::memory_order_release);
 }
 
 sl::Result HookFgInputConstants(const sl::Constants& values, const sl::FrameToken& frame,

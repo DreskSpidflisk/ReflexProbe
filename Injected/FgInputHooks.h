@@ -10,8 +10,9 @@ namespace FgInputHooks {
 void Initialize(ReflexProbeProtocol::SharedState* shared, void (*reportError)(const wchar_t*));
 FARPROC ResolveFgInputExport(uint32_t api, FARPROC address);
 void UpdateZeroMotionGate(const ReflexProbeProtocol::FgEventData& data, sl::Result result);
-void ContinueFgInputs(const sl::ViewportHandle& viewport,
+void OnSetOptions(const sl::ViewportHandle& viewport,
     const ReflexProbeProtocol::FgEventData& data, sl::Result result);
-void ContinueDeadzoneInputs(const sl::ViewportHandle& viewport,
-    const ReflexProbeProtocol::FgEventData& data, sl::Result result);
+void OnGetState(uint32_t viewport);
+LONG RetainedReflexMode(LONG requestedMode);
+void ObserveReflexResult(LONG requestedMode, sl::Result result);
 }

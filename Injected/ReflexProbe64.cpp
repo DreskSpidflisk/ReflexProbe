@@ -19,8 +19,6 @@
 
 #include "../Common/Protocol.h"
 #include "PresentationDxgi.h"
-#include "ExperimentalZeroMotion.h"
-#include "ExperimentalDeadzone.h"
 #include "FgInputHooks.h"
 
 #pragma comment(lib, "version.lib")
@@ -730,10 +728,11 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
         // The ordinary observational path remains a direct pass-through.
         const sl::Result result = real(viewport, options);
         RememberVerifiedFgRequest(data.viewport, data, result, allowOffBootstrap);
-        FgInputHooks::UpdateZeroMotionGate(data, result);
+        if (IsFgInputTraceEnabled())
+            FgInputHooks::UpdateZeroMotionGate(data, result);
         PublishFgEvent(ReflexProbeProtocol::FgEventSetOptions, data, static_cast<LONG>(result));
-        FgInputHooks::ContinueFgInputs(viewport, data, result);
-        FgInputHooks::ContinueDeadzoneInputs(viewport, data, result);
+        if (IsFgInputTraceEnabled())
+            FgInputHooks::OnSetOptions(viewport, data, result);
         return result;
     }
 
@@ -770,10 +769,11 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
 
     const sl::Result result = real(viewport, forwarded);
     RememberVerifiedFgRequest(data.viewport, data, result, allowOffBootstrap);
-    FgInputHooks::UpdateZeroMotionGate(data, result);
+    if (IsFgInputTraceEnabled())
+        FgInputHooks::UpdateZeroMotionGate(data, result);
     PublishFgEvent(ReflexProbeProtocol::FgEventSetOptions, data, static_cast<LONG>(result));
-    FgInputHooks::ContinueFgInputs(viewport, data, result);
-    FgInputHooks::ContinueDeadzoneInputs(viewport, data, result);
+    if (IsFgInputTraceEnabled())
+        FgInputHooks::OnSetOptions(viewport, data, result);
     return result;
 }
 
@@ -804,8 +804,8 @@ sl::Result HookFgGetState(const sl::ViewportHandle& viewport, sl::DLSSGState& st
         if (data.stateVersion >= 4)
             data.dynamicMfgAvailable = static_cast<uint32_t>(state.bIsDynamicMFGSupported);
     }
-    if (data.viewport == 0 && IsFgInputTraceEnabled() && ExperimentalDeadzone::ContinueEnabled())
-        ExperimentalDeadzone::EndFrameObservation();
+    if (IsFgInputTraceEnabled())
+        FgInputHooks::OnGetState(data.viewport);
     PublishFgEvent(ReflexProbeProtocol::FgEventGetState, data, static_cast<LONG>(result));
     return result;
 }
@@ -978,21 +978,16 @@ sl::Result HookReflexSetOptions(const sl::ReflexOptions& options)
 
     sl::ReflexOptions forwarded = options;
     const LONG requestedMode = static_cast<LONG>(options.mode);
-    const bool keepReflex = IsFgInputTraceEnabled() && ExperimentalDeadzone::KeepReflexEnabled();
-    const bool retain = keepReflex && requestedMode == 0 &&
-        ExperimentalDeadzone::g_reflexWasActive.load(std::memory_order_acquire);
-    const LONG effectiveMode = ApplyConfiguredModeOverride(retain ? 1 : requestedMode);
+    const LONG retainedMode = IsFgInputTraceEnabled()
+        ? FgInputHooks::RetainedReflexMode(requestedMode) : requestedMode;
+    const LONG effectiveMode = ApplyConfiguredModeOverride(retainedMode);
     const uint32_t effectiveUs = ApplyConfiguredOverride(options.frameLimitUs);
     forwarded.mode = static_cast<sl::ReflexMode>(effectiveMode);
     forwarded.frameLimitUs = effectiveUs;
 
     const sl::Result result = real(forwarded);
-    if (keepReflex) {
-        if (result != sl::Result::eOk)
-            ExperimentalDeadzone::g_reflexWasActive.store(false, std::memory_order_release);
-        else if (requestedMode == 1 || requestedMode == 2)
-            ExperimentalDeadzone::g_reflexWasActive.store(true, std::memory_order_release);
-    }
+    if (IsFgInputTraceEnabled())
+        FgInputHooks::ObserveReflexResult(requestedMode, result);
     PublishSettingsEvent(ReflexProbeProtocol::ReflexBackendModernSetOptions,
         requestedMode, effectiveMode, options.frameLimitUs, effectiveUs,
         static_cast<LONG>(result));
