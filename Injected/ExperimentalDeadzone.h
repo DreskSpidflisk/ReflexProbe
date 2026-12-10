@@ -165,6 +165,8 @@ struct FrameObservation {
 };
 inline thread_local FrameObservation g_frame{};
 inline std::atomic<bool> g_faulted{false};
+// Session-wide bound for the extended continuity test; no new allocations per attempt.
+inline constexpr uint32_t kAttemptLimit = 12000;
 inline std::atomic<uint32_t> g_attempts{0};
 
 // Bounded scalar observations of exactly two token-producing threads.

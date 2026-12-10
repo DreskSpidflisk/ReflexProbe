@@ -1085,3 +1085,68 @@ and https://forums.developer.nvidia.com/t/dlss-g-is-in-invalid-state-reflex-not-
 This is consistent with our .65 status-2 and .66 status-0
 comparison; it does not prove visual correctness of synthetic
 inputs or full Reflex marker continuity.
+
+
+## .67 bounded cross-thread continuity result (December 10)
+
+15:21:00–15:21:59, Raw debug, protocol 23. Build 15:20:14
+(controller), 15:20:13 (DLL). Complete capture parsed: 31467
+physical lines, 31385 API calls, all result 0, no reported
+capture loss, exit 0. 5096 FG setters (3815 native Off, 1281
+On), 5890 GetState, 23 Reflex setters, 15339 token requests
+(14739 native, 600 synthetic), 1878 constants (1278 native,
+600 synthetic), 3159 tag submissions (2559 native, 600
+synthetic). All GetState statuses zero; initial Reflex Off
+unchanged, subsequent seven Off requests forwarded On+Boost.
+Private preparation successful. Threads 7724 and 6476.
+
+Exactly 600 synthetic sequences, 581 same-thread and 19
+other-thread fallback. All next GetState calls report two
+presentations; aggregate GetState input options/presentations:
+Off/1 4008, Off/2 599, On/1 15, On/2 1268. One synthetic
+reset=1, 599 reset=0. GetState input options are caller input
+and not a separate internal FG state.
+
+| Native Off setter interval | Synthetic sequences | Other-thread | GetState 1 | GetState 2 |
+| --- | ---: | ---: | ---: | ---: |
+| 1–813 (initial) | 0 | 0 | 1108 | 0 |
+| 1345–1579 | 235 | 5 | 0 | 235 |
+| 1728–1790 | 62 | 4 | 1 | 62 |
+| 1894–2059 | 166 | 5 | 0 | 166 |
+| 2219–3195 | 137 | 5 | 840 | 137 |
+| 3349–3769 | 0 | 0 | 421 | 0 |
+| 3875–4043 | 0 | 0 | 169 | 0 |
+| 4126–5096 | 0 | 0 | 1064 | 0 |
+
+The table groups GetState calls in capture order between
+setter intervals, not by caller-supplied input mode.
+Initial startup GetState calls before the first setter are
+not included. The 600th synthetic sequence follows setter
+2355 at 15:21:35, frame 2609: token #11996, constants
+#11997, tag #11998; GetState #3056 reports two presentations
+and status 0. Setter 2356 onward cannot submit synthetic
+inputs because the session-wide budget is exhausted.
+Tester observed normally FG-disabling menus continued FG
+longer than usual, then eventually stopped. The exhausted
+budget explains the fourth interval's sustained dropout
+and prevents further continuity in subsequent intervals;
+the capture does not prove exact menu-entry times or
+independently verify distinct generated image content.
+Early Off intervals show near-complete runtime-reported
+continuity. This is a positive result for the fallback,
+not a proof that cross-thread association is universally safe.
+
+## .68 extended continuity control
+
+Only behavioral change: increase Deadzone's session-wide
+attempt limit from 600 to 12000, centralize both checks in
+ExperimentalDeadzone::kAttemptLimit. Keep the same four
+opt-ins and all existing guards, including stop on API
+failure or unload. No changes to resources, constants,
+token selection, Reflex retention, native forwarding or
+capture layout. Cyberpunk unchanged. Keep resolution
+fixed, test a menu for at least 15–20 seconds, then
+re-enter gameplay and repeat. Budget remains finite;
+at about 79 rendered frames/sec it permits roughly 152
+seconds of cumulative synthetic activity, not wall-clock
+session time. Native compile/runtime unverified.
