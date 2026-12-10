@@ -289,3 +289,43 @@ return. Failed setter after synthetic use also stops the experiment.
 Same four environment variables, settings and test procedure.
 Still not resize-safe, generic or directly presentation-count verified.
 Native build and runtime of .57 unverified.
+
+
+## Repeated continuity validated in Cyberpunk (.57)
+
+Capture 02:36:00–02:37:27, 8,046,328 bytes, 60,484 lines,
+60,426 recorded API results, all zero. No reported capture loss;
+normal exit. Build 02:35:30, protocol 19, Always, 4X, 6338 us
+(157.778 FPS), native Reflex On forwarded On + Boost throughout.
+
+After the initial unprepared startup, native tagging starts at
+SetOptions #298. The four subsequent native-On intervals
+#298–1253, #2305–2807, #2942–3081, #3260–3284 comprise 1624
+frames with 13 original tags per frame, all forwarded unchanged
+(21,112 tag calls). Each interval includes compatible motion/depth
+preparation and HUDless observation; zero native substitutions.
+The four forced-Off intervals #1254–2304, #2808–2941,
+#3082–3259, #3285–3381 contain exactly 1051, 134, 178 and 97
+synthetic submissions respectively (1460 total), one per setter,
+zero native tag calls, all result zero. Each synthetic call tags
+private depth and motion plus null HUDless. Most complete seconds
+maintain 39–40 application frames, consistent with 4X; none of the
+four intervals reaches the 1800-call budget. The initial unprepared
+startup is not covered by continuity.
+
+Tester reports severe, recognizable FG-like artifacts while dragging
+the 3D map, but prefers continued interpolation even with artifacts.
+This is strong combined cadence, API and subjective evidence of
+repeated continuity, not direct generated-presentation counting.
+All five GetState calls occurred during startup, before the first
+setter. No independent latency measurements. The exact map interval
+was not timestamped by the tester.
+
+Next comparison: run the same .57 binaries through Steam with the
+overlay active, preserving the four target environment flags and
+settings (4X, 6338 us). Verify overlay FG reporting through native
+and synthetic phases and check for previous resolver/overlay
+recursion or missing trace coverage. No Steam-specific code or
+behavior changes for this comparison. Lower multipliers can be
+tested separately afterward. Fixed resource format/size, per-interval
+budget and Cyberpunk-only scope remain experimental.
