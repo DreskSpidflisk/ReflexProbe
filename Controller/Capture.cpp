@@ -319,6 +319,26 @@ void FormatFgDisplayLine(const CapturedReflexEvent& event, bool newState,
                          wchar_t* line, size_t lineCount, bool detailed = true)
 {
     const ReflexProbeProtocol::FgEventData& fg = event.fg;
+    if (event.kind == ReflexProbeProtocol::SrEventSetOptions) {
+        const wchar_t* names[] = {L"Off", L"Performance", L"Balanced", L"Quality",
+            L"Ultra Performance", L"Ultra Quality", L"DLAA"};
+        if (fg.optionsPresent) {
+            wchar_t output[64]{};
+            if (fg.colorWidth == UINT32_MAX || fg.colorHeight == UINT32_MAX ||
+                !fg.colorWidth || !fg.colorHeight)
+                wcscpy_s(output, L"unspecified");
+            else
+                swprintf_s(output, L"%ux%u", fg.colorWidth, fg.colorHeight);
+            swprintf_s(line, lineCount, L"%sDLSS SR #%ld: viewport=%u, mode=%s (%u), output=%s, result=%ld",
+                newState ? L"+ " : L"", event.sequence, fg.viewport,
+                fg.mode < _countof(names) ? names[fg.mode] : L"Unknown",
+                fg.mode, output, event.result);
+        } else {
+            swprintf_s(line, lineCount, L"%sDLSS SR #%ld: viewport=%u, unknown options ABI, result=%ld",
+                newState ? L"+ " : L"", event.sequence, fg.viewport, event.result);
+        }
+        return;
+    }
     const wchar_t* prefix = !newState ? L"" :
         (event.kind == ReflexProbeProtocol::FgEventSetOptions
             ? L"+ FG SetOptions: " : L"+ FG GetState: ");
@@ -474,7 +494,8 @@ void AppendFgRepeatCount(const FgStateRun& run, LONGLONG eventQpc)
 
     wchar_t line[180]{};
     const bool isSetOptions = run.kind == ReflexProbeProtocol::FgEventSetOptions;
-    const wchar_t* callName = isSetOptions ? L"slDLSSGSetOptions" : L"slDLSSGGetState";
+    const wchar_t* callName = isSetOptions ? L"slDLSSGSetOptions" :
+        run.kind == ReflexProbeProtocol::SrEventSetOptions ? L"slDLSSSetOptions" : L"slDLSSGGetState";
     if (normalSetOptions) {
         // Exact complete-state repetitions, potentially across multiple
         // hidden state transitions; do not claim a single state persisted.
@@ -972,7 +993,8 @@ bool AppendCapturedEventToBuffer(TextBuffer& buffer, const CapturedReflexEvent& 
         return AppendTextBufferLineAtQpc(buffer, line, event.qpc);
     }
     if (event.kind == ReflexProbeProtocol::FgEventSetOptions ||
-        event.kind == ReflexProbeProtocol::FgEventGetState) {
+        event.kind == ReflexProbeProtocol::FgEventGetState ||
+        event.kind == ReflexProbeProtocol::SrEventSetOptions) {
         wchar_t fgLine[1024]{};
         FormatFgDisplayLine(event, newState, fgLine, _countof(fgLine));
         if (!newState)
@@ -1160,7 +1182,8 @@ void HandleCapturedReflexEvent(const CapturedReflexEvent& event)
         return;
     }
     if (event.kind == ReflexProbeProtocol::FgEventSetOptions ||
-        event.kind == ReflexProbeProtocol::FgEventGetState) {
+        event.kind == ReflexProbeProtocol::FgEventGetState ||
+        event.kind == ReflexProbeProtocol::SrEventSetOptions) {
         HandleCapturedFgEvent(event);
         return;
     }
@@ -1408,7 +1431,8 @@ void PollSharedState()
         captured.requestedUs = event.requestedUs;
         captured.effectiveUs = event.effectiveUs;
         if (captured.kind == ReflexProbeProtocol::FgEventSetOptions ||
-            captured.kind == ReflexProbeProtocol::FgEventGetState) {
+            captured.kind == ReflexProbeProtocol::FgEventGetState ||
+            captured.kind == ReflexProbeProtocol::SrEventSetOptions) {
             captured.fg = event.fg;
             captured.fgTraceThreadId = event.fgTraceThreadId;
         }
@@ -1447,7 +1471,8 @@ void PollSharedState()
             exitedSkipped = 0;
         }
         if (captured.kind == ReflexProbeProtocol::FgEventSetOptions ||
-            captured.kind == ReflexProbeProtocol::FgEventGetState) {
+            captured.kind == ReflexProbeProtocol::FgEventGetState ||
+            captured.kind == ReflexProbeProtocol::SrEventSetOptions) {
             if (captured.kind == ReflexProbeProtocol::FgEventSetOptions)
                 UpdateCurrentFgState(captured);
         }

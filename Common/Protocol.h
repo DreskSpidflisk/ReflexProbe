@@ -10,7 +10,7 @@
 namespace ReflexProbeProtocol {
 
 constexpr uint32_t kMagic = 0x31505246; // "FRP1" little-endian.
-constexpr uint32_t kVersion = 24;
+constexpr uint32_t kVersion = 25;
 constexpr uint32_t kEventCapacity = 4096;
 constexpr uint32_t kPathChars = 1024;
 constexpr uint32_t kVersionChars = 64;
@@ -18,7 +18,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-10.79-frame-tag-stream-compression";
+constexpr wchar_t kBuildTag[] = L"2026-12-10.80-resolution-diagnostics";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -45,11 +45,13 @@ enum ReflexEventKind : LONG {
     FgEventGetState = 3,
     PresentationEventSwapChain = 4,
     PresentationEventPresent = 5,
-    FgInputEvent = 6
+    FgInputEvent = 6,
+    SrEventSetOptions = 7
 };
 
 // Only POD values cross the shared-memory boundary. FG-specific fields are
-// meaningful only for FgEventSetOptions / FgEventGetState.
+// meaningful for FgEventSetOptions / FgEventGetState; SR uses only
+// viewport, optionsPresent, optionsVersion, mode, colorWidth and colorHeight.
 struct FgEventData {
     uint32_t viewport;
     uint32_t optionsVersion;
@@ -236,6 +238,7 @@ struct SharedState {
     volatile LONG sleepCallSerial;
     volatile LONG fgSetCallSerial;
     volatile LONG fgGetCallSerial;
+    volatile LONG srSetCallSerial;
     volatile LONG fgInputCallSerial;
     volatile LONG presentationCallSerial;
     volatile LONG presentationHookBits; // 1=factory, 2=Present, 4=Present1, 8=ResizeBuffers, 16=D3D11 helper, 32=factory recursion detected, 64=missing Present predecessor.

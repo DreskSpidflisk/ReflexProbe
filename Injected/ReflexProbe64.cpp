@@ -16,10 +16,12 @@
 #include <sl.h>
 #include <sl_reflex.h>
 #include <sl_dlss_g.h>
+#include <sl_dlss.h>
 
 #include "../Common/Protocol.h"
 #include "PresentationDxgi.h"
 #include "FgInputHooks.h"
+#include "FrameTagContinuity.h"
 
 #pragma comment(lib, "version.lib")
 
@@ -184,6 +186,7 @@ PFun_slGetFeatureFunction* g_realGetFeatureFunction = nullptr;
 PFun_slReflexSetOptions* g_realReflexSetOptions = nullptr;
 PFun_slReflexSleep* g_realReflexSleep = nullptr;
 PFun_slDLSSGSetOptions* g_realFgSetOptions = nullptr;
+std::atomic<PFun_slDLSSSetOptions*> g_realSrSetOptions{nullptr};
 PFun_slDLSSGGetState* g_realFgGetState = nullptr;
 PFunLegacySetFeatureConstants* g_realLegacySetFeatureConstants = nullptr;
 PFunLegacyPluginGetFunction* g_realLegacyPluginGetFunction = nullptr;
@@ -467,7 +470,9 @@ void PublishFgEvent(LONG kind, const ReflexProbeProtocol::FgEventData& data, LON
 
     const LONG callSequence = kind == ReflexProbeProtocol::FgEventSetOptions
         ? InterlockedIncrement(&g_shared->fgSetCallSerial)
-        : InterlockedIncrement(&g_shared->fgGetCallSerial);
+        : kind == ReflexProbeProtocol::SrEventSetOptions
+            ? InterlockedIncrement(&g_shared->srSetCallSerial)
+            : InterlockedIncrement(&g_shared->fgGetCallSerial);
     const LONG serial = InterlockedIncrement(&g_shared->eventSerial);
     const uint32_t index = static_cast<uint32_t>(serial - 1) % ReflexProbeProtocol::kEventCapacity;
     ReflexProbeProtocol::ReflexEvent& event = g_shared->events[index];
@@ -1095,6 +1100,26 @@ FARPROC WINAPI HookInterposerGetProcAddress(HMODULE module, LPCSTR procName)
     return reinterpret_cast<FARPROC>(&HookLegacyPluginGetFunction);
 }
 
+sl::Result HookSrSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSOptions& options)
+{
+    auto* real = g_realSrSetOptions.load(std::memory_order_acquire);
+    if (!real)
+        return sl::Result::eErrorNotInitialized;
+    ReflexProbeProtocol::FgEventData data{};
+    data.viewport = static_cast<uint32_t>(viewport);
+    if (options.structType == sl::DLSSOptions::s_structType &&
+        options.structVersion >= 1) {
+        data.optionsPresent = 1;
+        data.optionsVersion = static_cast<uint32_t>(options.structVersion);
+        data.mode = static_cast<uint32_t>(options.mode);
+        data.colorWidth = options.outputWidth;
+        data.colorHeight = options.outputHeight;
+    }
+    const auto result = real(viewport, options);
+    PublishFgEvent(ReflexProbeProtocol::SrEventSetOptions, data, static_cast<LONG>(result));
+    return result;
+}
+
 sl::Result HookGetFeatureFunction(sl::Feature feature, const char* functionName, void*& function)
 {
     PFun_slGetFeatureFunction* real = g_realGetFeatureFunction;
@@ -1111,7 +1136,15 @@ sl::Result HookGetFeatureFunction(sl::Feature feature, const char* functionName,
     if (result != sl::Result::eOk || !functionName || !function)
         return result;
 
-    if (IsFgProbingEnabled() && feature == sl::kFeatureDLSS_G &&
+    if (IsFgInputTraceEnabled() && FrameTagContinuity::Enabled() &&
+        feature == sl::kFeatureDLSS && strcmp(functionName, "slDLSSSetOptions") == 0) {
+        auto* candidate = reinterpret_cast<PFun_slDLSSSetOptions*>(function);
+        PFun_slDLSSSetOptions* expected = nullptr;
+        if (candidate != &HookSrSetOptions &&
+            (g_realSrSetOptions.compare_exchange_strong(expected, candidate,
+                std::memory_order_acq_rel) || expected == candidate))
+            function = reinterpret_cast<void*>(&HookSrSetOptions);
+    } else if (IsFgProbingEnabled() && feature == sl::kFeatureDLSS_G &&
         strcmp(functionName, "slDLSSGSetOptions") == 0) {
         g_realFgSetOptions = reinterpret_cast<PFun_slDLSSGSetOptions*>(function);
         PublishFgFunction(function, 1);
