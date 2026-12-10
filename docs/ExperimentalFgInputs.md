@@ -814,3 +814,52 @@ Next comparison remains -slforcetagging with normal Always override
 and input tracing, without synthetic submission. No new binary needed.
 The UE force-tagging mechanism is an engine/plugin-specific option,
 not a replacement for the general synthetic research path.
+
+
+## Deadzone -slforcetagging comparison (December 10)
+
+.63, protocol 22, 13:26:07–13:27:05, Raw debug, 22551 physical
+lines and 22465 recorded API calls, all result 0, no reported
+transport overruns or retention loss, normal exit. Tester confirmed
+-slforcetagging; preparation environment remained enabled and
+private initialization succeeded. No synthetic submissions.
+
+3110 FG setters, all forwarded On/2X, 3873 GetState, 14 Reflex
+setters, 11951 token requests, 1172 constants, 1172 four-tag
+batches, 1173 two-tag batches.
+
+| Setter ordinals | Original mode | Constants before next setter |
+| --- | --- | ---: |
+| 1–948 | Off | 0 |
+| 949–1329 | On | 381 |
+| 1330–1398 | Off | 0 |
+| 1399–2190 | On | 791 |
+| 2191–3110 | Off | 0 |
+
+Frame indices were 2551 greater than the corresponding next
+setter ordinal in the first native On interval and 2805 greater
+in the second. No constants or four-tag batches occurred between
+Off setters. Two trailing two-tag batches are associated with
+transition gaps rather than evidence of continuous tagging.
+GetState reports two presentations during native On and one
+through the Off intervals, with transitional exceptions.
+Between #1329 and #1330 (13:26:42–45), 297 GetState calls
+(one two-presentation, then 296 one-presentation), 766 tokens,
+five Reflex setters, one trailing two-tag batch and no constants
+or four-tag batches. Tester suspected Alt-Tab in the similar
+prior run; exact focus events are not recorded.
+
+Conclusion: the launch parameter did not preserve native
+inputs in this test. The capture does not prove the switch was
+recognized by this plugin revision. The UE5.7 reference code is
+not established to match Deadzone's UE plugin. Before another
+launch-flag test, inspect the shipped game executable for the
+ASCII/UTF-16 strings slforcetagging and r.Streamline.ForceTagging.
+Presence is a lead, not proof of an active implementation;
+absence is not conclusive if code/data are transformed.
+If the CVar is present, an independently controlled Engine.ini
+[SystemSettings] r.Streamline.ForceTagging=1 test may distinguish
+the CVar path from argument parsing. Otherwise prioritize the
+generic synthetic path and identify rendering-thread frame-token
+association without guessing from setters or retaining token
+pointers. No code changes; no rebuild.
