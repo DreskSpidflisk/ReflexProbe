@@ -18,6 +18,15 @@ lookups before classification are forwarded unchanged, so dynamic pointers
 cached in that interval can also escape observation. Do not perform file
 version queries inside the application resolver: the first Deadzone test
 (Dec 9) produced EXCEPTION_STACK_OVERFLOW through Steam overlay reentrancy.
+The second test reached Streamline 2.9.0 and armed slGetNewFrameToken, then
+stack-overflowed in its forwarding wrapper through the overlay. Diagnostic
+wrapping now requires a worker-verified export pointer owned by the interposer
+and an application caller/module (existing PresentationDxgi module filter,
+independent of enabling DXGI probing). Foreign or mismatching pointers are
+left untouched, which can reduce coverage. Per-API thread-local recursion
+guards report a forwarding error and return eErrorInvalidState on recursive
+entry instead of overflowing the stack; this is an error path, not normal
+observation, and may still cause the game to reject a call.
 
 Tag masks are per call, not a complete frame or persistent resource table:
 

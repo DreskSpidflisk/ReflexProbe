@@ -497,6 +497,30 @@ using FgInputTagForFrameFn = sl::Result(const sl::FrameToken&, const sl::Viewpor
 // version APIs can reenter it through overlays and exhaust the stack.
 // Unknown/unclassified modules pass through unchanged.
 std::atomic<HMODULE> g_fgInputModernInterposer{nullptr};
+std::atomic<FARPROC> g_fgInputVerifiedExports[ReflexProbeProtocol::FgInputApiCount]{};
+
+// Recursion here is an invalid forwarding chain, not a successful FG call.
+// Never call the same predecessor again on this thread. Report the fault
+// explicitly instead of exhausting the stack or fabricating success.
+thread_local uint32_t g_fgInputActiveMask = 0;
+volatile LONG g_fgInputRecursionReported = 0;
+struct FgInputCallScope {
+    const uint32_t bit;
+    const bool entered;
+    explicit FgInputCallScope(uint32_t api)
+        : bit(1u << api), entered((g_fgInputActiveMask & bit) == 0)
+    {
+        if (entered)
+            g_fgInputActiveMask |= bit;
+        else if (InterlockedCompareExchange(&g_fgInputRecursionReported, 1, 0) == 0)
+            SetSharedError(L"Experimental FG input forwarding recursed; nested call rejected.");
+    }
+    ~FgInputCallScope()
+    {
+        if (entered)
+            g_fgInputActiveMask &= ~bit;
+    }
+};
 std::atomic<PFun_slSetConstants*> g_realInputConstants{nullptr};
 std::atomic<FgInputTagFn*> g_realInputTag{nullptr};
 std::atomic<FgInputTagForFrameFn*> g_realInputTagForFrame{nullptr};
@@ -585,7 +609,12 @@ void InspectFgTags(ReflexProbeProtocol::FgInputData& d, const sl::ResourceTag* t
 sl::Result HookFgInputConstants(const sl::Constants& values, const sl::FrameToken& frame,
                                const sl::ViewportHandle& viewport)
 {
+    const FgInputCallScope scope(ReflexProbeProtocol::FgInputConstants);
+    if (!scope.entered)
+        return sl::Result::eErrorInvalidState;
     auto* real = g_realInputConstants.load();
+    if (!real)
+        return sl::Result::eErrorInvalidState;
     auto d = NewFgInput(ReflexProbeProtocol::FgInputConstants);
     d.viewport = static_cast<uint32_t>(viewport);
     d.frame = static_cast<uint32_t>(frame);
@@ -604,7 +633,12 @@ sl::Result HookFgInputConstants(const sl::Constants& values, const sl::FrameToke
 sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::ResourceTag* tags,
                          uint32_t count, sl::CommandBuffer* cmd)
 {
+    const FgInputCallScope scope(ReflexProbeProtocol::FgInputTag);
+    if (!scope.entered)
+        return sl::Result::eErrorInvalidState;
     auto* real = g_realInputTag.load();
+    if (!real)
+        return sl::Result::eErrorInvalidState;
     auto d = NewFgInput(ReflexProbeProtocol::FgInputTag);
     d.viewport = static_cast<uint32_t>(viewport);
     InspectFgTags(d, tags, count);
@@ -616,7 +650,12 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
 sl::Result HookFgInputTagForFrame(const sl::FrameToken& frame, const sl::ViewportHandle& viewport,
                                  const sl::ResourceTag* tags, uint32_t count, sl::CommandBuffer* cmd)
 {
+    const FgInputCallScope scope(ReflexProbeProtocol::FgInputTagForFrame);
+    if (!scope.entered)
+        return sl::Result::eErrorInvalidState;
     auto* real = g_realInputTagForFrame.load();
+    if (!real)
+        return sl::Result::eErrorInvalidState;
     auto d = NewFgInput(ReflexProbeProtocol::FgInputTagForFrame);
     d.viewport = static_cast<uint32_t>(viewport);
     d.frame = static_cast<uint32_t>(frame);
@@ -628,7 +667,12 @@ sl::Result HookFgInputTagForFrame(const sl::FrameToken& frame, const sl::Viewpor
 
 sl::Result HookFgInputFrameToken(sl::FrameToken*& token, const uint32_t* frameIndex)
 {
+    const FgInputCallScope scope(ReflexProbeProtocol::FgInputFrameToken);
+    if (!scope.entered)
+        return sl::Result::eErrorInvalidState;
     auto* real = g_realInputFrameToken.load();
+    if (!real)
+        return sl::Result::eErrorInvalidState;
     const auto result = real(token, frameIndex);
     auto d = NewFgInput(ReflexProbeProtocol::FgInputFrameToken);
     if (result == sl::Result::eOk && token)
@@ -639,7 +683,12 @@ sl::Result HookFgInputFrameToken(sl::FrameToken*& token, const uint32_t* frameIn
 
 sl::Result HookFgInputFeatureLoaded(sl::Feature feature, bool loaded)
 {
+    const FgInputCallScope scope(ReflexProbeProtocol::FgInputFeatureLoaded);
+    if (!scope.entered)
+        return sl::Result::eErrorInvalidState;
     auto* real = g_realInputFeatureLoaded.load();
+    if (!real)
+        return sl::Result::eErrorInvalidState;
     const auto result = real(feature, loaded);
     if (feature == sl::kFeatureDLSS_G) {
         auto d = NewFgInput(ReflexProbeProtocol::FgInputFeatureLoaded);
@@ -1251,11 +1300,19 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
         return reinterpret_cast<FARPROC>(&HookNvapiD3DSleep);
     }
 
-    if (inputApi >= 0 && _wcsicmp(moduleName, L"sl.interposer.dll") == 0 &&
-        g_fgInputModernInterposer.load(std::memory_order_acquire) == module) {
-        const FARPROC hook = ResolveFgInputExport(static_cast<uint32_t>(inputApi), result);
+    if (inputApi >= 0 && _wcsicmp(moduleName, L"sl.interposer.dll") == 0) {
+        // Do not wrap overlay trampolines or return our wrapper to an
+        // overlay's internal resolver. The worker must have identified the
+        // exact export in the interposer, and the caller must be application
+        // code. Otherwise preserve the resolver result verbatim.
+        const uint32_t api = static_cast<uint32_t>(inputApi);
+        if (g_fgInputModernInterposer.load(std::memory_order_acquire) != module ||
+            g_fgInputVerifiedExports[api].load(std::memory_order_acquire) != result ||
+            !PresentationDxgi::IsApplicationCaller(_ReturnAddress()))
+            return result;
+        const FARPROC hook = ResolveFgInputExport(api, result);
         if (hook != result)
-            InterlockedOr(&g_shared->fgHookBits, ReflexProbeProtocol::kFgInputFirstHookBit << inputApi);
+            InterlockedOr(&g_shared->fgHookBits, ReflexProbeProtocol::kFgInputFirstHookBit << api);
         return hook;
     }
 
@@ -1651,7 +1708,7 @@ bool PatchStreamlineImportsInModule(HMODULE module, bool& sawTarget,
     const bool useLegacyPublicPath = IsReflexProbingEnabled() &&
         context.legacy && legacySetConstants != nullptr;
     const bool traceInputs = IsFgInputTraceEnabled() && !context.legacy &&
-        ShouldPatchGetProcAddressResolver(module);
+        PresentationDxgi::IsApplicationModule(module);
 
     auto* descriptor = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + imports.VirtualAddress);
     for (; descriptor->Name; ++descriptor) {
@@ -1755,12 +1812,20 @@ bool PatchLoadedStreamlineImports(bool& foundAny)
         if (IsReflexProbingEnabled() || IsFgInputTraceEnabled())
             context.legacy = IsLegacyStreamlineInterposer(context.interposer);
         if (IsFgInputTraceEnabled() && !context.legacy && context.modernResolver) {
-            // Publish only after worker-side classification, before resolving
-            // or patching diagnostic exports. No version/loader queries in
-            // the diagnostic resolver condition.
+            // An intercepted GetProcAddress can return a third-party thunk.
+            // Accept only pointers owned by the actual SL interposer. Never
+            // substitute a different address for an existing overlay hook.
+            for (uint32_t api = 0; api < ReflexProbeProtocol::FgInputApiCount; ++api) {
+                const FARPROC candidate = GetProcAddress(context.interposer, kFgInputExports[api].name);
+                HMODULE owner = nullptr;
+                if (candidate && GetModuleHandleExW(
+                        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                        reinterpret_cast<LPCWSTR>(candidate), &owner) && owner == context.interposer) {
+                    context.inputExports[api] = candidate;
+                }
+                g_fgInputVerifiedExports[api].store(context.inputExports[api], std::memory_order_release);
+            }
             g_fgInputModernInterposer.store(context.interposer, std::memory_order_release);
-            for (uint32_t api = 0; api < ReflexProbeProtocol::FgInputApiCount; ++api)
-                context.inputExports[api] = GetProcAddress(context.interposer, kFgInputExports[api].name);
         } else if (IsFgInputTraceEnabled()) {
             g_fgInputModernInterposer.store(nullptr, std::memory_order_release);
         }
