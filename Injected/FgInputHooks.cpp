@@ -383,11 +383,12 @@ void ContinueFgInputs(const sl::ViewportHandle& viewport,
         motion.device != depth.device ||
         motion.width != depth.width || motion.height != depth.height)
         return;
-    // Deliberately restrict this experiment to the demonstrated Cyberpunk
-    // resource formats. Do not extrapolate across resolutions.
-    if (motion.width != 1280 || motion.height != 720 ||
-        motion.format != DXGI_FORMAT_R16G16B16A16_FLOAT ||
-        depth.format != DXGI_FORMAT_R32_TYPELESS)
+    // Learn initial dimensions from the private allocations; retain the
+    // demonstrated formats and require full-size matching native extents.
+    if (motion.format != DXGI_FORMAT_R16G16B16A16_FLOAT ||
+        depth.format != DXGI_FORMAT_R32_TYPELESS ||
+        motion.extent.width != motion.width || motion.extent.height != motion.height ||
+        depth.extent.width != depth.width || depth.extent.height != depth.height)
         return;
     const FgInputCallScope scope(ReflexProbeProtocol::FgInputTag);
     auto* real = g_realInputTag.load();
@@ -481,7 +482,8 @@ void ContinueDeadzoneInputs(const sl::ViewportHandle& viewport,
     auto* tagFn = g_realInputTag.load();
     ID3D12Resource* depth = nullptr;
     ID3D12Resource* motion = nullptr;
-    if (!tokenFn || !constantsFn || !tagFn || !dz::PreparedTextures(depth, motion))
+    D3D12_RESOURCE_DESC depthDesc{}, motionDesc{};
+    if (!tokenFn || !constantsFn || !tagFn || !dz::PreparedTextures(depth, motion, depthDesc, motionDesc))
         return;
     const FgInputCallScope tokenScope(FgInputFrameToken);
     const FgInputCallScope constantsScope(FgInputConstants);
@@ -523,14 +525,20 @@ void ContinueDeadzoneInputs(const sl::ViewportHandle& viewport,
 
     sl::Resource z(sl::ResourceType::eTex2d, depth, nullptr, nullptr,
         static_cast<uint32_t>(D3D12_RESOURCE_STATE_COPY_SOURCE));
-    z.width = 1536; z.height = 864; z.nativeFormat = DXGI_FORMAT_R32G8X24_TYPELESS;
-    z.mipLevels = z.arrayLayers = 1;
-    z.flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+    z.width = static_cast<uint32_t>(depthDesc.Width);
+    z.height = depthDesc.Height;
+    z.nativeFormat = static_cast<uint32_t>(depthDesc.Format);
+    z.mipLevels = depthDesc.MipLevels;
+    z.arrayLayers = depthDesc.DepthOrArraySize;
+    z.flags = static_cast<uint32_t>(depthDesc.Flags);
     sl::Resource mv(sl::ResourceType::eTex2d, motion, nullptr, nullptr,
         static_cast<uint32_t>(D3D12_RESOURCE_STATE_COPY_SOURCE));
-    mv.width = 1536; mv.height = 864; mv.nativeFormat = DXGI_FORMAT_R16G16_FLOAT;
-    mv.mipLevels = mv.arrayLayers = 1;
-    mv.flags = 0;
+    mv.width = static_cast<uint32_t>(motionDesc.Width);
+    mv.height = motionDesc.Height;
+    mv.nativeFormat = static_cast<uint32_t>(motionDesc.Format);
+    mv.mipLevels = motionDesc.MipLevels;
+    mv.arrayLayers = motionDesc.DepthOrArraySize;
+    mv.flags = static_cast<uint32_t>(motionDesc.Flags);
     sl::ResourceTag tags[] = {
         sl::ResourceTag(&z, sl::kBufferTypeDepth, sl::ResourceLifecycle::eValidUntilPresent, &f.depthExtent),
         sl::ResourceTag(&mv, sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilPresent, &f.motionExtent),

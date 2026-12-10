@@ -36,6 +36,7 @@
     <ClCompile Include="ReflexProbe64.cpp" />
     <ClCompile Include="PresentationDxgi.cpp" />
     <ClCompile Include="FgInputHooks.cpp" />
+    <ClCompile Include="FgPrivateTextures.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\Common\Protocol.h" />
@@ -44,6 +45,7 @@
     <ClInclude Include="ExperimentalZeroMotion.h" />
     <ClInclude Include="ExperimentalDeadzone.h" />
     <ClInclude Include="FgInputHooks.h" />
+    <ClInclude Include="FgPrivateTextures.h" />
   </ItemGroup>
   <Target Name="CheckReflexProbeDependencies" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('$(STREAMLINE_SDK)\include\sl_reflex.h')" Text="STREAMLINE_SDK must point at an NVIDIA Streamline SDK containing include\sl_reflex.h (same convention as GSyncProbe.NV)." />

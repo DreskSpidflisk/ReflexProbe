@@ -78,10 +78,9 @@ inline bool EligibleTag(const sl::ResourceTag& tag, const FgTagDetail& detail,
     if (tag.structType != sl::ResourceTag::s_structType ||
         tag.structVersion != sl::kStructVersion1 || tag.next ||
         tag.type != type || tag.lifecycle != sl::ResourceLifecycle::eOnlyValidNow ||
-        tag.extent.width != 1536 || tag.extent.height != 864 ||
+        !tag.extent.width || !tag.extent.height ||
         sample.status != FgNativeDescVerified ||
-        sample.format != static_cast<uint32_t>(format) ||
-        sample.width != 1536 || sample.height != 864)
+        sample.format != static_cast<uint32_t>(format))
         return false;
     const auto* r = tag.resource;
     const sl::StructType zeroGuid{};
@@ -99,7 +98,8 @@ inline HRESULT ReadSource(const sl::Resource& source, DXGI_FORMAT format,
     if (!native) return E_NOINTERFACE;
     desc = native->GetDesc();
     if (desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
-        desc.Width != 1536 || desc.Height != 864 || desc.Format != format ||
+        !desc.Width || !desc.Height || desc.Width > 8192 || desc.Height > 8192 ||
+        desc.Width * desc.Height > 32ull * 1024 * 1024 || desc.Format != format ||
         desc.DepthOrArraySize != 1 || desc.MipLevels != 1 ||
         desc.SampleDesc.Count != 1 || desc.SampleDesc.Quality != 0 ||
         (format == DXGI_FORMAT_R32G8X24_TYPELESS &&
@@ -118,38 +118,58 @@ inline void Prepare(const sl::ResourceTag* tags, uint32_t count,
     if (!TryAcquireSRWLockExclusive(&g_prepareLock))
         return;
     const ExperimentalZeroMotion::LockScope lock{&g_prepareLock};
-    if (g_status == ZeroMotionDisabled) {
-        // First observed exact four-tag batch: depth, MV, NoWarpMask, HUDless.
-        // Refuse other formats/layouts rather than extrapolate from .62.
-        if (!EligibleTag(tags[0], d.details[0], sl::kBufferTypeDepth, DXGI_FORMAT_R32G8X24_TYPELESS) ||
-            !EligibleTag(tags[1], d.details[1], sl::kBufferTypeMotionVectors, DXGI_FORMAT_R16G16_FLOAT))
-            return; // Wait for a batch with verified samples.
-        D3D12_RESOURCE_DESC depthDesc{}, motionDesc{};
-        ComPtr<ID3D12Device> depthDevice, motionDevice;
-        g_hr = ReadSource(*tags[0].resource, DXGI_FORMAT_R32G8X24_TYPELESS, depthDesc, depthDevice);
-        if (SUCCEEDED(g_hr))
-            g_hr = ReadSource(*tags[1].resource, DXGI_FORMAT_R16G16_FLOAT, motionDesc, motionDevice);
-        if (FAILED(g_hr) || depthDevice.Get() != motionDevice.Get()) {
-            if (SUCCEEDED(g_hr)) g_hr = E_INVALIDARG;
-            g_status = ZeroMotionDeadzoneSourceFailed;
-        } else {
-            g_depth.sourceDesc = depthDesc;
-            g_depth.attempted = true;
-            g_hr = g_depth.initResult = ExperimentalZeroMotion::Initialize(
-                depthDevice.Get(), depthDesc, g_depth, true, true);
-            if (FAILED(g_hr)) {
-                g_status = ZeroMotionDeadzoneDepthFailed;
-            } else {
-                g_motion.sourceDesc = motionDesc;
-                g_motion.attempted = true;
-                g_hr = g_motion.initResult = ExperimentalZeroMotion::Initialize(
-                    motionDevice.Get(), motionDesc, g_motion, false);
-                g_status = SUCCEEDED(g_hr) ? ZeroMotionDeadzonePrepared : ZeroMotionDeadzoneMotionFailed;
-            }
-        }
+    // First-sample diagnostics do not establish the current description.
+    // Validate the actual native objects in this call before arming.
+    if (!EligibleTag(tags[0], d.details[0], sl::kBufferTypeDepth, DXGI_FORMAT_R32G8X24_TYPELESS) ||
+        !EligibleTag(tags[1], d.details[1], sl::kBufferTypeMotionVectors, DXGI_FORMAT_R16G16_FLOAT)) {
+        d.zeroMotionStatus = ZeroMotionUnsupported;
+        return;
     }
-    // Status describes the original bounded preparation attempt, not a
-    // guarantee of compatibility with any later resource or render size.
+    if (g_status != ZeroMotionDisabled && g_status != ZeroMotionDeadzonePrepared) {
+        d.zeroMotionStatus = g_status;
+        d.zeroMotionHr = static_cast<uint32_t>(g_hr);
+        return;
+    }
+    D3D12_RESOURCE_DESC depthDesc{}, motionDesc{};
+    ComPtr<ID3D12Device> depthDevice, motionDevice;
+    HRESULT hr = ReadSource(*tags[0].resource, DXGI_FORMAT_R32G8X24_TYPELESS, depthDesc, depthDevice);
+    if (SUCCEEDED(hr))
+        hr = ReadSource(*tags[1].resource, DXGI_FORMAT_R16G16_FLOAT, motionDesc, motionDevice);
+    if (SUCCEEDED(hr) &&
+        (depthDevice.Get() != motionDevice.Get() ||
+         depthDesc.Width != motionDesc.Width || depthDesc.Height != motionDesc.Height ||
+         tags[0].extent.width != depthDesc.Width || tags[0].extent.height != depthDesc.Height ||
+         tags[1].extent.width != motionDesc.Width || tags[1].extent.height != motionDesc.Height))
+        hr = E_INVALIDARG;
+    if (FAILED(hr)) {
+        d.zeroMotionStatus = ZeroMotionDeadzoneSourceFailed;
+        d.zeroMotionHr = static_cast<uint32_t>(hr);
+        return;
+    }
+    if (g_status == ZeroMotionDisabled) {
+        g_depth.sourceDesc = depthDesc;
+        g_depth.attempted = true;
+        g_hr = g_depth.initResult = ExperimentalZeroMotion::Initialize(
+            depthDevice.Get(), depthDesc, g_depth, true, true);
+        if (FAILED(g_hr)) {
+            g_status = ZeroMotionDeadzoneDepthFailed;
+        } else {
+            g_motion.sourceDesc = motionDesc;
+            g_motion.attempted = true;
+            g_hr = g_motion.initResult = ExperimentalZeroMotion::Initialize(
+                motionDevice.Get(), motionDesc, g_motion, false);
+            g_status = SUCCEEDED(g_hr) ? ZeroMotionDeadzonePrepared : ZeroMotionDeadzoneMotionFailed;
+        }
+    } else if (g_depth.device != depthDevice.Get() || g_motion.device != motionDevice.Get() ||
+               g_depth.sourceDesc.Width != depthDesc.Width ||
+               g_depth.sourceDesc.Height != depthDesc.Height ||
+               g_motion.sourceDesc.Width != motionDesc.Width ||
+               g_motion.sourceDesc.Height != motionDesc.Height) {
+        // Keep the original immutable resources alive. Refuse continuation
+        // at the new size until a safe retirement strategy is implemented.
+        d.zeroMotionStatus = ZeroMotionMismatch;
+        return;
+    }
     d.zeroMotionStatus = g_status;
     d.zeroMotionHr = static_cast<uint32_t>(g_hr);
 }
@@ -316,7 +336,8 @@ inline sl::Constants SyntheticConstants(const FrameObservation& f, uint32_t fram
     return values;
 }
 
-inline bool PreparedTextures(ID3D12Resource*& depth, ID3D12Resource*& motion)
+inline bool PreparedTextures(ID3D12Resource*& depth, ID3D12Resource*& motion,
+                             D3D12_RESOURCE_DESC& depthDesc, D3D12_RESOURCE_DESC& motionDesc)
 {
     if (!TryAcquireSRWLockExclusive(&g_prepareLock))
         return false;
@@ -326,6 +347,8 @@ inline bool PreparedTextures(ID3D12Resource*& depth, ID3D12Resource*& motion)
         return false;
     depth = g_depth.texture;
     motion = g_motion.texture;
+    depthDesc = depth->GetDesc();
+    motionDesc = motion->GetDesc();
     return true;
 }
 } // namespace ExperimentalDeadzone

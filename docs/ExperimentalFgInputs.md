@@ -1259,3 +1259,19 @@ and a distinct failed experiment attempting to keep Reflex active when
 requested Off. Historical TestFindings describes a failed FG Off override;
 retain that historical record pending a targeted capture rather than
 conflate Reflex Off with DLSS-G Off or overwrite the observation.
+
+## .71 shared private allocator and learned initial dimensions
+
+Extract private D3D12 texture initialization to FgPrivateTextures.cpp/h.
+Both reference paths retain their own authorization and resource slots.
+Remove fixed 1280x720 and 1536x864 restrictions from continuity; use
+validated native initial descriptions and full-size extents, keep known
+format contracts, single-node/single-mip/array/sample and size bounds.
+Deadzone validates current depth and MV COM descriptions on each primary
+batch, rather than treating cached diagnostic samples as live descriptions.
+Synthetic resource metadata comes from the actual private texture desc.
+Mismatch refuses readiness, preserves allocations, and allows native
+forwarding. No replacement allocation on resize yet: retirement and
+changes while tags are absent remain unresolved. Additional native COM
+queries may impose overhead; measure before production. No new game
+eligibility, no protocol layout change, native build not verified.
