@@ -12,6 +12,7 @@ const wchar_t* PresentationOriginName(uint32_t method)
     case 5: return L"CreateSwapChainForComposition";
     case 6: return L"D3D11CreateDeviceAndSwapChain";
     case 7: return L"ResizeBuffers";
+    case 8: return L"ResizeBuffers1";
     default: return L"unknown";
     }
 }
