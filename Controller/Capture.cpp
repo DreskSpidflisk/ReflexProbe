@@ -1177,7 +1177,9 @@ void PollSharedState()
         {FgDiscoveryNamedImport, L"named interposer IAT import observed"},
         {FgDiscoveryImportMismatch, L"named IAT slot differs from verified export before hook armed"},
         {FgDiscoveryImportArmed, L"direct IAT wrapper installed"},
-        {FgDiscoveryFeatureResolver, L"slGetFeatureFunction request observed"}
+        {FgDiscoveryFeatureResolver, L"slGetFeatureFunction request observed"},
+        {FgDiscoveryEarlyExportVerified, L"early direct PE export verified"},
+        {FgDiscoveryEarlyExportRejected, L"early direct PE export unavailable or rejected"}
     };
     for (uint32_t api = 0; api < FgInputApiCount; ++api) {
         const LONG notes = InterlockedExchange(&g_app.shared->fgInputDiscoveryPending[api], 0);

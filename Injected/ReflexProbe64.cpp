@@ -933,6 +933,100 @@ int FindFgInputExport(const char* name)
     return -1;
 }
 
+// Read an already mapped PE64 export table without invoking GetProcAddress,
+// version APIs, LoadLibrary, or modifying any export or code bytes.
+// Return only a direct named export in an executable image section.
+// The exception guard is limited to reading loader-owned image metadata.
+FARPROC FindDirectImageExport(HMODULE module, const char* name)
+{
+    if (!module || !name)
+        return nullptr;
+    __try {
+        const auto* base = reinterpret_cast<const unsigned char*>(module);
+        const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+        if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew <= 0 ||
+            dos->e_lfanew > 0x100000)
+            return nullptr;
+        const size_t ntOffset = static_cast<size_t>(dos->e_lfanew);
+        const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + ntOffset);
+        if (nt->Signature != IMAGE_NT_SIGNATURE ||
+            nt->FileHeader.SizeOfOptionalHeader < sizeof(IMAGE_OPTIONAL_HEADER64) ||
+            nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
+            nt->OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_EXPORT)
+            return nullptr;
+        const size_t imageSize = nt->OptionalHeader.SizeOfImage;
+        const size_t headerSize = nt->OptionalHeader.SizeOfHeaders;
+        const size_t sectionOffset = ntOffset + offsetof(IMAGE_NT_HEADERS64, OptionalHeader) +
+            nt->FileHeader.SizeOfOptionalHeader;
+        if (headerSize > imageSize || sectionOffset > headerSize ||
+            nt->FileHeader.NumberOfSections >
+                (headerSize - sectionOffset) / sizeof(IMAGE_SECTION_HEADER))
+            return nullptr;
+
+        const auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+        const size_t exportRva = dir.VirtualAddress;
+        const size_t exportSize = dir.Size;
+        if (!exportRva || exportRva >= imageSize ||
+            exportSize < sizeof(IMAGE_EXPORT_DIRECTORY) || exportSize > imageSize - exportRva)
+            return nullptr;
+        const auto* exports = reinterpret_cast<const IMAGE_EXPORT_DIRECTORY*>(base + exportRva);
+        const size_t namesRva = exports->AddressOfNames;
+        const size_t ordinalsRva = exports->AddressOfNameOrdinals;
+        const size_t functionsRva = exports->AddressOfFunctions;
+        if (!namesRva || !ordinalsRva || !functionsRva ||
+            namesRva >= imageSize || ordinalsRva >= imageSize || functionsRva >= imageSize ||
+            exports->NumberOfNames > (imageSize - namesRva) / sizeof(DWORD) ||
+            exports->NumberOfNames > (imageSize - ordinalsRva) / sizeof(WORD) ||
+            exports->NumberOfFunctions > (imageSize - functionsRva) / sizeof(DWORD))
+            return nullptr;
+        const auto* names = reinterpret_cast<const DWORD*>(base + namesRva);
+        const auto* ordinals = reinterpret_cast<const WORD*>(base + ordinalsRva);
+        const auto* functions = reinterpret_cast<const DWORD*>(base + functionsRva);
+        const size_t bytes = strlen(name) + 1;
+        for (DWORD i = 0; i < exports->NumberOfNames; ++i) {
+            const size_t rva = names[i];
+            if (!rva || rva >= imageSize || bytes > imageSize - rva ||
+                memcmp(base + rva, name, bytes))
+                continue;
+            const WORD ordinal = ordinals[i];
+            if (ordinal >= exports->NumberOfFunctions)
+                return nullptr;
+            const size_t functionRva = functions[ordinal];
+            // RVAs into the export directory are forwarded export strings.
+            if (!functionRva || functionRva >= imageSize ||
+                (functionRva >= exportRva && functionRva - exportRva < exportSize))
+                return nullptr;
+            const auto* sections = reinterpret_cast<const IMAGE_SECTION_HEADER*>(base + sectionOffset);
+            for (WORD j = 0; j < nt->FileHeader.NumberOfSections; ++j) {
+                const auto& section = sections[j];
+                const size_t start = section.VirtualAddress;
+                const size_t length = section.Misc.VirtualSize;
+                if ((section.Characteristics & IMAGE_SCN_MEM_EXECUTE) &&
+                    functionRva >= start && functionRva - start < length)
+                    return reinterpret_cast<FARPROC>(const_cast<unsigned char*>(base + functionRva));
+            }
+            return nullptr;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+    return nullptr;
+}
+
+bool VerifyEarlyDeadzoneInput(HMODULE module, const char* name, FARPROC result)
+{
+    // First correct the demonstrated race in this specific modern SL title.
+    // Do not change the working Cyberpunk or legacy Streamline paths.
+    if (!g_shared ||
+        _wcsicmp(PathFileName(g_shared->targetPath), L"DeadzoneSteam-Win64-Shipping.exe") != 0)
+        return false;
+    // Require the modern feature resolver and frame-tag API as additional
+    // ABI-family checks, not as a substitute for exact pointer verification.
+    return FindDirectImageExport(module, "slGetFeatureFunction") &&
+        FindDirectImageExport(module, "slSetTagForFrame") &&
+        FindDirectImageExport(module, name) == result;
+}
+
 template<typename T>
 FARPROC BindFgInputOriginal(std::atomic<T*>& original, FARPROC address, T* hook)
 {
@@ -1536,16 +1630,17 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
             ReflexProbeProtocol::FgDiscoveryOtherModule);
 
     if (inputApi >= 0 && _wcsicmp(moduleName, L"sl.interposer.dll") == 0) {
-        // Do not wrap overlay trampolines or return our wrapper to an
-        // overlay's internal resolver. The worker must have identified the
-        // exact export in the interposer, and the caller must be application
-        // code. Otherwise preserve the resolver result verbatim.
+        // Preserve strict pointer identity and caller ownership. Deadzone
+        // resolves these exports before the worker can publish verification.
         const uint32_t api = static_cast<uint32_t>(inputApi);
         if (g_fgInputModernInterposer.load(std::memory_order_acquire) != module) {
             NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryBeforeVerification);
-            return result;
-        }
-        if (g_fgInputVerifiedExports[api].load(std::memory_order_acquire) != result) {
+            if (!VerifyEarlyDeadzoneInput(module, procName, result)) {
+                NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryEarlyExportRejected);
+                return result;
+            }
+            NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryEarlyExportVerified);
+        } else if (g_fgInputVerifiedExports[api].load(std::memory_order_acquire) != result) {
             NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryPointerMismatch);
             return result;
         }

@@ -406,3 +406,34 @@ state-change capture sufficient for discovery notes (Raw optional),
 same FG/GetState/Reflex settings as .57. No environment flags.
 Both binaries must be rebuilt for protocol 20. Native compile and
 runtime unverified.
+
+
+## Deadzone early resolver race (.59, protocol 20)
+
+.58 capture 03:24:05–03:24:59, normal exit, confirms every
+one of the five input APIs had a GetProcAddress request rejected
+before matching interposer verification and a worker-verified
+export observation. The frame-token API also had a caller-excluded
+observation. Notes are grouped by controller poll, not ordered
+events. None armed. FG SetOptions viewport 1 and GetState viewport
+0 remain unchanged. This supports the startup race as an actionable
+cause, not proof that every early caller was eligible.
+
+For DeadzoneSteam-Win64-Shipping.exe only, when the worker has not
+yet published the matching interposer, independently inspect the
+mapped PE64 export directory. Require direct named executable
+exports for the modern feature resolver and slSetTagForFrame,
+and exact equality between the requested direct export and the
+actual returned pointer. Reject forwarded exports, invalid metadata,
+and other pointers. No recursive GetProcAddress, version query,
+LoadLibrary, code patch, or global worker publication from this
+path. Existing application caller filter, atomic original binding,
+per-API recursion guard and later worker-verified path remain.
+Two new one-shot diagnostic reasons; shared layout unchanged.
+No changes to Cyberpunk or synthetic eligibility.
+
+Next test: same Deadzone Steam Watch configuration, FG trace on,
+state changes, no env flags. Look for early direct PE verification,
+dynamic hook armed, and actual input events. Native compile/runtime
+unverified. Export identity is not a guarantee against inline
+detours; the existing recursion guard remains essential.

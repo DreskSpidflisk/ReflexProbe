@@ -18,7 +18,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-10.58-fg-input-discovery-diagnostics";
+constexpr wchar_t kBuildTag[] = L"2026-12-10.59-fg-early-export-verification";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -127,7 +127,9 @@ enum FgInputDiscovery : LONG {
     FgDiscoveryNamedImport = 1 << 11,
     FgDiscoveryImportMismatch = 1 << 12,
     FgDiscoveryImportArmed = 1 << 13,
-    FgDiscoveryFeatureResolver = 1 << 14
+    FgDiscoveryFeatureResolver = 1 << 14,
+    FgDiscoveryEarlyExportVerified = 1 << 15,
+    FgDiscoveryEarlyExportRejected = 1 << 16
 };
 enum ZeroMotionStatus : uint32_t {
     ZeroMotionDisabled, ZeroMotionApplied, ZeroMotionUnsupported,
