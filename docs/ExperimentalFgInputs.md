@@ -166,3 +166,30 @@ possible UI-related tag or claim the ten uninspected tag types are absent.
 This remains a startup-only positive control; missing-tag synthesis in
 menus is not implemented yet. Other SL features may consume shared tags.
 No native build or runtime verification of .52 has been performed.
+
+
+## First continuity attempt (.54, protocol 19)
+
+The .52 capture at 01:34:48–01:35:13 had 363 successful submissions of
+each private motion, private depth and cleared HUDless tag (1089 total).
+All 10627 recorded API results were successful; normal exit and sustained
+~14.75 application frames/sec at 4X. Tester saw smooth interpolation.
+At SetOptions #488 the original mode returned Off, still forwarded On,
+and all observed resource tagging ceased. Direct presentation counts
+were not sampled.
+
+Add REFLEXPROBE_EXPERIMENT_CONTINUE_INPUTS=1 to the preceding three
+target environment variables. Only after successful native-On controls,
+on the first forced-Off-to-On interval, send the already allocated
+1280x720 RGBA16F motion and R32_TYPELESS depth resources plus null HUDless
+tag directly through the verified SL interposer after successful
+SetOptions. Preserve learned extents; the resources are immutable and
+fence-complete. Use eValidUntilPresent, with no command list, as documented
+in the v2.14.1 core guide. No game resource or command list retained.
+Original options result unchanged; the extra tag call has its own real
+result and syntheticInputs=forwarded marker. Stop after first error,
+600 attempts or leaving the interval. This is deliberately a startup to
+main-menu experiment, not a generic menu classifier, not resize-safe
+or a solution for gameplay. Quit at the main menu after observing motion
+and monitor FPS. No new presentation hook, allocation or protocol layout.
+Native build and runtime unverified.

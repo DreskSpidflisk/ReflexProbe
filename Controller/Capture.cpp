@@ -748,7 +748,9 @@ void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t 
             }
             const size_t used = wcslen(line);
             if (used < count) {
-                if (d.tagMask == 0x04u)
+                if (d.zeroMotionStatus == ZeroMotionSynthetic)
+                    swprintf_s(line + used, count - used, L" syntheticInputs=forwarded");
+                else if (d.tagMask == 0x04u)
                     swprintf_s(line + used, count - used, L" hudless=%s",
                         d.zeroMotionStatus == ZeroMotionApplied ? L"clear-forwarded" : status);
                 else

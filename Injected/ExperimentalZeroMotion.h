@@ -52,6 +52,17 @@ inline bool ClearHudlessEnabled()
     return enabled;
 }
 
+inline bool ContinueInputsEnabled()
+{
+    static const bool enabled = [] {
+        wchar_t value[2]{};
+        return ClearHudlessEnabled() &&
+            GetEnvironmentVariableW(L"REFLEXPROBE_EXPERIMENT_CONTINUE_INPUTS", value, 2) == 1 &&
+            value[0] == L'1';
+    }();
+    return enabled;
+}
+
 // Independent one-attempt cache for each input. Immutable textures and
 // device references survive until process exit. No game resource is retained.
 struct TextureSlot {
@@ -61,6 +72,8 @@ struct TextureSlot {
     ID3D12Resource* texture = nullptr;
     D3D12_RESOURCE_DESC sourceDesc{};
     HRESULT initResult = E_FAIL;
+    bool accepted = false;
+    sl::Extent acceptedExtent{};
 };
 inline TextureSlot g_motion, g_depth;
 struct LockScope {
@@ -336,5 +349,40 @@ inline ID3D12Resource* Select(const sl::ResourceTag* tags, uint32_t count,
     }
     d.zeroMotionStatus = ZeroMotionApplied;
     return slot.texture;
+}
+// Learn only metadata of a successfully forwarded private texture. The
+// source game resource and command list are never retained.
+inline void RecordAccepted(bool depth, const sl::Extent* extent)
+{
+    auto& slot = depth ? g_depth : g_motion;
+    AcquireSRWLockExclusive(&slot.lock);
+    const LockScope lock{&slot.lock};
+    slot.accepted = extent != nullptr;
+    if (extent)
+        slot.acceptedExtent = *extent;
+}
+
+struct PreparedInput {
+    ID3D12Resource* texture = nullptr;
+    ID3D12Device* device = nullptr;
+    uint32_t width = 0, height = 0, format = 0;
+    sl::Extent extent{};
+};
+
+inline bool Snapshot(bool depth, PreparedInput& out)
+{
+    auto& slot = depth ? g_depth : g_motion;
+    if (!TryAcquireSRWLockExclusive(&slot.lock))
+        return false;
+    const LockScope lock{&slot.lock};
+    if (!slot.accepted || !slot.texture || !slot.device)
+        return false;
+    out.texture = slot.texture;
+    out.device = slot.device;
+    out.width = static_cast<uint32_t>(slot.sourceDesc.Width);
+    out.height = slot.sourceDesc.Height;
+    out.format = static_cast<uint32_t>(slot.sourceDesc.Format);
+    out.extent = slot.acceptedExtent;
+    return true;
 }
 } // namespace ExperimentalZeroMotion

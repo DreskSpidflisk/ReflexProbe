@@ -530,6 +530,10 @@ std::atomic<PFun_slSetFeatureLoaded*> g_realInputFeatureLoaded{nullptr};
 // Positive control: substitute only while viewport 0 has a successful native
 // On request and forwarded On. Never substitute during the forced-Off path.
 std::atomic<bool> g_zeroMotionNativeOn{false};
+std::atomic<bool> g_hudlessClearAccepted{false};
+std::atomic<bool> g_continuityFinished{false};
+std::atomic<uint32_t> g_continuityCalls{0};
+SRWLOCK g_continuityLock = SRWLOCK_INIT;
 
 void UpdateZeroMotionGate(const ReflexProbeProtocol::FgEventData& data, sl::Result result)
 {
@@ -619,6 +623,82 @@ void InspectFgTags(ReflexProbeProtocol::FgInputData& d, const sl::ResourceTag* t
     }
 }
 
+// Bounded first post-control forced-Off interval only. The private textures
+// are immutable and fence-complete. SL permits a null command list for
+// eValidUntilPresent tags; do not borrow a volatile game command list.
+void ContinueFgInputs(const sl::ViewportHandle& viewport,
+                      const ReflexProbeProtocol::FgEventData& data, sl::Result result)
+{
+    if (!ExperimentalZeroMotion::ContinueInputsEnabled() || !IsFgInputTraceEnabled() ||
+        data.viewport != 0 || g_continuityFinished.load(std::memory_order_acquire))
+        return;
+    if (!TryAcquireSRWLockExclusive(&g_continuityLock))
+        return;
+    const ExperimentalZeroMotion::LockScope lock{&g_continuityLock};
+    if (g_continuityFinished.load(std::memory_order_acquire))
+        return;
+    const bool eligible = result == sl::Result::eOk &&
+        data.mode == static_cast<uint32_t>(sl::DLSSGMode::eOff) &&
+        data.forwardedMode == static_cast<uint32_t>(sl::DLSSGMode::eOn) &&
+        data.forwardedGeneratedFrames > 0;
+    const auto calls = g_continuityCalls.load(std::memory_order_relaxed);
+    if (!eligible || calls >= 600) {
+        if (calls)
+            g_continuityFinished.store(true, std::memory_order_release);
+        return;
+    }
+    if (!g_hudlessClearAccepted.load(std::memory_order_acquire))
+        return;
+    ExperimentalZeroMotion::PreparedInput motion, depth;
+    if (!ExperimentalZeroMotion::Snapshot(false, motion) ||
+        !ExperimentalZeroMotion::Snapshot(true, depth) ||
+        motion.device != depth.device ||
+        motion.width != depth.width || motion.height != depth.height)
+        return;
+    // Deliberately restrict the first experiment to the demonstrated
+    // Cyberpunk startup resources. Do not extrapolate across resolutions.
+    if (motion.width != 1280 || motion.height != 720 ||
+        motion.format != DXGI_FORMAT_R16G16B16A16_FLOAT ||
+        depth.format != DXGI_FORMAT_R32_TYPELESS)
+        return;
+    const FgInputCallScope scope(ReflexProbeProtocol::FgInputTag);
+    auto* real = g_realInputTag.load();
+    if (!scope.entered || !real)
+        return;
+
+    sl::Resource mv(sl::ResourceType::eTex2d, motion.texture, nullptr, nullptr,
+        static_cast<uint32_t>(D3D12_RESOURCE_STATE_COPY_SOURCE));
+    mv.width = motion.width;
+    mv.height = motion.height;
+    mv.nativeFormat = motion.format;
+    mv.mipLevels = mv.arrayLayers = 1;
+    mv.flags = 0;
+    sl::Resource z(sl::ResourceType::eTex2d, depth.texture, nullptr, nullptr,
+        static_cast<uint32_t>(D3D12_RESOURCE_STATE_COPY_SOURCE));
+    z.width = depth.width;
+    z.height = depth.height;
+    z.nativeFormat = depth.format;
+    z.mipLevels = z.arrayLayers = 1;
+    z.flags = 0;
+    sl::ResourceTag tags[] = {
+        sl::ResourceTag(&mv, sl::kBufferTypeMotionVectors,
+            sl::ResourceLifecycle::eValidUntilPresent, &motion.extent),
+        sl::ResourceTag(&z, sl::kBufferTypeDepth,
+            sl::ResourceLifecycle::eValidUntilPresent, &depth.extent),
+        sl::ResourceTag(nullptr, sl::kBufferTypeHUDLessColor,
+            sl::ResourceLifecycle::eValidUntilPresent)
+    };
+    const auto tagResult = real(viewport, tags, 3, nullptr);
+    g_continuityCalls.store(calls + 1, std::memory_order_relaxed);
+    auto d = NewFgInput(ReflexProbeProtocol::FgInputTag);
+    d.viewport = data.viewport;
+    InspectFgTags(d, tags, 3);
+    d.zeroMotionStatus = ReflexProbeProtocol::ZeroMotionSynthetic;
+    PublishFgInput(d, tagResult);
+    if (tagResult != sl::Result::eOk)
+        g_continuityFinished.store(true, std::memory_order_release);
+}
+
 sl::Result HookFgInputConstants(const sl::Constants& values, const sl::FrameToken& frame,
                                const sl::ViewportHandle& viewport)
 {
@@ -662,6 +742,7 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
         g_zeroMotionNativeOn.load(std::memory_order_acquire) &&
         ExperimentalZeroMotion::ClearHudlessEnabled()) {
         d.zeroMotionStatus = ReflexProbeProtocol::ZeroMotionUnsupported;
+        g_hudlessClearAccepted.store(false, std::memory_order_release);
         if (tags && count == 1 && tags[0].structVersion == sl::kStructVersion1 &&
             tags[0].type == sl::kBufferTypeHUDLessColor && !tags[0].next &&
             tags[0].lifecycle == sl::ResourceLifecycle::eOnlyValidNow &&
@@ -670,6 +751,7 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
             sl::ResourceTag clear(nullptr, sl::kBufferTypeHUDLessColor,
                 sl::ResourceLifecycle::eValidUntilPresent);
             const auto result = real(viewport, &clear, 1, cmd);
+            g_hudlessClearAccepted.store(result == sl::Result::eOk, std::memory_order_release);
             d.zeroMotionStatus = ReflexProbeProtocol::ZeroMotionApplied;
             PublishFgInput(d, result);
             return result;
@@ -692,11 +774,16 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
             sl::ResourceTag tag(&replacement, tags[0].type,
                 sl::ResourceLifecycle::eOnlyValidNow, &tags[0].extent);
             const auto result = real(viewport, &tag, 1, cmd);
+            if (ExperimentalZeroMotion::ContinueInputsEnabled())
+                ExperimentalZeroMotion::RecordAccepted(depth,
+                    result == sl::Result::eOk ? &tags[0].extent : nullptr);
             // Report the original metadata plus substitution status and the real
             // SL result. Do not retry the tag: the first call may have side effects.
             PublishFgInput(d, result);
             return result;
         }
+        if (ExperimentalZeroMotion::ContinueInputsEnabled())
+            ExperimentalZeroMotion::RecordAccepted(depth, nullptr);
     }
     const auto result = real(viewport, tags, count, cmd);
     PublishFgInput(d, result);
@@ -747,8 +834,12 @@ sl::Result HookFgInputFeatureLoaded(sl::Feature feature, bool loaded)
         return sl::Result::eErrorInvalidState;
     const auto result = real(feature, loaded);
     if (feature == sl::kFeatureDLSS_G) {
-        if (!loaded && result == sl::Result::eOk)
+        if (!loaded && result == sl::Result::eOk) {
             g_zeroMotionNativeOn.store(false, std::memory_order_release);
+            g_hudlessClearAccepted.store(false, std::memory_order_release);
+            if (g_continuityCalls.load(std::memory_order_acquire))
+                g_continuityFinished.store(true, std::memory_order_release);
+        }
         auto d = NewFgInput(ReflexProbeProtocol::FgInputFeatureLoaded);
         d.loaded = loaded ? 1u : 0u;
         PublishFgInput(d, result);
@@ -910,6 +1001,7 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
         RememberVerifiedFgRequest(data.viewport, data, result, allowOffBootstrap);
         UpdateZeroMotionGate(data, result);
         PublishFgEvent(ReflexProbeProtocol::FgEventSetOptions, data, static_cast<LONG>(result));
+        ContinueFgInputs(viewport, data, result);
         return result;
     }
 
@@ -948,6 +1040,7 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
     RememberVerifiedFgRequest(data.viewport, data, result, allowOffBootstrap);
     UpdateZeroMotionGate(data, result);
     PublishFgEvent(ReflexProbeProtocol::FgEventSetOptions, data, static_cast<LONG>(result));
+    ContinueFgInputs(viewport, data, result);
     return result;
 }
 
