@@ -473,3 +473,34 @@ two- and four-tag batches. Protocol 21; rebuild both. Same Watch
 test, no env flags; short raw capture preferred to verify per-frame
 resource disappearance if needed, state changes sufficient for
 metadata. Native compilation and runtime unverified.
+
+
+## Deadzone .60 descriptor evidence and startup question
+
+Capture 03:37:47–03:38:32, normal exit, 143 displayed lines.
+All five input wrappers armed. State changes now compress the two
+alternating tag batches. No synthetic substitution or environment flags.
+First 396 FG setters requested Off, forwarded On/2X successfully.
+At 03:38:02 setter #397 requested native On/3X, forwarded On/2X;
+#447 requested On/2X. Probe multiplier override remained 2X.
+The exact menu transition/operator action is not timestamped.
+An earlier .47 capture also started with native Reflex and FG Off,
+before early PE verification and tag decoding were implemented.
+This is evidence against attributing the initial Off request to .59/.60,
+not proof of no hook-related regression. For a controlled startup
+comparison, hold game settings and all other probe options fixed,
+disable experimental FG input trace, launch normally and do not change
+the multiplier until initial main-menu behavior has been observed.
+
+Native viewport 1 tags have valid v1 ResourceTag headers, life=0
+(eOnlyValidNow). Four-tag batch IDs 0,1,54,2 with extents 1536x864,
+1536x864, 0x0, 1920x1080; two-tag batch IDs 53,23 both 1920x1080.
+Depth, motion vectors, HUDless, backbuffer and UI color/alpha are
+thus present as tag types. Each resource descriptor is non-null
+but its inspected header has version 0 and first GUID word 0.
+Native pointer, format, dimensions and state were deliberately not
+read; UINT32_MAX in display means unknown, not actual descriptor
+values. This explains the old zero tag masks without establishing
+an ABI mismatch or a null native texture. Do not feed these descriptors
+into the Cyberpunk substitution code without validating their layout
+and actual native resource metadata. No behavioral code changes.

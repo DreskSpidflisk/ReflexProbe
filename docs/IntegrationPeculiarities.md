@@ -18,6 +18,16 @@ runtime behavior merely to reconcile these observations.
 | The Talos Principle 2 | 1 | 0 | October 23: GetState VSyncAvailable Yes; native and overridden SyncInterval 1 worked during FG. |
 | Deadzone: Rogue | 1 | 0 | December 10: .59 captured successful native resource tags and constants on viewport 1; native FG works but stops in certain menus despite accepted Off-to-On overrides. |
 
+**All four titles are Unreal Engine 5 integrations.** Satisfactory is
+a somewhat different case: it originated on UE4 and migrated to UE5.1
+with Update 8, rather than being a UE5-native project. Later releases
+incorporated DLSS/FG and engine/plugin changes; Lumen is optional and
+Nanite is used selectively rather than absent. See the
+[Update 8 release notes](https://steamdb.info/patchnotes/11458947/)
+and [engine history](https://satisfactory.wiki.gg/wiki/Unreal_Engine).
+The common engine family is a useful lead for investigating the shared
+Streamline integration, not proof that UE5 itself causes the mismatch.
+
 Dawnwalker and Satisfactory used local interposer 2.7.30.0 and NGX FG
 2.14.16.0 in the cited October tests. Talos 2 used local 2.11.1.0.
 Deadzone used interposer 2.9.0.0 and NGX FG 2.14.16.0. Cyberpunk
