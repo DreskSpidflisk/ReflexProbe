@@ -256,3 +256,36 @@ HUDless at the transition rather than during preceding native frames;
 continuity with this change has not yet been validated. This is not
 repeated-interval, resize or generalized game support. Native build
 and runtime unverified.
+
+
+## Native preservation verified; rearm each interval (.57, protocol 19)
+
+The .56 capture (02:21:00–02:22:33, 9,267,567 bytes, 71,187 lines)
+uses Always, 4X, 6338 us / 157.778 FPS. All 71,130 recorded API
+results were zero, no reported transport loss, normal exit.
+SetOptions #320–1271: 952 native-On frames, 952 each prepared
+motion/depth and observed HUDless, 12,376 original tag calls.
+#1272–2658: 1,387 forced-Off-to-On frames, exactly 1,387 synthetic
+tag calls, no native tags, mostly 39–40 constants/sec.
+#2659–3294: 636 native-On frames, 8,268 original tag calls.
+Later Off intervals #3295–3571, #3608–3980 and #4009–4333
+received no synthetic tags; native On intervals #3572–3607 and
+#3981–4008 resumed native tags. Off-only full seconds reached
+157–158 application frames/sec. No positive-control replacements
+anywhere in capture. Tester reported normal gameplay, smooth
+menus and no perceived mouse lag; subsequent menus did not
+demonstrate continuity because of the first-interval restriction.
+GetState #6 at 02:22:24 reports 4 presentations (transient) after
+native On resumed; not independent proof of synthetic presentations.
+
+Rearm the 1800-call budget after each accepted native-On interval,
+requiring fresh compatible native depth, motion and HUDless
+observations. Preserve original native tags as in .56, reuse the
+same immutable private resources, retain fixed dimensions/formats,
+and keep the permanent fault latch on synthetic tag failure or
+successful feature unload after any synthetic attempt. No rearm
+merely because an Off interval reaches its cap; native On must
+return. Failed setter after synthetic use also stops the experiment.
+Same four environment variables, settings and test procedure.
+Still not resize-safe, generic or directly presentation-count verified.
+Native build and runtime of .57 unverified.

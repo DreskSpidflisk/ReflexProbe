@@ -531,9 +531,11 @@ std::atomic<PFun_slSetFeatureLoaded*> g_realInputFeatureLoaded{nullptr};
 // On request and forwarded On. Never substitute during the forced-Off path.
 std::atomic<bool> g_zeroMotionNativeOn{false};
 std::atomic<bool> g_hudlessReady{false};
-std::atomic<bool> g_continuityFinished{false};
+std::atomic<bool> g_continuityFaulted{false};
 std::atomic<uint32_t> g_continuityCalls{0};
+std::atomic<bool> g_continuityEverSubmitted{false};
 SRWLOCK g_continuityLock = SRWLOCK_INIT;
+bool g_continuityNativePhase = false; // Protected by g_continuityLock.
 
 void UpdateZeroMotionGate(const ReflexProbeProtocol::FgEventData& data, sl::Result result)
 {
@@ -623,30 +625,52 @@ void InspectFgTags(ReflexProbeProtocol::FgInputData& d, const sl::ResourceTag* t
     }
 }
 
-// Bounded first post-control forced-Off interval only. The private textures
+// Bounded forced-Off intervals, rearmed by fresh native observations. The private textures
 // are immutable and fence-complete. SL permits a null command list for
 // eValidUntilPresent tags; do not borrow a volatile game command list.
 void ContinueFgInputs(const sl::ViewportHandle& viewport,
                       const ReflexProbeProtocol::FgEventData& data, sl::Result result)
 {
     if (!ExperimentalZeroMotion::ContinueInputsEnabled() || !IsFgInputTraceEnabled() ||
-        data.viewport != 0 || g_continuityFinished.load(std::memory_order_acquire))
+        data.viewport != 0 || g_continuityFaulted.load(std::memory_order_acquire))
         return;
     if (!TryAcquireSRWLockExclusive(&g_continuityLock))
         return;
     const ExperimentalZeroMotion::LockScope lock{&g_continuityLock};
-    if (g_continuityFinished.load(std::memory_order_acquire))
+    if (g_continuityFaulted.load(std::memory_order_acquire))
         return;
-    const bool eligible = result == sl::Result::eOk &&
-        data.mode == static_cast<uint32_t>(sl::DLSSGMode::eOff) &&
+    const bool acceptedOn = result == sl::Result::eOk &&
         data.forwardedMode == static_cast<uint32_t>(sl::DLSSGMode::eOn) &&
         data.forwardedGeneratedFrames > 0;
-    const auto calls = g_continuityCalls.load(std::memory_order_relaxed);
-    if (!eligible || calls >= 1800) {
-        if (calls)
-            g_continuityFinished.store(true, std::memory_order_release);
+    const bool nativeOn = acceptedOn &&
+        data.mode == static_cast<uint32_t>(sl::DLSSGMode::eOn);
+    if (nativeOn) {
+        if (!g_continuityNativePhase) {
+            g_continuityNativePhase = true;
+            // A new native interval must prove its own compatible inputs.
+            // Keep the immutable allocation, discard only learned readiness.
+            g_continuityCalls.store(0, std::memory_order_relaxed);
+            g_hudlessReady.store(false, std::memory_order_release);
+            ExperimentalZeroMotion::RecordAccepted(false, nullptr);
+            ExperimentalZeroMotion::RecordAccepted(true, nullptr);
+        }
         return;
     }
+    g_continuityNativePhase = false;
+    const bool eligible = acceptedOn &&
+        data.mode == static_cast<uint32_t>(sl::DLSSGMode::eOff);
+    if (!eligible) {
+        // An unsupported mode or unsuccessful setter cannot authorize a
+        // later forced-On interval without another native observation.
+        g_hudlessReady.store(false, std::memory_order_release);
+        if (result != sl::Result::eOk &&
+            g_continuityEverSubmitted.load(std::memory_order_acquire))
+            g_continuityFaulted.store(true, std::memory_order_release);
+        return;
+    }
+    const auto calls = g_continuityCalls.load(std::memory_order_relaxed);
+    if (calls >= 1800)
+        return;
     if (!g_hudlessReady.load(std::memory_order_acquire))
         return;
     ExperimentalZeroMotion::PreparedInput motion, depth;
@@ -655,8 +679,8 @@ void ContinueFgInputs(const sl::ViewportHandle& viewport,
         motion.device != depth.device ||
         motion.width != depth.width || motion.height != depth.height)
         return;
-    // Deliberately restrict the first experiment to the demonstrated
-    // Cyberpunk startup resources. Do not extrapolate across resolutions.
+    // Deliberately restrict this experiment to the demonstrated Cyberpunk
+    // resource formats. Do not extrapolate across resolutions.
     if (motion.width != 1280 || motion.height != 720 ||
         motion.format != DXGI_FORMAT_R16G16B16A16_FLOAT ||
         depth.format != DXGI_FORMAT_R32_TYPELESS)
@@ -688,6 +712,7 @@ void ContinueFgInputs(const sl::ViewportHandle& viewport,
         sl::ResourceTag(nullptr, sl::kBufferTypeHUDLessColor,
             sl::ResourceLifecycle::eValidUntilPresent)
     };
+    g_continuityEverSubmitted.store(true, std::memory_order_release);
     const auto tagResult = real(viewport, tags, 3, nullptr);
     g_continuityCalls.store(calls + 1, std::memory_order_relaxed);
     auto d = NewFgInput(ReflexProbeProtocol::FgInputTag);
@@ -696,7 +721,7 @@ void ContinueFgInputs(const sl::ViewportHandle& viewport,
     d.zeroMotionStatus = ReflexProbeProtocol::ZeroMotionSynthetic;
     PublishFgInput(d, tagResult);
     if (tagResult != sl::Result::eOk)
-        g_continuityFinished.store(true, std::memory_order_release);
+        g_continuityFaulted.store(true, std::memory_order_release);
 }
 
 sl::Result HookFgInputConstants(const sl::Constants& values, const sl::FrameToken& frame,
@@ -739,7 +764,7 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
     // Positive controls remain available separately (without CONTINUE_INPUTS).
     if (ExperimentalZeroMotion::ContinueInputsEnabled()) {
         const bool learn = d.viewport == 0 &&
-            !g_continuityFinished.load(std::memory_order_acquire) &&
+            !g_continuityFaulted.load(std::memory_order_acquire) &&
             g_zeroMotionNativeOn.load(std::memory_order_acquire);
         const bool depth = d.tagMask == 0x01u;
         const bool motion = d.tagMask == 0x02u;
@@ -868,8 +893,8 @@ sl::Result HookFgInputFeatureLoaded(sl::Feature feature, bool loaded)
         if (!loaded && result == sl::Result::eOk) {
             g_zeroMotionNativeOn.store(false, std::memory_order_release);
             g_hudlessReady.store(false, std::memory_order_release);
-            if (g_continuityCalls.load(std::memory_order_acquire))
-                g_continuityFinished.store(true, std::memory_order_release);
+            if (g_continuityEverSubmitted.load(std::memory_order_acquire))
+                g_continuityFaulted.store(true, std::memory_order_release);
         }
         auto d = NewFgInput(ReflexProbeProtocol::FgInputFeatureLoaded);
         d.loaded = loaded ? 1u : 0u;
