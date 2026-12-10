@@ -1504,3 +1504,40 @@ Possible asynchronous SDK consumption/ordering behavior remains
 to be tested. Native Windows build unverified. Protocol 24 layout
 unchanged, rebuild both for new status labels. Keep 60 Hz and 2X,
 add the second variable to the existing working GOG batch.
+
+
+## .77 Witcher 3 first continuity result (December 10)
+
+Tester reports FG remained active in normal in-game menus after starting
+gameplay. Initial main menu still lacked FG; return to main menu was
+not tested. This matches the deliberate post-native-On arming policy,
+not proof that the main menu can never be supported.
+
+Watch PID 15288 at 17:09:49, exit code 0 at 17:10:30.
+Both builds 17:07:50, protocol 24, source .77.
+EXE SHA-256 3391a8cacf03a3a6321a87b877d57fe2d896817aee24c5c950cb208c5e7bd36c;
+DLL 38d2f4bfb38be87233bdc82508233bebaec5a9a6fb1222e95fa189a8dd9a57dc.
+Full 7099921-byte capture parsed: 39077 physical lines, 39004 API
+calls, all result 0. 22741 token requests, 12500 frame-based tag calls
+(12234 native, 266 synthetic), 1332 setters, 196 GetState,
+1117 constants, 1117 Reflex setters, one feature-loaded call.
+No reported loss. Both private allocations succeeded at frame 664,
+17:10:13, native input #20659 and #20662, formats 19 and 34,
+1280x720. No preparation rejection records. Owner thread 8912,
+viewport 348957. Native setter ranges 1-872 Off (startup), 873-991 On,
+992-1004 Off, 1005-1079 On, 1080-1332 Off. Synthetic submissions
+exactly once per each of the 266 post-activation Off intervals,
+frames 777-789 and 865-1117, none during native On/startup.
+All 266 intervals contained the complete 14-tag native sequence
+and a native constants submission for the corresponding frame.
+First synthetic input #23732 (line 25694), immediately after null
+UI alpha #23731; last #36356 (line 39073), result 0.
+All GetState statuses OK: 191 two-present, three one-present,
+two zero-present. One two-present sample in first Off interval
+(#122); no GetState calls in final 253-setter Off interval.
+Tester observation is the evidence for visible continuity there,
+not a per-frame GetState measurement. No synthetic constants or
+token lookup calls. No image-quality or higher-multiplier claim.
+Next: same .77, no rebuild, return to main menu after gameplay,
+observe menu continuity and subsequent gameplay reentry. Do not
+change implementation until that behavior is known.
