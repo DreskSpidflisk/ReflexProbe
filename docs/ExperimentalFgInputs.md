@@ -1212,3 +1212,32 @@ Native compilation/runtime unverified. Next substantive
 test is higher supported multipliers (3X/4X), not another
 arbitrary endurance target. Keep resolution unchanged until
 resource invalidation/recreation is addressed.
+
+
+## .69 4X continuity and native HUD comparison (December 10)
+
+Tester successfully built .69/protocol 23, with the four
+Deadzone experiment flags and forced 4X, 6338 us output
+cap. Tester reported menu continuity and visually acceptable
+4X synthetic output, but conspicuously low-cadence HUD
+updates during native gameplay. Capture confirms synthetic
+frame 3191 at the end, setter #2938, followed by GetState
+#3741 with four presentations and status 0; exit 0. Native
+requests were 2X in this experimental run, forwarded 4X.
+
+Tester subsequently performed a native game-selected 4X
+control without the experimental insertions and reproduced
+the same HUD behavior. The tester had previously played
+Deadzone at no more than 2X. At the configured cap, ideal
+rendered cadence is 78.889 FPS at 2X and 39.444 FPS at 4X.
+The reduced HUD update cadence is therefore consistent with
+native behavior rather than an observed continuity regression.
+Actual per-element update rates and interpolation policy were
+not instrumented. The native-control visual report is from
+the tester, not a separately supplied control capture.
+
+Result: practical 2X and 4X synthetic menu continuity with
+no observed native gameplay degradation in these comparisons.
+This is not proof of pixel-identical native output, correct
+interpolation under all conditions, or all-resolution support.
+No behavioral changes; no rebuild needed for this record.
