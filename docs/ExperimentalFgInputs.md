@@ -504,3 +504,43 @@ values. This explains the old zero tag masks without establishing
 an ABI mismatch or a null native texture. Do not feed these descriptors
 into the Cyberpunk substitution code without validating their layout
 and actual native resource metadata. No behavioral code changes.
+
+
+## Deadzone trace-disabled startup control and zero-header observation (.61)
+
+.60, 03:46:46–03:47:28: repeated startup with experimental input
+trace disabled, all other probe settings retained. Tester reports
+FG initially inactive, briefly active during startup, then inactive
+on reaching main menu. Changing native Reflex settings did not
+reactivate FG; changing in-game multiplier did. Captured setters
+#1–2141 requested Off/2X, forwarded On/2X; #2142–2514 requested
+On/3X, forwarded On/2X, all successful. The forwarded mode,
+multiplier and FG flags did not change at reactivation. GetState
+viewport 0 shows VSyncAvailable Yes to No at #2558, with the
+first displayed transient presentation count still one. State
+changes omits later transient changes; tester's output observation
+is separate evidence. The reported brief startup activation is
+not independently established by these persistent setter states.
+This rules out experimental input wrappers as a necessary cause
+of the menu behavior, not all other probe effects.
+
+Earlier .60 traced run has 1193 native-On setter calls
+(#397–788, #859–1526, #1910–2042), 1193 constants calls,
+1193 four-tag batches and 1194 two-tag batches including repeats.
+The close count correspondence supports game-side resource
+submission gating. Exact temporal absence is not proven from
+grouped repeats alone. No change to Reflex or FG override policy.
+
+.61 extends only the Deadzone detail decoder. For a descriptor
+with full zero GUID, version zero and null extension pointer,
+read the candidate public Resource v1 scalar fields under a
+narrow SEH guard. Explicitly label them layout=zero-header-candidate;
+unknown values remain UINT32_MAX if the reads fail. No COM calls,
+native pointer dereferences, pointer retention, allocations,
+synthetic use, or changes to the existing strict tag mask.
+The candidate layout remains unverified, and non-null native
+presence does not prove that the object is a valid D3D12 resource.
+Shared structure layout unchanged (protocol 21). Native Windows
+compile/runtime unverified. Rebuild both binaries, reenable input
+trace, state changes, no env flags; activate native FG as before
+and briefly exercise menu transitions.

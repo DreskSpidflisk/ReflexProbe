@@ -742,9 +742,12 @@ void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t 
             if (used >= count || count - used < 220)
                 break;
             swprintf_s(line + used, count - used,
-                L" t%u[v=%u g=%08X id=%u life=%u rv=%u rg=%08X n=%u fmt=%u %ux%u st=%08X ext=%ux%u]",
+                L" t%u[v=%u g=%08X id=%u life=%u rv=%u rg=%08X%s n=%u fmt=%u %ux%u st=%08X ext=%ux%u]",
                 i, t.tagVersion, t.tagGuidFirst, t.type, t.lifecycle,
-                t.resourceVersion, t.resourceGuidFirst, t.nativePresent,
+                t.resourceVersion, t.resourceGuidFirst,
+                t.resourceVersion == 0 && t.nativePresent != kFgInputUnknown
+                    ? L" layout=zero-header-candidate" : L"",
+                t.nativePresent,
                 t.format, t.width, t.height, t.state, t.extentWidth, t.extentHeight);
         }
         if (d.zeroMotionStatus != ZeroMotionDisabled) {

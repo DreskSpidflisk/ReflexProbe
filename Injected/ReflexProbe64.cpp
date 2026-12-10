@@ -593,6 +593,37 @@ uint32_t FgTagBit(sl::BufferType type)
     }
 }
 
+// The public v1 Resource layout is a candidate for the zero-header
+// descriptors seen in Deadzone. Read only scalar metadata, never invoke
+// the native object or trust a candidate for substitution. Keep the
+// exception guard local to descriptor reads.
+void ReadDeadzoneResourceDetails(ReflexProbeProtocol::FgTagDetail& out,
+                                 const sl::Resource* resource)
+{
+    __try {
+        out.resourceVersion = static_cast<uint32_t>(resource->structVersion);
+        out.resourceGuidFirst = resource->structType.data1;
+        const bool verified = resource->structVersion == sl::kStructVersion1 &&
+            resource->structType == sl::Resource::s_structType;
+        const sl::StructType zeroGuid{};
+        const bool zeroHeader = resource->structVersion == 0 &&
+            resource->structType == zeroGuid && !resource->next;
+        if (!verified && !zeroHeader)
+            return;
+        // Publish the candidate payload as a unit only after every read
+        // succeeds. No pointer value is retained or transferred.
+        auto sample = out;
+        sample.nativePresent = resource->native ? 1u : 0u;
+        sample.format = resource->nativeFormat;
+        sample.width = resource->width;
+        sample.height = resource->height;
+        sample.state = resource->state;
+        out = sample;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        // Preserve the unknown payload if the descriptor cannot be read.
+    }
+}
+
 // Deadzone-only observation. Do not guess array stride from an unknown
 // tag version or query a game-owned native GPU object. The two public SDKs
 // (2.9.0 and 2.14.1) use the same v1 ResourceTag layout.
@@ -626,17 +657,7 @@ void InspectDeadzoneTagDetails(ReflexProbeProtocol::FgInputData& d,
             out.nativePresent = 0;
             continue;
         }
-        const auto& resource = *tag.resource;
-        out.resourceVersion = static_cast<uint32_t>(resource.structVersion);
-        out.resourceGuidFirst = resource.structType.data1;
-        if (resource.structType != sl::Resource::s_structType ||
-            resource.structVersion != sl::kStructVersion1)
-            continue;
-        out.nativePresent = resource.native ? 1u : 0u;
-        out.format = resource.nativeFormat;
-        out.width = resource.width;
-        out.height = resource.height;
-        out.state = resource.state;
+        ReadDeadzoneResourceDetails(out, tag.resource);
     }
 }
 
