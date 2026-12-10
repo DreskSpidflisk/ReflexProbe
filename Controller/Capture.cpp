@@ -353,8 +353,11 @@ void FormatFgDisplayLine(const CapturedReflexEvent& event, bool newState,
 
         if (!detailed) {
             swprintf_s(line, lineCount,
-                L"%sslDLSSGSetOptions #%ld: %s, %s, %s, %s, result=%ld",
-                prefix, event.sequence, mode, frames, menuDetection, retention, event.result);
+                L"%sslDLSSGSetOptions #%ld: %s, %s, %s, %s, dynamicResolution=%s, dynamicRes=%ux%u, inputSize=%ux%u, backbufferSize=%ux%u, result=%ld",
+                prefix, event.sequence, mode, frames, menuDetection, retention,
+                (fg.flags & 0x02u) ? L"On" : L"Off",
+                fg.dynamicWidth, fg.dynamicHeight, fg.motionDepthWidth, fg.motionDepthHeight,
+                fg.colorWidth, fg.colorHeight, event.result);
             return;
         }
 
@@ -538,12 +541,19 @@ void SetFgDetailedDiagnostics(bool detailed)
 
 bool SameVisibleFgSetOptions(const CapturedReflexEvent& a, const CapturedReflexEvent& b)
 {
-    constexpr uint32_t kVisibleFlags = 0x10u | 0x08u;
+    constexpr uint32_t kVisibleFlags = 0x10u | 0x08u | 0x02u;
     return a.result == b.result &&
            a.fg.mode == b.fg.mode &&
            a.fg.forwardedMode == b.fg.forwardedMode &&
            a.fg.generatedFrames == b.fg.generatedFrames &&
            a.fg.forwardedGeneratedFrames == b.fg.forwardedGeneratedFrames &&
+           a.fg.colorWidth == b.fg.colorWidth &&
+           a.fg.colorHeight == b.fg.colorHeight &&
+           (((a.fg.flags | b.fg.flags) & 0x02u) ||
+               (a.fg.dynamicWidth == b.fg.dynamicWidth &&
+                a.fg.dynamicHeight == b.fg.dynamicHeight &&
+                a.fg.motionDepthWidth == b.fg.motionDepthWidth &&
+                a.fg.motionDepthHeight == b.fg.motionDepthHeight)) &&
            (a.fg.flags & kVisibleFlags) == (b.fg.flags & kVisibleFlags) &&
            (a.fg.forwardedFlags & kVisibleFlags) ==
                (b.fg.forwardedFlags & kVisibleFlags);
