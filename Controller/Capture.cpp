@@ -779,11 +779,19 @@ void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t 
             case ZeroMotionInitFailed: status = L"init-failed"; break;
             case ZeroMotionMismatch: status = L"mismatch"; break;
             case ZeroMotionBusy: status = L"busy"; break;
+            case ZeroMotionDeadzonePrepared: status = L"prepared"; break;
+            case ZeroMotionDeadzoneSourceFailed: status = L"source-failed"; break;
+            case ZeroMotionDeadzoneDepthFailed: status = L"depth-failed"; break;
+            case ZeroMotionDeadzoneMotionFailed: status = L"motion-failed"; break;
             default: break;
             }
             const size_t used = wcslen(line);
             if (used < count) {
-                if (d.zeroMotionStatus == ZeroMotionSynthetic)
+                if (d.zeroMotionStatus >= ZeroMotionDeadzonePrepared &&
+                    d.zeroMotionStatus <= ZeroMotionDeadzoneMotionFailed)
+                    swprintf_s(line + used, count - used, L" deadzonePrepare=%s hr=0x%08X",
+                        status, d.zeroMotionHr);
+                else if (d.zeroMotionStatus == ZeroMotionSynthetic)
                     swprintf_s(line + used, count - used, L" syntheticInputs=forwarded");
                 else if (d.tagMask == 0x04u)
                     swprintf_s(line + used, count - used, L" hudless=%s",

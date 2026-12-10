@@ -83,8 +83,11 @@ struct LockScope {
 
 // Preserve native texture format. Use a typed DSV for hardware depth,
 // otherwise upload a constant single-channel normalized depth texture.
-inline DXGI_FORMAT DepthViewFormat(const D3D12_RESOURCE_DESC& desc)
+inline DXGI_FORMAT DepthViewFormat(const D3D12_RESOURCE_DESC& desc, bool allowPacked = false)
 {
+    if (allowPacked && desc.Format == DXGI_FORMAT_R32G8X24_TYPELESS &&
+        (desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL))
+        return DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
     if (desc.Format == DXGI_FORMAT_D32_FLOAT ||
         (desc.Format == DXGI_FORMAT_R32_TYPELESS &&
          (desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)))
@@ -129,14 +132,14 @@ inline D3D12_HEAP_PROPERTIES Heap(D3D12_HEAP_TYPE type)
 // submission, intentionally retain the one bounded upload work item until
 // process exit rather than release potentially in-flight GPU objects.
 inline HRESULT Initialize(ID3D12Device* device, D3D12_RESOURCE_DESC desc,
-                          TextureSlot& slot, bool depth)
+                          TextureSlot& slot, bool depth, bool allowPacked = false)
 {
     std::unique_ptr<UploadWork> work(new (std::nothrow) UploadWork{});
     if (!work)
         return E_OUTOFMEMORY;
     desc.Alignment = 0;
     desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-    const DXGI_FORMAT dsvFormat = depth ? DepthViewFormat(desc) : DXGI_FORMAT_UNKNOWN;
+    const DXGI_FORMAT dsvFormat = depth ? DepthViewFormat(desc, allowPacked) : DXGI_FORMAT_UNKNOWN;
     const bool hardwareDepth = dsvFormat != DXGI_FORMAT_UNKNOWN;
     uint32_t depthBits = 0;
     UINT depthBytes = 0;
@@ -229,8 +232,11 @@ inline HRESULT Initialize(ID3D12Device* device, D3D12_RESOURCE_DESC desc,
     if (!work->event) return HRESULT_FROM_WIN32(GetLastError());
 
     if (hardwareDepth) {
+        const auto clearFlags = dsvFormat == DXGI_FORMAT_D32_FLOAT_S8X24_UINT
+            ? static_cast<D3D12_CLEAR_FLAGS>(D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL)
+            : D3D12_CLEAR_FLAG_DEPTH;
         work->list->ClearDepthStencilView(work->dsvHeap->GetCPUDescriptorHandleForHeapStart(),
-            D3D12_CLEAR_FLAG_DEPTH, 0.5f, 0, 0, nullptr);
+            clearFlags, 0.5f, 0, 0, nullptr);
     } else {
         D3D12_TEXTURE_COPY_LOCATION src{}, dst{};
         src.pResource = work->upload.Get();

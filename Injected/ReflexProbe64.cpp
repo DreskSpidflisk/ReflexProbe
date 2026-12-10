@@ -20,6 +20,7 @@
 #include "../Common/Protocol.h"
 #include "PresentationDxgi.h"
 #include "ExperimentalZeroMotion.h"
+#include "ExperimentalDeadzone.h"
 
 #pragma comment(lib, "version.lib")
 
@@ -915,6 +916,12 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
     auto d = NewFgInput(ReflexProbeProtocol::FgInputTag);
     d.viewport = static_cast<uint32_t>(viewport);
     InspectFgTags(d, tags, count);
+    if (d.viewport == 1 && IsFgInputTraceEnabled() && ExperimentalDeadzone::Enabled()) {
+        ExperimentalDeadzone::Prepare(tags, count, cmd, d);
+        const auto result = real(viewport, tags, count, cmd);
+        PublishFgInput(d, result);
+        return result;
+    }
     // Continuity mode learns from native tags without altering them.
     // Positive controls remain available separately (without CONTINUE_INPUTS).
     if (ExperimentalZeroMotion::ContinueInputsEnabled()) {

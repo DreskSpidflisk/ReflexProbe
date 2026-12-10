@@ -648,3 +648,46 @@ This is preparation for a Deadzone-specific continuity experiment,
 not a fix for FG dropout. Constants cessation will additionally
 require a fresh frame-token/timing strategy before synthetic
 constants are attempted.
+
+
+## Deadzone .62 confirmed native descriptions; .63 private preparation
+
+12:57:10–12:58:03, normal exit, all five input hooks armed.
+4504 FG setters: 3079 Off, 1363 On, 62 Auto (all forwarded On/2X).
+GetState 5285, Reflex setters 23, frame tokens 10471, constants
+1425, four-tag batches 1425, two-tag batches 1426. On plus Auto
+exactly matches constants and four-tag counts. Grouped metadata
+does not establish per-frame timing. All five first native COM
+queries succeeded (2D, one mip/array/sample, quality zero):
+
+| Tag | Format | Actual size | Resource flags |
+| --- | --- | --- | --- |
+| Depth | 19 R32G8X24_TYPELESS | 1536x864 | 0x02 |
+| MV | 34 R16G16_FLOAT | 1536x864 | 0x04 |
+| HUDless | 24 R10G10B10A2_UNORM | 1920x1080 | 0x05 |
+| Backbuffer | 24 R10G10B10A2_UNORM | 1920x1080 | 0x05 |
+| UI | 90 B8G8R8A8_TYPELESS | 1920x1080 | 0x04 |
+
+.63 adds separately gated preparation in ExperimentalDeadzone.h.
+Requires exact Deadzone executable, FG input trace, viewport 1,
+REFLEXPROBE_EXPERIMENT_DEADZONE_PREPARE=1 and the observed
+four-tag batch with compatible verified first samples. Requery
+the two current native objects and their devices once; require
+1536x864, formats 19/34, single-sample 2D, depth-stencil flag
+and same single-node D3D12 device. Private separate slots use the
+existing bounded private queue/fence initializer. New optional
+packed-depth path uses D32_FLOAT_S8X24_UINT DSV and clears depth
+to 0.5 and stencil to 0, then transitions all subresources to
+COPY_SOURCE. Motion is zero-initialized. Existing Cyberpunk
+initializer defaults do not enable packed depth. No native
+resource pointer is retained, no native tags or constants are
+changed, no synthetic inputs submitted. This is a one-attempt
+preparation control, not an FG continuity test. Potential one-time
+CPU wait/hitch during creation; no per-frame allocation/COM queries
+from preparation. Private textures retained until exit, as in
+Cyberpunk. The output deadzonePrepare=prepared refers to successful
+private allocation/initialization, not SL acceptance of synthetic
+resources. Failure records stage and HRESULT. Protocol layout
+unchanged (22); appended status values require matched binaries.
+Native compile/runtime unverified. Next: establish safe fresh token
+and constants timing before using prepared resources.

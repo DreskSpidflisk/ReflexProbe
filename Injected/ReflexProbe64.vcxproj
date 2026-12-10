@@ -41,6 +41,7 @@
     <ClInclude Include="..\Common\Version.h" />
     <ClInclude Include="PresentationDxgi.h" />
     <ClInclude Include="ExperimentalZeroMotion.h" />
+    <ClInclude Include="ExperimentalDeadzone.h" />
   </ItemGroup>
   <Target Name="CheckReflexProbeDependencies" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('$(STREAMLINE_SDK)\include\sl_reflex.h')" Text="STREAMLINE_SDK must point at an NVIDIA Streamline SDK containing include\sl_reflex.h (same convention as GSyncProbe.NV)." />
