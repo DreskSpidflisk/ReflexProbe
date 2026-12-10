@@ -871,6 +871,18 @@ void HandleFgInputEvent(const CapturedReflexEvent& event)
             (previous.zeroMotionStatus != d.zeroMotionStatus ||
              previous.explicitFrameIndex != d.explicitFrameIndex))
             continue;
+        // Preparation annotations are independent of the ordinary native tag
+        // stream. A rejected preparation must not alternate with unannotated
+        // tags every frame. Keep prepared/rejected together so recovery can
+        // replace the previous diagnostic state; retain all native calls.
+        if (d.api == ReflexProbeProtocol::FgInputTagForFrame && d.count == 1) {
+            const auto isPreparation = [](uint32_t status) {
+                return status == ReflexProbeProtocol::ZeroMotionFrameTagPrepared ||
+                       status == ReflexProbeProtocol::ZeroMotionFrameTagRejected;
+            };
+            if (isPreparation(previous.zeroMotionStatus) != isPreparation(d.zeroMotionStatus))
+                continue;
+        }
         // Single frame-based resource tags can represent several independent
         // roles within every rendered frame. The coarse mask aliases unknown
         // IDs (including scaling input/output), and even known IDs may be
