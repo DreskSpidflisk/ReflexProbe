@@ -37,7 +37,7 @@ A separate test-only clear experiment creates its own depth/RTV-capable textures
 records clear and copy commands, waits for its own fence, and checks all motion
 texels via readback. Depth clear completion is observed but depth contents are
 not independently read back. The storage component remains unchanged. This
-second experiment is not yet build- or runtime-verified. See Microsoft Learn
+second experiment passed the Windows test recorded below. See Microsoft Learn
 [resource states](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_resource_states)
 and [CopyTextureRegion](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-copytextureregion).
 
@@ -51,3 +51,11 @@ It does not verify texture contents, GPU completion or NVIDIA FG.
 
 The separate test project is listed in the solution; normal probe builds
 remain unchanged.
+
+## Recorded clear and motion readback baseline
+
+December 11, 2026 — Debug x64 at `f3cdfe3`, process 16848, exited
+with code 0. All sixteen checks passed, including standalone command
+completion and every motion texel reading as zero. Depth contents were
+not independently checked in this run. This is a WARP graphics test,
+not a Streamline or game compatibility test.
