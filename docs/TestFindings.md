@@ -1,6 +1,6 @@
 # ReflexProbe — Test Findings
 
-> **.93 scope note (December 11, 2026):** Synthetic FG Inputs and legacy input intervention paths are quarantined and unavailable in the active build. Their prior results remain historical empirical findings. No .93 runtime validation has been performed yet.
+> **Current scope (December 11, 2026):** Synthetic FG Inputs is supported in the normal build as of .98 (protocol 32), merged into main at `7f066fb`. The .93 removal and earlier experimental results remain historical. The four reference titles were revalidated on the development branch before merging; the merge itself is not an additional runtime test.
 
 
 For a cross-title index of unresolved API observations, see [Integration Peculiarities](IntegrationPeculiarities.md).
@@ -12,6 +12,19 @@ This document records the runtime observations, integration differences, and acq
 **Contents:** [Cross-title results](#cross-title-results) · [Per-game results](#per-game-results) · [Resolver discovery and regression](#resolver-discovery-and-regression) · [Instrumentation and maintenance notes](#instrumentation-and-maintenance-notes)
 
 ## Cross-title results
+
+### Synthetic FG Inputs validation (December 11, 2026)
+
+The restored optional module was validated on Death Stranding 2 at .97 (protocol 31) and all four reference titles at .98 (protocol 32). The evidence below is drawn from the recorded [development validation](SyntheticFgIsolation.md#legacy-tags-98) and tester observations, not a new independent benchmark of the merged binaries. The ordinary FG Off override and Synthetic FG are distinct configurations; a previous failure of the former is not contradicted by success of the latter.
+
+| Title | Earlier ordinary override outcome | Restored Synthetic FG .98 outcome | Limitations observed |
+| --- | --- | --- | --- |
+| Cyberpunk 2077 | FG stopped in gameplay menus | Continuity restored; about 4.5 minutes of continuous forced-Off operation; live 2X/4X changes | Heavy smearing during fast map scrolling; slightly heavier mouse response at 4X |
+| The Witcher 3 Enhanced | FG stopped in gameplay menus | Paused-menu continuity restored; live 4X/2X changes | Escape-menu hitch also occurs without FG; smooth but interpolated menus |
+| Deadzone: Rogue | FG stopped despite successful setter | Menu continuity restored, with Reflex retention | Initial menu lacks native activation; alt-tab intervals did not always require intervention |
+| Death Stranding 2 | Some scenes worked, map/inventory did not | Menu continuity restored; native returns observed | Suspended during final shutdown interval, then unloaded |
+
+All four tests used D3D12. These results establish compatibility for the tested transitions, not every menu, driver, multiplier or graphics configuration. Operational Active status and accepted API results are not independent output-rate measurements. Stable resource dimensions were used; dynamic resolution and live quality changes remain limitations. Historical .57–.92 experiments, including failures and regressions, remain in [ExperimentalFgInputs.md](ExperimentalFgInputs.md).
 
 ### Automatic below-refresh behavior
 
@@ -142,6 +155,8 @@ D3D12, modern Streamline. Repeated Reflex setter calls; all tested modes request
 
 **FG Off override:** in gameplay menus, forwarding On rather than the game's requested Off **did not keep FG running**.
 
+**December 11 — restored Synthetic FG Inputs (.98, protocol 32):** GOG Watch, GetState not wrapped. Native input size 1280×720. The recorded forced-Off intervals went Active and returned Ready with native operation, including approximately 4.5 minutes of continuous forced Off. Live 2X/4X changes worked; the tester reported heavy smearing during fast map scrolling and slightly heavier mouse response at 4X. The game did not request Reflex Off in this run. This is separate from the earlier ordinary override failure.
+
 ### The Witcher 3 Remastered (GOG / D3D12 / Proprietary Engine)
 
 D3D12, modern Streamline. Reflex probing previously observed repeated Off/On/On + Boost settings with zero explicit interval.
@@ -156,9 +171,13 @@ Entering/leaving menus produced explicit `Off` / `On` SetOptions calls. Fullscre
 
 **December 10 — Synthetic FG Inputs (.78–.79, protocol 24):** sequential frame-tag recognition and immutable private depth/MV resources preserved FG through gameplay menus, map and returned main menu after native activation. Initial main menu and loading screens are not guaranteed. Tester confirmed gameplay reentry and smooth 4X menu navigation; Escape overlay hitch also occurred without ReflexProbe intervention. Changing DLSS quality from native input 1280×720 to 1114×626 rejected synthetic preparation; restoring 1280×720 restored eligibility. No dynamic-resolution support or resource reallocation is claimed. This supersedes the earlier negative result only for the separate synthetic intervention. See [experimental history](ExperimentalFgInputs.md).
 
+**December 11 — restored Synthetic FG Inputs (.98, protocol 32):** GOG Watch, Always. Native input size 1114×626. Paused-menu intervals reported Active and native returns Ready; live 4X/2X changes worked. The tester described menus as smooth in the expected interpolated manner. Escape-menu opening hitch increased with multiplier but also occurred with FG off; it is not established as a Synthetic FG-specific regression. This run does not establish live quality-change support.
+
 **October 23 — VSync with FG:** In-game VSync Off and `SyncInterval=0`, with no explicit Reflex limit and NvCPL VSync Off, produced **over 1,200 FG-inclusive FPS**. This game can also enable in-game VSync while FG is active; the unbounded case is specifically its VSync Off configuration.
 
 ### Death Stranding 2 (Steam / D3D12 / Decima)
+
+**December 11 — restored Synthetic FG Inputs (.97/.98, protocols 31/32):** .97 was validated on DS2; the .98 Steam Watch run used Always and FG Input Tracing enabled, with native inputs at 1280×720. Menu intervals reported Active, returning Ready with native operation. Startup unload/reload before native activation did not initiate intervention. The last forced-Off interval reported Suspended as the game began quitting, then FG unloaded. This is recorded validation, not proof of uninterrupted generation in every transition.
 
 **December 10, 2026 — .80 observation and .81 Synthetic FG Inputs validation (protocol 25).** Watch + Inject, local Streamline FG/Reflex 2.11.1.0, viewport 0, direct game IAT modern resolver. GetState reports maximum 6X and dynamic MFG support; native higher multipliers were subjectively stuttery in earlier play, not benchmarked here. Ordinary forced On retains FG in some scenes but not map/inventory and other menus.
 
@@ -292,6 +311,8 @@ The independent fixed **3X** multiplier, **Force Auto to On**, **fullscreen-menu
 ### Deadzone: Rogue (Steam / D3D12 / UE5)
 
 **FG Off override failure despite `result=0`.** Intercepted game-requested `Off` was forwarded as `On` and the API accepted the call, but generation **stopped**. GetState's presented-frame statistic dropped from **three** during active FG to **one** after the disabling transition; other tester-observed performance/display behavior agreed. Accepted SetOptions does not guarantee a corresponding generated output. The exact engine or resource-lifecycle cause was not established.
+
+**December 11 — restored Synthetic FG Inputs (.98, protocol 32):** Steam Watch, GetState wrapped, After success. Menu intervals reported Active; game Reflex Off requests accompanying FG Off were forwarded On + Boost. Two forced-Off intervals without intervention coincided with alt-tab; the recorded interpretation is that native inputs apparently continued, not a confirmed cause. Startup remained a limitation: both saved FG and Reflex settings were observed Off until a graphics setting changed. The initial menu before native activation is not covered. This is a successful retest of the restored feature, not a reversal of the historical ordinary override failure.
 
 ### DOOM: The Dark Ages (Steam / Vulkan / id Tech 8)
 
@@ -578,7 +599,7 @@ Earlier diagnostic builds had startup-global `--wrap-reflex-sleep` and `--no-wra
 
 ### Remaining experimental questions
 
-ReflexProbe's direct `slDLSSGSetOptions` and optional `slDLSSGGetState` interception is **implemented**, not future work. Outstanding questions concern why **Pragmata, Hogwarts Legacy, Resident Evil Requiem, and No Man's Sky** maintain FG after ordinary forced active requests while **Deadzone: Rogue, Satisfactory, Cyberpunk 2077, and The Witcher 3 Remastered** did not in the original ordinary-override tests. Separate synthetic experiments subsequently demonstrated continuity in selected scenes of Cyberpunk, Deadzone, Witcher 3 and Death Stranding 2; see ExperimentalFgInputs.md for scope and limitations. **The Last of Us Part II Remastered** adds a within-game contrast: an Off override works in paused gameplay menus but does not sustain FG during loading. **Dawnwalker, Marvel's Spider-Man 2, and Hellraiser: Revival** are separate examples with no menu-related FG Off requests in the cited captures; **Talos 2 had older native-continuation observations but later submitted Off requests while the override was active**. Independent Reflex state changes, game-managed resource lifetime, and actual presentation remain difficult to isolate from an accepted configuration call alone. Overriding retention does not block `slFreeResources()`.
+ReflexProbe's direct `slDLSSGSetOptions` and optional `slDLSSGGetState` interception is **implemented**, not future work. Outstanding questions concern why **Pragmata, Hogwarts Legacy, Resident Evil Requiem, and No Man's Sky** maintain FG after ordinary forced active requests while **Deadzone: Rogue, Satisfactory, Cyberpunk 2077, and The Witcher 3 Remastered** did not in the original ordinary-override tests. Separate historical synthetic experiments demonstrated continuity in selected scenes of Cyberpunk, Deadzone, Witcher 3 and Death Stranding 2. All four were subsequently revalidated with the supported Synthetic FG Inputs feature on .98; see the [December 11 validation](#synthetic-fg-inputs-validation-december-11-2026) and [historical findings](ExperimentalFgInputs.md). The original ordinary override failures remain valid. **The Last of Us Part II Remastered** adds a within-game contrast: an Off override works in paused gameplay menus but does not sustain FG during loading. **Dawnwalker, Marvel's Spider-Man 2, and Hellraiser: Revival** are separate examples with no menu-related FG Off requests in the cited captures; **Talos 2 had older native-continuation observations but later submitted Off requests while the override was active**. Independent Reflex state changes, game-managed resource lifetime, and actual presentation remain difficult to isolate from an accepted configuration call alone. Overriding retention does not block `slFreeResources()`.
 
 Additional tests could investigate 5X/6X support limits, NVIDIA driver-profile interference, and genuine capabilities of legacy Streamline implementations. Native Vulkan `VK_NV_low_latency2` interception and SL1 Sleep counting are not currently implemented.
 
