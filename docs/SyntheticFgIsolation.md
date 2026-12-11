@@ -1,9 +1,11 @@
 # Synthetic FG — D3D12 isolation contract
 
-Status: the .92 continuity logic is restored as an optional DLL module on
-`experiment/synthetic-fg-ds2-core` (.97, protocol 31). Built on Windows
-and runtime-validated on Death Stranding 2 (2026-12-11). Other titles are
-not yet retested on .97. See [Implementation](#implementation-97).
+Status: optional DLL module on `experiment/synthetic-fg-ds2-core`.
+.97 (protocol 31) restored the .92 frame-tag logic and is runtime-validated
+on Death Stranding 2 (2026-12-11). .98 (protocol 32) adds the legacy
+slSetTag path for Cyberpunk 2077 and Deadzone: Rogue plus Keep Reflex On;
+source-checked only. See [Implementation](#implementation-97) and
+[Legacy tags](#legacy-tags-98).
 Baseline: main at `5a4197b` (.96, protocol 30); standalone resource
 validation on `experiment/synthetic-fg-d3d12`
 ([standalone experiment](../Experiments/SyntheticFgD3D12/README.md)).
@@ -137,8 +139,10 @@ byte-for-byte; the active copies live in `Injected/SyntheticFg/`.
 3. Implement the dependency boundary and restore the module and checkbox
    (.97, complete).
 4. DS2 runtime validation against the .81 evidence (complete, .97).
-5. Other D3D12 titles, Deadzone's legacy path, Vulkan and dynamic
-   resolution later, each as separately removable work.
+5. Legacy slSetTag path for Cyberpunk and Deadzone (.98, source-checked;
+   Windows build and runtime outstanding).
+6. Other D3D12 titles, Vulkan and dynamic resolution later, each as
+   separately removable work.
 
 ## Implementation (.97)
 
@@ -175,8 +179,64 @@ order, on Cyberpunk 2077, The Witcher 3 (Enhanced), Deadzone: Rogue (UE5)
 and Death Stranding 2 (Decima); Deadzone later regressed. .97 is
 validated on Death Stranding 2 (2026-12-11). Cyberpunk 2077, The Witcher 3
 and Deadzone are not yet retested on .97.
-5. Deadzone and other D3D12 compatibility remain separate, unvalidated
-   questions for the current implementation.
+Cyberpunk 2077 (.97): status stayed Waiting, as expected: it tags with
+the legacy slSetTag, which .97 does not observe.
+
+## Legacy tags (.98)
+
+Cyberpunk (.57) and Deadzone (.74) both tagged FG inputs with the legacy
+slSetTag, in different shapes:
+
+| | Cyberpunk .57 | Deadzone .74 |
+| --- | --- | --- |
+| Tags | one per call | depth/MV batch |
+| Viewport | 0 | 1 (GetState on 0) |
+| Token and constants on the setter thread | not used | explicit token, native constants |
+| Resource descriptors | v1 | zero header |
+| Reflex | game kept it on | retained after a game Off request |
+
+`LegacyTagContinuity.h/.cpp` replaces both env/exe-gated experiments with
+one path learned at runtime:
+
+- Candidate viewport: the latest accepted native On setter. Owner: the
+  candidate on which a native depth/MV pair is first validated (fixed).
+- Each native On interval must re-validate depth and MV: format family,
+  size, single mip/array/sample, one node, extent inside the texture.
+  The first sight allocates the private pair (FgPrivateTextures); later
+  sights must match device, format and size, or the path is refused.
+- Token style is selected once a native On frame shows, on the setter
+  thread, an explicit token, constants for that frame, and depth/MV tags.
+  Otherwise tags only.
+- Forced-Off setter (game Off, override forwarded On) whose frame had no
+  native depth/MV tags: tag private depth, private MV, null HUDless
+  (eValidUntilPresent, null command list) on the owner viewport. In token
+  style, when the game set no constants of its own, first request the
+  token (same thread, or the guarded second-thread fallback from .74) and
+  set the last native constants with identity clip transforms, zero
+  jitter and reset after a gap. No usable token: skip that frame.
+- A GetState after the setter thread's setter ends its frame (.74), when
+  GetState interception is enabled.
+- Any failed synthetic call or setter after a submission faults the path;
+  DLSS-G unload disables it.
+
+Observer additions: callbacks after slSetTag, slGetNewFrameToken and
+wrapped GetState, and `CallOriginalTag/Constants/FrameToken`, which call
+the original exports under the existing recursion guard without tracing.
+
+Keep Reflex On (ordinary policy, FgKeepReflexOn): in the modern
+slReflexSetOptions hook, after the game's own successful On/Boost request,
+a later Off request forwards the remembered mode; a rejected call clears
+it. Never activates Reflex the game did not. Synthetic FG selects it.
+
+Differences from the experiments: no executable or viewport gates; no
+1800-call Cyberpunk budget; HUDless readiness is not required; extents
+need not be full-size; tag order is depth, MV, HUDless for both.
+
+Not covered: the initial Deadzone main menu, where the game requests Off
+before any native activation (.74); nothing native to learn from yet.
+
+Suggested tests: Cyberpunk menus/map; Deadzone with GetState interception
+on, as in .74. The log shows which legacy path was selected.
 
 Keep commits granular. Do not merge to main without separate approval.
 Source review is not compilation, and compilation is not runtime validation.
