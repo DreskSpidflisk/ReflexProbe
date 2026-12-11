@@ -43,9 +43,7 @@ void PublishContinuityStatus(uint32_t status, uint32_t viewport, uint32_t frame,
 void PublishContinuitySuccess()
 {
     if (!g_shared) return;
-    LARGE_INTEGER qpc{};
-    QueryPerformanceCounter(&qpc);
-    InterlockedExchange64(&g_shared->continuityLastSuccessQpc, qpc.QuadPart);
+    InterlockedIncrement64(&g_shared->continuitySuccessCount);
 }
 
 void Initialize(ReflexProbeProtocol::SharedState* shared, void (*reportError)(const wchar_t*))

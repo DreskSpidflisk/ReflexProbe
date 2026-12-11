@@ -195,12 +195,14 @@ void UpdateSyntheticStatusLabel()
         if (status == ContinuityActive) {
             // No new timer: use the existing 50 ms shared-state poll.
             // Avoid indefinitely claiming activity after submissions stop.
-            const LONG64 last = InterlockedCompareExchange64(
-                &g_app.shared->continuityLastSuccessQpc, 0, 0);
-            LARGE_INTEGER now{}, frequency{};
-            QueryPerformanceCounter(&now);
-            QueryPerformanceFrequency(&frequency);
-            if (!last || now.QuadPart - last > frequency.QuadPart / 2)
+            const LONG64 count = InterlockedCompareExchange64(
+                &g_app.shared->continuitySuccessCount, 0, 0);
+            const ULONGLONG now = GetTickCount64();
+            if (count != g_app.observedContinuitySuccessCount) {
+                g_app.observedContinuitySuccessCount = count;
+                g_app.observedContinuitySuccessTick = now;
+            }
+            if (!count || now - g_app.observedContinuitySuccessTick > 500)
                 status = ContinuitySuspended;
         }
     }
@@ -223,6 +225,8 @@ void UpdateSyntheticStatusLabel()
 void ResetCurrentEffectiveState()
 {
     g_app.displayedContinuityStatus = -2;
+    g_app.observedContinuitySuccessCount = 0;
+    g_app.observedContinuitySuccessTick = 0;
     UpdateSyntheticStatusLabel();
     g_app.haveEffectiveState = false;
     g_app.currentEffectiveMode = 0;

@@ -239,6 +239,8 @@ struct AppState {
     LONG lastFgHookBits = 0;
     LONG wrappedFunctionBits = 0;
     LONG displayedContinuityStatus = -1;
+    LONG64 observedContinuitySuccessCount = 0;
+    ULONGLONG observedContinuitySuccessTick = 0;
     LONG lastPresentationHookBits = 0;
     LONG lastEventSerial = 0;
     bool loggedInjectedBuild = false;
