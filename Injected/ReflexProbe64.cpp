@@ -426,6 +426,30 @@ LONG ApplyConfiguredModeOverride(LONG requestedMode)
     return requestedMode == 1 ? 2 : requestedMode;
 }
 
+// Keep Reflex On (modern slReflexSetOptions only). Remembers the game's last
+// successfully forwarded active request; a later Off request forwards that
+// mode instead. Never activates Reflex the game has not activated itself.
+// A rejected call clears the memory.
+std::atomic<LONG> g_lastReflexActivation{0};
+
+LONG ApplyKeepReflexOn(LONG requestedMode)
+{
+    if (requestedMode != 0 || !g_shared ||
+        (static_cast<uint32_t>(ReadAcquire(&g_shared->fgPolicyBits)) &
+         ReflexProbeProtocol::FgKeepReflexOn) == 0)
+        return requestedMode;
+    const LONG remembered = g_lastReflexActivation.load(std::memory_order_acquire);
+    return remembered ? remembered : requestedMode;
+}
+
+void RememberReflexActivation(LONG requestedMode, sl::Result result)
+{
+    if (result != sl::Result::eOk)
+        g_lastReflexActivation.store(0, std::memory_order_release);
+    else if (requestedMode == 1 || requestedMode == 2)
+        g_lastReflexActivation.store(requestedMode, std::memory_order_release);
+}
+
 void PublishSettingsEvent(ReflexProbeProtocol::ReflexBackend backend,
                           LONG requestedMode, LONG effectiveMode,
                           uint32_t requestedUs, uint32_t effectiveUs, LONG result)
@@ -993,12 +1017,13 @@ sl::Result HookReflexSetOptions(const sl::ReflexOptions& options)
 
     sl::ReflexOptions forwarded = options;
     const LONG requestedMode = static_cast<LONG>(options.mode);
-    const LONG effectiveMode = ApplyConfiguredModeOverride(requestedMode);
+    const LONG effectiveMode = ApplyConfiguredModeOverride(ApplyKeepReflexOn(requestedMode));
     const uint32_t effectiveUs = ApplyConfiguredOverride(options.frameLimitUs);
     forwarded.mode = static_cast<sl::ReflexMode>(effectiveMode);
     forwarded.frameLimitUs = effectiveUs;
 
     const sl::Result result = real(forwarded);
+    RememberReflexActivation(requestedMode, result);
     PublishSettingsEvent(ReflexProbeProtocol::ReflexBackendModernSetOptions,
         requestedMode, effectiveMode, options.frameLimitUs, effectiveUs,
         static_cast<LONG>(result));
