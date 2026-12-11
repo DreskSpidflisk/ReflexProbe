@@ -1,6 +1,6 @@
 # ReflexProbe — Architecture and Non-Regression Invariants
 
-> Persistent engineering reference for ReflexProbe's Windows x64 controller and injected DLL. Reflects the October 22–23, 2026 experimental `experiment/presentation-probing` branch. Not a claim that all paths are build- or runtime-verified. Read current source and `docs/TestFindings.md` alongside it.
+> Persistent engineering reference for ReflexProbe's Windows x64 controller and injected DLL. Updated for the December 11, 2026 .98 (protocol 32) merge; retains the October presentation-probing regression history. Not a claim that all paths are build- or runtime-verified. Read current source and `docs/TestFindings.md` alongside it.
 
 ## Reference documents and source map
 
@@ -8,8 +8,10 @@
 - `Common/Protocol.h`: versioned POD shared-memory policy/events, build tag and 4,096-event transport ring. Change protocol version whenever the layout changes; rebuild controller and DLL together.
 - `Controller/ReflexProbe.cpp` and `Controller/ControllerInternal.h`: native Win32 user interface (BUTTON/CHECKBOX/RADIOBUTTON/COMBOBOX, standard font, measured widths, `MoveWindow`, `WM_COMMAND`). This is **not** a browser or custom graphics toolkit.
 - `Controller/Process.cpp`: Launch / exact-path Watch / Attach (in progress; retained internally, no current UI entry point), initial policy, injection and startup diagnostics.
-- `Controller/Capture.cpp`: Reflex and FG events, state-change compression, optional Sleep accounting, Raw debug. `Controller/PresentationCapture.cpp`: DXGI formatting and per-swap-chain Present comparisons. `Controller/Status.cpp`: bounded Win32 EDIT display.
+- `Controller/Capture.cpp`: Reflex and FG events, state-change compression, optional Sleep accounting, Raw debug. `Controller/PresentationCapture.cpp`: DXGI formatting and per-swap-chain Present comparisons. `Controller/Status.cpp`: bounded Win32 EDIT display and session-local font zoom.
 - `Injected/ReflexProbe64.cpp`: module discovery, Reflex/Streamline/NVAPI/FG function-pointer substitution, overrides and event publication. `Injected/PresentationDxgi.cpp`: independently enabled DXGI factory/swap-chain observation and Present overrides.
+
+- `Injected/SyntheticFg/`: optional Synthetic FG Inputs module, included in the normal DLL build; see [Synthetic FG isolation](SyntheticFgIsolation.md). The standalone D3D12 resource test is independent and not part of the default build.
 
 ## Feature gates and non-regression invariants
 
@@ -20,7 +22,7 @@
 3. **DXGI Presentation unchecked:** no DXGI factory, swap-chain, Present, Present1 or ResizeBuffers hook; no presentation overrides. Compiled code and visible controls alone do not change a target.
 4. **Presentation only:** shared GetProcAddress machinery may inspect selected game-local DXGI exports, but **must not substitute `slGetFeatureFunction`, the SL1 plugin gateway, Reflex/NVAPI setters, Sleep or FG functions**. Resolver plumbing is shared; feature authorization is not.
 5. **Combined probes:** a Presentation-enabled worker can keep discovering DXGI modules after a Streamline Reflex path is selected. This extended worker lifetime **must not install an additional native NVAPI Reflex interceptor** because DXGI is enabled. FG may independently need later resolver discovery; do not terminate its legitimate search prematurely.
-6. **Acquisition-time decisions:** the three probe selections, Reflex Sleep wrapping, FG GetState wrapping and FG Input Tracing are fixed for a target. Trace enables native input observation and read-only SR SetOptions observation. **Live policies:** permitted Reflex/FG/DXGI override values/enable checkboxes can be changed for subsequent intercepted calls. Unchecked overrides mean the game value is forwarded; selected startup overrides apply only within their enabled probe. As of .93, all synthetic input intervention paths and their runtime authorization/state are excluded from the active build.
+6. **Acquisition-time decisions:** the three probe selections, Reflex Sleep wrapping, FG GetState wrapping, FG Input Tracing and Synthetic FG Inputs are fixed for a target. Trace enables native input observation and read-only SR SetOptions observation. **Live policies:** permitted Reflex/FG/DXGI override values/enable checkboxes can be changed for subsequent intercepted calls. Unchecked overrides mean the game value is forwarded; selected startup overrides apply only within their enabled probe. Synthetic FG Inputs is supported in the normal build, disabled by default, and requires both Reflex and FG probing. Native tracing remains independent. Selecting Synthetic FG locks the existing Off override on and retains the game's previously established Reflex mode; ordinary probe behavior remains independent when the option is off.
 7. **No unrequested side effects:** no capture files, no overlay, no swap-chain recreation, no editing application data, no unrelated API wrapper for an unchecked feature. Use RAM for diagnostic retention.
 
 ## Reflex path ownership
@@ -55,6 +57,8 @@ Resolver discovery must allow late module loading: SL1 may load its interposer a
 - `frameLimitUs=0` is no explicit Reflex frame limit, **not** Reflex Off. A successful intercepted setter is not proof of observed framerate or functioning FG.
 - UI is native Win32: checkboxes, radios, combo boxes, editable FPS field, measured inline widths, explicit group spacing, and `WM_COMMAND`; inspect the latest supplied screenshot and `LayoutControls` before UI modifications. Feature selections lock for the current target; live overrides remain available when their family is selected.
 
+- Status font zoom is controller-local and session-only. Ctrl+wheel over the log adjusts the embedded Go Mono font; the percentage button resets to 100%. The font and its license are embedded resources, privately registered and released with the controller. Zoom does not change capture data, timing policies, or the injected DLL.
+
 ## DXGI Presentation experiment
 
 - Enabled only by its own checkbox. Swap-chain factory and vtable hooks are scoped to game-local modules and retain predecessor mapping and recursion guards; earlier Steam overlay recursion and stack-overflow findings make these constraints non-negotiable.
@@ -88,4 +92,4 @@ Resolver discovery must allow late module loading: SL1 may load its interposer a
 
 - A monotonic per-target 32-bit mask represents 30 named API identities. Mark at successful IAT/vtable installations and returned function-pointer substitutions, not discovery. GetProcAddress is one API identity regardless of resolver site. Separate DXGI methods and SL1 plugin constants retain distinct identities. It is an inventory of installations during the session, not a live audit of module unloads, restored slots or stale cached pointers. No call-path increment for inventory.
 - Controller polls the mask with the existing 50 ms poll, updates the inventory button only when changed, and opens a native read-only popup from the same cached mask. Cleanup resets the count. No extra timer.
-- Historical Synthetic FG Inputs status was removed in .93. The native Reflex, FG and Present labels and wrapper inventory remain. See [quarantine notes](../Quarantine/SyntheticFgInputs/README.md).
+- Synthetic FG Inputs operational status was removed in .93 and restored in .97/.98. It is reported separately from native input tracing and the ordinary Reflex, FG and Present labels. Status transitions are distinct from the bounded native capture history. Disabled, Waiting, Learning, Ready, Active, Incompatible, Suspended, Faulted, Unloaded and Not in DLL describe the module's reported condition, not independently measured generated output.

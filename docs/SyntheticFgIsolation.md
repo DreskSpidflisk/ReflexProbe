@@ -1,23 +1,26 @@
 # Synthetic FG — D3D12 isolation contract
 
-Status: optional DLL module on `experiment/synthetic-fg-ds2-core`.
+Status: supported, opt-in DLL module on main since `7f066fb` (December 11, 2026). Included in the normal build; ongoing development does not make it an experimental-only feature.
 .97 (protocol 31) restored the .92 frame-tag logic and is runtime-validated
 on Death Stranding 2 (2026-12-11). .98 (protocol 32) adds the legacy
 slSetTag path for Cyberpunk 2077 and Deadzone: Rogue plus Keep Reflex On;
 runtime-validated on both (2026-12-11). See [Implementation](#implementation-97) and
 [Legacy tags](#legacy-tags-98).
-Baseline: main at `5a4197b` (.96, protocol 30); standalone resource
+Historical starting baseline: main at `5a4197b` (.96, protocol 30); standalone resource
 validation on `experiment/synthetic-fg-d3d12`
 ([standalone experiment](../Experiments/SyntheticFgD3D12/README.md)).
 
 ## Purpose and current implementation
 
-Synthetic FG is an experimental graphics feature intended to investigate
-continuity of DLSS Frame Generation during transitions where a game
+Synthetic FG Inputs is a supported optional graphics feature intended to
+maintain DLSS Frame Generation during certain transitions where a game
 normally stops providing its FG inputs. The ordinary probes remain useful
-without it. Historical game results and current implementation status are
-separate: the new branch contains a validated standalone D3D12 resource
-component, not a working in-game Synthetic FG implementation.
+without it. The restored in-game implementation is distinct from the
+standalone D3D12 resource validation application. Four reference titles
+were runtime-validated on .98; this is not a universal compatibility claim.
+Synthetic inputs deliberately do not reproduce native scene motion and depth,
+so interpolation artifacts and input-response compromises are possible.
+Users choose whether the continuity benefit is worth those tradeoffs.
 
 The standalone tests establish resource behavior in isolation. They are
 not a substitute for feature-level validation and are not an additional
@@ -26,10 +29,10 @@ product requirement. The initial standalone test phase is complete.
 ## Golden rule
 
 Synthetic FG may depend on the ordinary probes; the ordinary probes must never
-depend on Synthetic FG. Isolation must be strong enough that the experiment
-could be excluded at compile time, although the intended user-facing option
-is runtime, opt-in, and disabled by default. No build-time switch or
-command-line parser is required now.
+depend on Synthetic FG. The module can be excluded at compile time, while
+normal builds include it. The user-facing option is runtime, opt-in, and
+disabled by default. No special build or command-line option is required
+for ordinary use.
 
 The core remains the owner of its existing acquisition, API observations,
 native configuration policies, capture and UI. The graphics-resource component has no independent
@@ -40,26 +43,24 @@ change the behavior of Reflex, DLSS FG, DXGI, native input tracing, or hotkeys.
 
 - Initial reference: Death Stranding 2, D3D12, based on historical empirical
   success at .81 (`0b8e74dbbda8130362aabae67fcf7b226aa9a009`).
-- Future candidate: Deadzone: Rogue, also D3D12. Its legacy integration is
-  a distinct historical experiment, not a compatibility claim.
+- Additional validated D3D12 references on .98: Deadzone: Rogue,
+  Cyberpunk 2077 and The Witcher 3 Enhanced. See the dated validation below.
 - Vulkan, OpenGL, other graphics backends and universal backend detection
-  are outside this initial scope. No assumption that arbitrary opaque
+  are outside the currently supported scope. No assumption that arbitrary opaque
   handles are D3D12 objects.
-- The module observes native Streamline frame-input calls through the
-  ordinary hooks, owns a private D3D12 depth/motion-vector pair, and submits
-  that pair with `slSetTagForFrame` when the game's own FG inputs stop
-  during a forced-Off interval. Process acquisition and export resolution
-  remain with the ordinary probes.
+- The dedicated module owns Synthetic FG resource behavior. The ordinary
+  probes retain acquisition, observation and policy ownership. Both frame-based
+  and legacy-tag integrations are represented in the current D3D12 feature.
 
 ## Dependency and feature boundaries
 
-1. Keep experimental implementation and types in a dedicated module.
-   Avoid experimental state in unrelated core data structures. Any future
+1. Keep Synthetic FG implementation and types in a dedicated module.
+   Avoid feature-specific state in unrelated core data structures. Any future
    optional boundary must remain narrow and independent of implementation
    details, and removing the feature must leave a working core.
 2. Runtime enablement is explicit, session-only and off at startup.
    Treat it as an acquisition-time choice consistent with the existing
-   probe selection lifecycle. Disabled means no experimental resource
+   probe selection lifecycle. Disabled means no Synthetic FG resource
    allocation, work, capture or state transitions, not merely suppression
    of its log output.
 3. Ordinary probe policies remain independently usable. Synthetic FG has
@@ -69,19 +70,19 @@ change the behavior of Reflex, DLSS FG, DXGI, native input tracing, or hotkeys.
    checkbox relationships below, but the graphics module may not change
    ordinary probe policies itself.
 4. Preserve controller authority over ordinary FG multiplier changes and
-   hotkeys. No second policy writer or experimental override of UI intent.
+   hotkeys. No second policy writer or override of UI intent.
 5. No game profile database, general plugin framework or speculative
    rendering-backend hierarchy. Additional graphics implementations must
    be justified by evidence and remain separately removable.
 6. No disk capture, unbounded event retention, per-frame logging when
    tracing is off, or artificial duration budget.
 
-## Intended controller relationships
+## Current controller relationships
 
-The Synthetic FG Inputs checkbox is restored in .97, unchecked at startup,
+The Synthetic FG Inputs checkbox was restored in .97, unchecked at startup,
 with the relationships of the historical .91 controller design:
 
-- Reflex probing and DLSS FG probing are prerequisites; the experiment cannot
+- Reflex probing and DLSS FG probing are prerequisites; the feature cannot
   operate when either is absent. Do not silently select either probe.
 - Selecting Synthetic FG explicitly requires the existing FG Off override;
   the controller owns the visible check state and lock. The existing
@@ -89,7 +90,7 @@ with the relationships of the historical .91 controller design:
   normal UI rules. Restore the prior standalone FG Off override selection
   when Synthetic FG is deselected.
 - Acquisition-time locking follows the existing probe controls. The runtime
-  experiment must independently respect prerequisite availability, rather
+  module must independently respect prerequisite availability, rather
   than treating a checked GUI box as proof that dependencies exist.
 - Ordinary FG Off override remains usable without Synthetic FG. Removing
   the optional feature must leave its ordinary behavior unchanged.
@@ -97,20 +98,20 @@ with the relationships of the historical .91 controller design:
 Existing probes retain ownership of their interfaces. D3D12 is
 an explicit scope restriction, so universal backend discovery and additional
 initialization observation are not initial requirements. No ordinary probe
-interfaces should be removed merely because the experiment is D3D12-only.
+interfaces should be removed merely because the feature is D3D12-only.
 
 ## Graphics acceptance criteria
 
-For any future feature-level validation, distinguish native FG operation
-from experimental behavior. Resource-level tests on an application-owned
+For feature-level validation, distinguish native FG operation
+from Synthetic FG behavior. Resource-level tests on an application-owned
 D3D12 device have already passed; those results do not establish FG operation
 or resource lifetime in another application's rendering pipeline.
 Native rendering remains authoritative;
 uncertain resource identity, dimensions, formats, lifetime or feature state
-must cause the experiment to remain inactive or suspend safely. Never report
+must cause the feature to remain inactive or suspend safely. Never report
 accepted API calls as proof of generated output.
 
-Initial validation assumes stable resource dimensions and formats. Dynamic
+Current validation assumes stable resource dimensions and formats. Dynamic
 resolution, live DLSS quality changes and automatic texture reallocation are
 explicitly deferred. Incompatibility must cause safe inactivity rather than
 continued use of an incompatible resource. Validate startup, ordinary
@@ -131,7 +132,7 @@ and six quarantined files remain preserved. See
 Preserve the historical findings and archive. The quarantined files stay
 byte-for-byte; the active copies live in `Injected/SyntheticFg/`.
 
-## Development sequence
+## Historical development sequence
 
 1. Preserve the baseline and record the isolation requirements (complete).
 2. Validate independent D3D12 graphics-resource behavior (complete on WARP
@@ -140,10 +141,13 @@ byte-for-byte; the active copies live in `Injected/SyntheticFg/`.
    (.97, complete).
 4. DS2 runtime validation against the .81 evidence (complete, .97).
 5. Legacy slSetTag path for Cyberpunk and Deadzone (.98, complete).
-6. Other D3D12 titles, Vulkan and dynamic resolution later, each as
-   separately removable work.
+6. Wider compatibility and dynamic resolution remain future research,
+   not current support claims.
 
 ## Implementation (.97)
+
+The following is the preserved .97 implementation and validation record;
+.98 extended support and main now includes both revisions.
 
 Boundary. `FgInputHooks::InputObserver` (Injected/FgInputHooks.h) is a
 generic consumer interface. An observer registers itself during DLL static
@@ -182,6 +186,9 @@ Cyberpunk 2077 (.97): status stayed Waiting, as expected: it tags with
 the legacy slSetTag, which .97 does not observe.
 
 ## Legacy tags (.98)
+
+The following records the .98 implementation and its validation before
+merging into main.
 
 Cyberpunk (.57) and Deadzone (.74) both tagged FG inputs with the legacy
 slSetTag, in different shapes:
@@ -264,5 +271,5 @@ Validation (.98, 2026-12-11, State changes logs):
 All four reference titles (Death Stranding 2, Cyberpunk 2077, Deadzone:
 Rogue, The Witcher 3 Enhanced) are validated on .98.
 
-Keep commits granular. Do not merge to main without separate approval.
+Keep commits granular. Future merges to main require separate approval.
 Source review is not compilation, and compilation is not runtime validation.
