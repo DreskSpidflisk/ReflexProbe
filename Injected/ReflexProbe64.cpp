@@ -177,6 +177,12 @@ bool IsFgProbingEnabled()
     return g_shared && g_shared->probeDlssFgEnabled != 0;
 }
 
+void MarkWrapped(ReflexProbeProtocol::WrappedFunction id)
+{
+    if (g_shared)
+        InterlockedOr(&g_shared->wrappedFunctionBits, ReflexProbeProtocol::WrappedFunctionBit(id));
+}
+
 bool IsFgInputTraceEnabled()
 {
     return IsFgProbingEnabled() && g_shared->traceFgInputs != 0;
@@ -965,12 +971,14 @@ void* __cdecl HookNvapiQueryInterface(uint32_t interfaceId)
         SetBackend(ReflexProbeProtocol::ReflexBackendNativeNvapiD3D);
         PublishReflexFunction(function, g_nvapiQueryInterceptionMethod);
         InterlockedExchange(&g_nativeNvapiCaptured, 1);
+        MarkWrapped(ReflexProbeProtocol::WrappedNvapiSetSleep);
         return reinterpret_cast<void*>(&HookNvapiD3DSetSleepMode);
     }
 
     if (interfaceId == kNvapiD3DSleepId && IsReflexProbingEnabled() &&
         g_shared->countReflexSleepCalls) {
         g_realNvapiD3DSleep = reinterpret_cast<PFunNvapiD3DSleep*>(function);
+        MarkWrapped(ReflexProbeProtocol::WrappedNvapiSleep);
         return reinterpret_cast<void*>(&HookNvapiD3DSleep);
     }
 
@@ -1078,6 +1086,7 @@ void* HookLegacyPluginGetFunction(const char* functionName)
         SetBackend(ReflexProbeProtocol::ReflexBackendLegacyPluginConstants);
         PublishReflexFunction(function,
             L"SL1 slGetPluginFunction via interposer GetProcAddress IAT");
+        MarkWrapped(ReflexProbeProtocol::WrappedLegacyConstants);
         return reinterpret_cast<void*>(&HookLegacyPluginSetConstants);
     }
 
@@ -1111,6 +1120,7 @@ FARPROC WINAPI HookInterposerGetProcAddress(HMODULE module, LPCSTR procName)
     SetBackend(ReflexProbeProtocol::ReflexBackendLegacyPluginConstants);
     PublishReflexModule(module, ReflexProbeProtocol::HookStateReflexFound,
         L"SL1 slGetPluginFunction via interposer GetProcAddress IAT");
+    MarkWrapped(ReflexProbeProtocol::WrappedLegacyResolver);
     return reinterpret_cast<FARPROC>(&HookLegacyPluginGetFunction);
 }
 
@@ -1156,29 +1166,35 @@ sl::Result HookGetFeatureFunction(sl::Feature feature, const char* functionName,
         PFun_slDLSSSetOptions* expected = nullptr;
         if (candidate != &HookSrSetOptions &&
             (g_realSrSetOptions.compare_exchange_strong(expected, candidate,
-                std::memory_order_acq_rel) || expected == candidate))
+                std::memory_order_acq_rel) || expected == candidate)) {
             function = reinterpret_cast<void*>(&HookSrSetOptions);
+            MarkWrapped(ReflexProbeProtocol::WrappedSrSet);
+        }
     } else if (IsFgProbingEnabled() && feature == sl::kFeatureDLSS_G &&
         strcmp(functionName, "slDLSSGSetOptions") == 0) {
         g_realFgSetOptions = reinterpret_cast<PFun_slDLSSGSetOptions*>(function);
         PublishFgFunction(function, 1);
         function = reinterpret_cast<void*>(&HookFgSetOptions);
+        MarkWrapped(ReflexProbeProtocol::WrappedFgSet);
     } else if (IsFgProbingEnabled() && g_shared->wrapFgGetState &&
                feature == sl::kFeatureDLSS_G &&
                strcmp(functionName, "slDLSSGGetState") == 0) {
         g_realFgGetState = reinterpret_cast<PFun_slDLSSGGetState*>(function);
         PublishFgFunction(function, 2);
         function = reinterpret_cast<void*>(&HookFgGetState);
+        MarkWrapped(ReflexProbeProtocol::WrappedFgGet);
     } else if (IsReflexProbingEnabled() && strcmp(functionName, "slReflexSetOptions") == 0) {
         g_realReflexSetOptions = reinterpret_cast<PFun_slReflexSetOptions*>(function);
         SetBackend(ReflexProbeProtocol::ReflexBackendModernSetOptions);
         PublishReflexFunction(function, g_modernInterceptionMethod);
         function = reinterpret_cast<void*>(&HookReflexSetOptions);
+        MarkWrapped(ReflexProbeProtocol::WrappedReflexSet);
         InterlockedExchange(&g_modernReflexCaptured, 1);
     } else if (IsReflexProbingEnabled() && strcmp(functionName, "slReflexSleep") == 0 &&
                g_shared->countReflexSleepCalls) {
         g_realReflexSleep = reinterpret_cast<PFun_slReflexSleep*>(function);
         function = reinterpret_cast<void*>(&HookReflexSleep);
+        MarkWrapped(ReflexProbeProtocol::WrappedReflexSleep);
     }
 
     return result;
@@ -1241,6 +1257,7 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
         g_realNvapiQueryInterface = reinterpret_cast<PFunNvapiQueryInterface*>(result);
         g_nvapiQueryInterceptionMethod =
             L"native NVAPI D3D SetSleepMode via application GetProcAddress IAT";
+        MarkWrapped(ReflexProbeProtocol::WrappedNvapiResolver);
         return reinterpret_cast<FARPROC>(&HookNvapiQueryInterface);
     }
 
@@ -1248,6 +1265,7 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
         _wcsicmp(moduleName, L"nvapi64.dll") == 0 &&
         g_shared->countReflexSleepCalls) {
         g_realNvapiD3DSleep = reinterpret_cast<PFunNvapiD3DSleep*>(result);
+        MarkWrapped(ReflexProbeProtocol::WrappedNvapiSleep);
         return reinterpret_cast<FARPROC>(&HookNvapiD3DSleep);
     }
 
@@ -1277,6 +1295,8 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
         const FARPROC hook = FgInputHooks::ResolveFgInputExport(api, result);
         if (hook != result) {
             InterlockedOr(&g_shared->fgHookBits, ReflexProbeProtocol::kFgInputFirstHookBit << api);
+            MarkWrapped(static_cast<ReflexProbeProtocol::WrappedFunction>(
+                ReflexProbeProtocol::WrappedInputConstants + api));
             NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryDynamicArmed);
         } else {
             NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryBindingRejected);
@@ -1295,6 +1315,7 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
         PublishReflexModule(module, ReflexProbeProtocol::HookStateReflexFound,
             g_modernInterceptionMethod);
     }
+    MarkWrapped(ReflexProbeProtocol::WrappedFeatureResolver);
     return reinterpret_cast<FARPROC>(&HookGetFeatureFunction);
 }
 
@@ -1321,6 +1342,21 @@ bool PatchImportSlot(IMAGE_THUNK_DATA64* thunk, void* replacement, const wchar_t
         return false;
     }
 
+    // Count only successful IAT installation, not the number of import slots.
+    using namespace ReflexProbeProtocol;
+    if (replacement == reinterpret_cast<void*>(&HookApplicationGetProcAddress) ||
+        replacement == reinterpret_cast<void*>(&HookInterposerGetProcAddress))
+        MarkWrapped(WrappedGetProcAddress);
+    else if (replacement == reinterpret_cast<void*>(&HookNvapiQueryInterface))
+        MarkWrapped(WrappedNvapiResolver);
+    else if (replacement == reinterpret_cast<void*>(&HookNvapiD3DSetSleepMode))
+        MarkWrapped(WrappedNvapiSetSleep);
+    else if (replacement == reinterpret_cast<void*>(&HookNvapiD3DSleep))
+        MarkWrapped(WrappedNvapiSleep);
+    else if (replacement == reinterpret_cast<void*>(&HookGetFeatureFunction))
+        MarkWrapped(WrappedFeatureResolver);
+    else if (replacement == reinterpret_cast<void*>(&HookLegacySetFeatureConstants))
+        MarkWrapped(WrappedLegacyFeatureConstants);
     return true;
 }
 
@@ -1734,6 +1770,8 @@ bool PatchStreamlineImportsInModule(HMODULE module, bool& sawTarget,
                             return false;
                         InterlockedOr(&g_shared->fgHookBits,
                             ReflexProbeProtocol::kFgInputFirstHookBit << api);
+                        MarkWrapped(static_cast<ReflexProbeProtocol::WrappedFunction>(
+                            ReflexProbeProtocol::WrappedInputConstants + api));
                         NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryImportArmed);
                     } else {
                         NoteFgInputDiscovery(api, ReflexProbeProtocol::FgDiscoveryBindingRejected);

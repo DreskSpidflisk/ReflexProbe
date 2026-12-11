@@ -433,28 +433,42 @@ HRESULT STDMETHODCALLTYPE HookResize1(
     return result;
 }
 
+void MarkWrapped(ReflexProbeProtocol::WrappedFunction id)
+{
+    if (g_shared)
+        InterlockedOr(&g_shared->wrappedFunctionBits, ReflexProbeProtocol::WrappedFunctionBit(id));
+}
+
 void HookChain(IDXGISwapChain* chain, uint32_t origin)
 {
     if (!chain)
         return;
     // Record the chain before mutating any vtable entry.
     PublishChain(chain, origin);
-    if (HookSlot(chain, 8, reinterpret_cast<void*>(&HookPresent)) && g_shared)
+    if (HookSlot(chain, 8, reinterpret_cast<void*>(&HookPresent)) && g_shared) {
         InterlockedOr(&g_shared->presentationHookBits, 2);
-    if (HookSlot(chain, 13, reinterpret_cast<void*>(&HookResize)) && g_shared)
+        MarkWrapped(ReflexProbeProtocol::WrappedPresent);
+    }
+    if (HookSlot(chain, 13, reinterpret_cast<void*>(&HookResize)) && g_shared) {
         InterlockedOr(&g_shared->presentationHookBits, 8);
+        MarkWrapped(ReflexProbeProtocol::WrappedResize);
+    }
     IDXGISwapChain1* chain1 = nullptr;
     if (SUCCEEDED(chain->QueryInterface(__uuidof(IDXGISwapChain1),
             reinterpret_cast<void**>(&chain1))) && chain1) {
-        if (HookSlot(chain1, 22, reinterpret_cast<void*>(&HookPresent1)) && g_shared)
+        if (HookSlot(chain1, 22, reinterpret_cast<void*>(&HookPresent1)) && g_shared) {
             InterlockedOr(&g_shared->presentationHookBits, 4);
+            MarkWrapped(ReflexProbeProtocol::WrappedPresent1);
+        }
         chain1->Release();
     }
     IDXGISwapChain3* chain3 = nullptr;
     if (SUCCEEDED(chain->QueryInterface(__uuidof(IDXGISwapChain3),
             reinterpret_cast<void**>(&chain3))) && chain3) {
-        if (HookSlot(chain3, 39, reinterpret_cast<void*>(&HookResize1)) && g_shared)
+        if (HookSlot(chain3, 39, reinterpret_cast<void*>(&HookResize1)) && g_shared) {
             InterlockedOr(&g_shared->presentationHookBits, 8);
+            MarkWrapped(ReflexProbeProtocol::WrappedResize1);
+        }
         chain3->Release();
     }
 }
@@ -520,6 +534,7 @@ void HookFactory(IUnknown* factory)
     if (SUCCEEDED(factory->QueryInterface(__uuidof(IDXGIFactory),
             reinterpret_cast<void**>(&factory0))) && factory0) {
         const bool hooked = HookSlot(factory0, 10, reinterpret_cast<void*>(&HookCreateChain));
+        if (hooked) MarkWrapped(ReflexProbeProtocol::WrappedCreateChain);
         patched = hooked || patched;
         factory0->Release();
     }
@@ -530,6 +545,9 @@ void HookFactory(IUnknown* factory)
         const bool core = HookSlot(factory2, 16, reinterpret_cast<void*>(&HookCreateCore));
         const bool composition = HookSlot(factory2, 17,
             reinterpret_cast<void*>(&HookCreateComposition));
+        if (hwnd) MarkWrapped(ReflexProbeProtocol::WrappedCreateHwnd);
+        if (core) MarkWrapped(ReflexProbeProtocol::WrappedCreateCore);
+        if (composition) MarkWrapped(ReflexProbeProtocol::WrappedCreateComposition);
         patched = hwnd || core || composition || patched;
         factory2->Release();
     }
@@ -592,6 +610,15 @@ HRESULT WINAPI HookD3D11WithSwapChain(
 }
 
 // Only canonical exports are patched. Existing overlays / hooks are not replaced.
+void MarkExportWrapped(const char* name)
+{
+    using namespace ReflexProbeProtocol;
+    if (strcmp(name, "CreateDXGIFactory") == 0) MarkWrapped(WrappedFactory0);
+    else if (strcmp(name, "CreateDXGIFactory1") == 0) MarkWrapped(WrappedFactory1);
+    else if (strcmp(name, "CreateDXGIFactory2") == 0) MarkWrapped(WrappedFactory2);
+    else if (strcmp(name, "D3D11CreateDeviceAndSwapChain") == 0) MarkWrapped(WrappedD3D11Create);
+}
+
 struct ExportHook {
     const char* name;
     FARPROC target;
@@ -682,8 +709,10 @@ FARPROC ResolveDynamic(HMODULE module, LPCSTR name, FARPROC original)
     ExportHook exports[4]{};
     const size_t count = Exports(module, exports, _countof(exports));
     for (size_t i = 0; i < count; ++i) {
-        if (exports[i].target == original && strcmp(exports[i].name, name) == 0)
+        if (exports[i].target == original && strcmp(exports[i].name, name) == 0) {
+            MarkExportWrapped(exports[i].name);
             return reinterpret_cast<FARPROC>(exports[i].hook);
+        }
     }
     return original;
 }
@@ -735,8 +764,10 @@ bool PatchImports(HMODULE module)
                 DWORD ignored = 0;
                 VirtualProtect(&thunk->u1.Function, sizeof(thunk->u1.Function),
                     oldProtection, &ignored);
-                if (prior == current)
+                if (prior == current) {
+                    MarkExportWrapped(exports[i].name);
                     TraceFactoryImport(module, exports[i].name, current);
+                }
                 break;
             }
         }
