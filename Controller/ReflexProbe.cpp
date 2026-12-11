@@ -44,8 +44,9 @@ constexpr int kAcquisitionTop = 349;
 // acquisition buttons; the third remains above the Status heading.
 constexpr int kReflexStateTop = kAcquisitionTop - 12;
 constexpr int kFgStateTop = kReflexStateTop + 16;
-constexpr int kPresentStateTop = kFgStateTop + 16;
-constexpr int kStatusHeadingTop = 392;
+constexpr int kSyntheticStateTop = kFgStateTop + 16;
+constexpr int kPresentStateTop = kSyntheticStateTop + 16;
+constexpr int kStatusHeadingTop = 408;
 constexpr int kAcquisitionStatusGap = 8;
 
 bool IsSelectedGameExecutableValid()
@@ -542,6 +543,8 @@ void CleanupTarget()
     g_app.processId = 0;
     g_app.lastHookState = -1;
     g_app.lastFgHookBits = 0;
+    g_app.wrappedFunctionBits = 0;
+    UpdateWrappedInventoryLabel();
     g_app.lastPresentationHookBits = 0;
     g_app.lastEventSerial = 0;
     g_app.loggedInjectedBuild = false;
@@ -1188,7 +1191,7 @@ void LayoutControls(int clientWidth, int clientHeight)
     if (g_app.attach)
         MoveWindow(g_app.attach, attachX, kAcquisitionTop + reflexExtraHeight, kAttachWidth, 30, TRUE);
 
-    // Three status lines share the acquisition-button area. The available label
+    // Four status lines share the acquisition-button area. The available label
     // width is bounded by Launch's left edge even at minimum window width.
     const int stateWidth = launchX - kMargin - kAcquisitionStatusGap;
     if (g_app.currentState)
@@ -1197,14 +1200,14 @@ void LayoutControls(int clientWidth, int clientHeight)
     if (g_app.fgState)
         MoveWindow(g_app.fgState, kMargin, kFgStateTop + reflexExtraHeight,
             stateWidth > 50 ? stateWidth : 50, 16, TRUE);
+    if (g_app.syntheticState)
+        MoveWindow(g_app.syntheticState, kMargin, kSyntheticStateTop + reflexExtraHeight,
+            stateWidth > 50 ? stateWidth : 50, 16, TRUE);
     if (g_app.presentState)
         MoveWindow(g_app.presentState, kMargin, kPresentStateTop + reflexExtraHeight,
             stateWidth > 50 ? stateWidth : 50, 16, TRUE);
 
-    if (g_app.statusLabel)
-        MoveWindow(g_app.statusLabel, kMargin, kStatusHeadingTop + reflexExtraHeight, 180, 20, TRUE);
-
-    // Anchor Clear and Word wrap at the right edge. Pack Capture Mode radios
+     // Anchor Clear and Word wrap at the right edge. Pack Capture Mode radios
     // immediately to their left using the same tight radio spacing as FG.
     const int wrapWidth = MeasureInlineCheckboxWidth(g_app.wordWrap);
     const int wrapX = clientWidth - kMargin - wrapWidth;
@@ -1215,6 +1218,9 @@ void LayoutControls(int clientWidth, int clientHeight)
     const int rawX = clearX - kCaptureGap - rawWidth;
     const int stateX = rawX - 1 - captureStateWidth;
     const int captureLabelX = stateX - 2 - labelWidth;
+    if (g_app.statusLabel)
+        MoveWindow(g_app.statusLabel, kMargin, kStatusHeadingTop + reflexExtraHeight - 3,
+            captureLabelX - kMargin - kPolicyGap, 24, TRUE);
     if (g_app.captureModeLabel)
         MoveWindow(g_app.captureModeLabel, captureLabelX, kStatusHeadingTop + reflexExtraHeight, labelWidth, 20, TRUE);
     if (g_app.captureState)
@@ -1516,14 +1522,19 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
         SetChildFont(g_app.fgState, font);
 
+        g_app.syntheticState = CreateWindowExW(0, L"STATIC", L"Synthetic FG Inputs: Disabled",
+            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
+        SetChildFont(g_app.syntheticState, font);
+
         g_app.presentState = CreateWindowExW(0, L"STATIC",
             L"Present: Probing disabled",
             WS_CHILD | WS_VISIBLE,
             0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
         SetChildFont(g_app.presentState, font);
 
-        g_app.statusLabel = CreateWindowExW(0, L"STATIC", L"Status / API Requests",
-            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
+        g_app.statusLabel = CreateWindowExW(0, L"BUTTON", L"Status / API Requests (0 Functions Wrapped)",
+            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON | BS_LEFT,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_WRAPPED_INVENTORY), g_app.instance, nullptr);
         SetChildFont(g_app.statusLabel, font);
 
         g_app.captureModeLabel = CreateWindowExW(0, L"STATIC", L"Capture Mode:",
@@ -1605,8 +1616,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 // Normally the log rolls well before this happens. Report
                 // the exceptional case without a modal dialog over the game.
                 g_app.statusLimitWarningShown = true;
-                if (g_app.statusLabel)
-                    SetWindowTextW(g_app.statusLabel, L"Status (display limit reached!)");
+                UpdateWrappedInventoryLabel();
                 OutputDebugStringW(
                     L"ReflexProbe: WARNING: status EDIT display limit reached; one or more lines may be truncated.\n");
             }
@@ -1653,7 +1663,31 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case IDC_COUNT_REFLEX_SLEEP:
         case IDC_FG_WRAP_GET_STATE:
         case IDC_FG_INPUT_TRACE:
+            return 0;
         case IDC_FG_SYNTHETIC_INPUTS:
+            if (HIWORD(wParam) == BN_CLICKED)
+                UpdateSyntheticStatusLabel();
+            return 0;
+        case IDC_WRAPPED_INVENTORY:
+            if (HIWORD(wParam) == BN_CLICKED) {
+                using namespace ReflexProbeProtocol;
+                // Snapshot the same mask used by the heading. Popup is
+                // read-only; disabled entries cannot invoke an API.
+                HMENU menu = CreatePopupMenu();
+                if (!menu) return 0;
+                const LONG bits = g_app.wrappedFunctionBits;
+                if (!bits)
+                    AppendMenuW(menu, MF_STRING | MF_GRAYED, 1, L"No Functions Wrapped");
+                for (uint32_t n = 0; n < WrappedFunctionCount; ++n) {
+                    if (bits & WrappedFunctionBit(static_cast<WrappedFunction>(n)))
+                        AppendMenuW(menu, MF_STRING | MF_GRAYED, n + 1, kWrappedFunctionNames[n]);
+                }
+                RECT bounds{};
+                GetWindowRect(g_app.statusLabel, &bounds);
+                TrackPopupMenu(menu, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RIGHTBUTTON |
+                    TPM_NONOTIFY | TPM_RETURNCMD, bounds.left, bounds.bottom, 0, window, nullptr);
+                DestroyMenu(menu);
+            }
             return 0;
         case IDC_FG_DETAILED_DIAGNOSTICS:
             if (HIWORD(wParam) == BN_CLICKED) {
@@ -1854,7 +1888,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
 
     HWND window = CreateWindowExW(0, kWindowClass, L"ReflexProbe - v" REFLEXPROBE_VERSION_WIDE,
         WS_OVERLAPPEDWINDOW,
-        CW_USEDEFAULT, CW_USEDEFAULT, 1100, 734,
+        CW_USEDEFAULT, CW_USEDEFAULT, 1100, 750,
         nullptr, nullptr, instance, nullptr);
     if (!window)
         return 1;

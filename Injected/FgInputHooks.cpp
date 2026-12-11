@@ -40,12 +40,20 @@ const wchar_t* PathFileName(const wchar_t* path)
 
 void PublishContinuityStatus(uint32_t status, uint32_t viewport, uint32_t frame,
     uint32_t hr, uint32_t width, uint32_t height);
+void PublishContinuitySuccess()
+{
+    if (!g_shared) return;
+    LARGE_INTEGER qpc{};
+    QueryPerformanceCounter(&qpc);
+    InterlockedExchange64(&g_shared->continuityLastSuccessQpc, qpc.QuadPart);
+}
 
 void Initialize(ReflexProbeProtocol::SharedState* shared, void (*reportError)(const wchar_t*))
 {
     g_shared = shared;
     g_reportError = reportError;
     FrameTagContinuity::SetStatusSink(&PublishContinuityStatus);
+    FrameTagContinuity::SetSuccessSink(&PublishContinuitySuccess);
     FrameTagContinuity::Initialize(shared && shared->probeDlssFgEnabled &&
         shared->syntheticFgInputs);
 }
@@ -138,6 +146,14 @@ void PublishContinuityStatus(uint32_t status, uint32_t viewport, uint32_t frame,
     uint32_t hr, uint32_t width, uint32_t height)
 {
     using namespace ReflexProbeProtocol;
+    if (g_shared && status != ContinuitySequential && status != ContinuityBatched) {
+        if (status == ContinuityPrepared) {
+            // Preparation is progress, not evidence that intervention is active.
+            InterlockedCompareExchange(&g_shared->continuityStatus, status, ContinuityWaiting);
+        } else {
+            InterlockedExchange(&g_shared->continuityStatus, status);
+        }
+    }
     auto d = NewFgInput(FgInputTagForFrame);
     d.viewport = viewport;
     d.frame = frame;

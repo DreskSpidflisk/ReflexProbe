@@ -41,6 +41,7 @@ std::atomic<Path> g_path{Path::Unknown};
 std::atomic<uint64_t> g_batchOwner{0};
 std::atomic<Mode> g_setterMode{Mode::None};
 StatusSink g_statusSink = nullptr;
+SuccessSink g_successSink = nullptr;
 // State, not frame count. Separate topology and preparation announcements
 // from the changing intervention state; all calls are from existing owners.
 std::atomic<uint32_t> g_operationalState{ContinuityWaiting};
@@ -329,6 +330,11 @@ bool ObserveBatch(const sl::ResourceTag* tags, uint32_t count,
 }
 } // namespace
 
+void SetSuccessSink(SuccessSink sink)
+{
+    g_successSink = sink;
+}
+
 void SetStatusSink(StatusSink sink)
 {
     g_statusSink = sink;
@@ -569,8 +575,10 @@ void ReportObservation(const FgInputData& data, sl::Result result)
         Report(ContinuityRejected, data.viewport, data.frame, data.zeroMotionHr,
             data.zeroMotionWidth, data.zeroMotionHeight);
     else if (data.zeroMotionStatus == ZeroMotionFrameTagSynthetic ||
-             data.zeroMotionStatus == ZeroMotionFrameTagSyntheticClearOnly)
+             data.zeroMotionStatus == ZeroMotionFrameTagSyntheticClearOnly) {
+        if (result == sl::Result::eOk && g_successSink) g_successSink();
         Report(ContinuityActive, data.viewport, data.frame);
+    }
 }
 
 void OnUnload()

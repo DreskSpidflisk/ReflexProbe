@@ -314,6 +314,8 @@ struct SharedState {
     volatile LONG presentationTearingOverrideOn;
 
     volatile LONG wrappedFunctionBits; // monotonic successful installations/substitutions
+    volatile LONG continuityStatus; // current operational state, independent of capture ring
+    alignas(8) volatile LONG64 continuityLastSuccessQpc; // latest accepted synthetic submission
     volatile LONG hookState;
     volatile LONG backend;
     volatile LONG eventSerial;

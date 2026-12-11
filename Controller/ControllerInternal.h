@@ -19,8 +19,8 @@ constexpr UINT_PTR kPollTimer = 1;
 constexpr UINT_PTR kWatchTimer = 2;
 constexpr UINT kWatchPollIntervalMs = 10;
 constexpr int kMargin = 12;
-constexpr int kStatusTop = 422;
-constexpr int kMinimumWindowHeight = 661;
+constexpr int kStatusTop = 438;
+constexpr int kMinimumWindowHeight = 677;
 constexpr WPARAM kStatusTextLimit = 16u * 1024u * 1024u;
 constexpr size_t kInitialTextBufferCapacity = 8 * 1024;
 constexpr size_t kRawDebugCapacity = 131072;
@@ -65,7 +65,8 @@ enum ControlId : int {
     IDC_PRESENTATION_TEARING_ON,
     IDC_OVERRIDE_REFRESH_CHOICE,
     IDC_FG_INPUT_TRACE,
-    IDC_FG_SYNTHETIC_INPUTS
+    IDC_FG_SYNTHETIC_INPUTS,
+    IDC_WRAPPED_INVENTORY
 };
 
 struct FgPolicy {
@@ -203,6 +204,7 @@ struct AppState {
     HWND attach = nullptr;
     HWND currentState = nullptr;
     HWND fgState = nullptr;
+    HWND syntheticState = nullptr;
     HWND presentState = nullptr;
     HWND statusLabel = nullptr;
     HWND captureModeLabel = nullptr;
@@ -220,6 +222,8 @@ struct AppState {
 
     LONG lastHookState = -1;
     LONG lastFgHookBits = 0;
+    LONG wrappedFunctionBits = 0;
+    LONG displayedContinuityStatus = -1;
     LONG lastPresentationHookBits = 0;
     LONG lastEventSerial = 0;
     bool loggedInjectedBuild = false;
@@ -335,6 +339,8 @@ void SetCaptureButtons(CaptureMode mode);
 bool SetCaptureMode(CaptureMode mode);
 void SetFgDetailedDiagnostics(bool detailed);
 void ResetCurrentEffectiveState();
+void UpdateWrappedInventoryLabel();
+void UpdateSyntheticStatusLabel();
 void PollSharedState();
 
 } // namespace ReflexProbeController

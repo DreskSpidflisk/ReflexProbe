@@ -169,8 +169,60 @@ void SetWindowTextIfChanged(HWND window, const wchar_t* desired)
     SetWindowTextW(window, desired);
 }
 
+void UpdateWrappedInventoryLabel()
+{
+    using namespace ReflexProbeProtocol;
+    unsigned count = 0;
+    for (uint32_t n = 0; n < WrappedFunctionCount; ++n)
+        if (g_app.wrappedFunctionBits & WrappedFunctionBit(static_cast<WrappedFunction>(n)))
+            ++count;
+    wchar_t label[160]{};
+    swprintf_s(label, L"Status / API Requests (%u Function%s Wrapped)%s",
+        count, count == 1 ? L"" : L"s", g_app.statusLimitWarningShown ? L" [Limit!]" : L"");
+    SetWindowTextIfChanged(g_app.statusLabel, label);
+}
+
+void UpdateSyntheticStatusLabel()
+{
+    using namespace ReflexProbeProtocol;
+    const bool enabled = g_app.fgProbing && g_app.fgSyntheticInputs &&
+        Button_GetCheck(g_app.fgProbing) == BST_CHECKED &&
+        Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
+    LONG status = enabled ? ContinuityWaiting : -1;
+    if (enabled && g_app.shared) {
+        status = InterlockedCompareExchange(&g_app.shared->continuityStatus, 0, 0);
+        if (status == ContinuityActive) {
+            // No new timer: use the existing 50 ms shared-state poll.
+            // Avoid indefinitely claiming activity after submissions stop.
+            const LONG64 last = InterlockedCompareExchange64(
+                &g_app.shared->continuityLastSuccessQpc, 0, 0);
+            LARGE_INTEGER now{}, frequency{};
+            QueryPerformanceCounter(&now);
+            QueryPerformanceFrequency(&frequency);
+            if (!last || now.QuadPart - last > frequency.QuadPart / 2)
+                status = ContinuitySuspended;
+        }
+    }
+    if (g_app.displayedContinuityStatus == status) return;
+    g_app.displayedContinuityStatus = status;
+    const wchar_t* label = L"Synthetic FG Inputs: Waiting";
+    switch (status) {
+    case -1: label = L"Synthetic FG Inputs: Disabled"; break;
+    case ContinuityPrepared:
+    case ContinuityNative: label = L"Synthetic FG Inputs: Ready"; break;
+    case ContinuityActive: label = L"Synthetic FG Inputs: Active"; break;
+    case ContinuityRejected: label = L"Synthetic FG Inputs: Incompatible"; break;
+    case ContinuitySuspended: label = L"Synthetic FG Inputs: Suspended"; break;
+    case ContinuityFaulted: label = L"Synthetic FG Inputs: Faulted"; break;
+    case ContinuityUnloaded: label = L"Synthetic FG Inputs: Unloaded"; break;
+    }
+    SetWindowTextIfChanged(g_app.syntheticState, label);
+}
+
 void ResetCurrentEffectiveState()
 {
+    g_app.displayedContinuityStatus = -2;
+    UpdateSyntheticStatusLabel();
     g_app.haveEffectiveState = false;
     g_app.currentEffectiveMode = 0;
     g_app.currentEffectiveUs = 0;
@@ -1259,6 +1311,12 @@ void PollSharedState()
     if (!g_app.process || !g_app.shared)
         return;
 
+    const LONG wrapped = InterlockedCompareExchange(&g_app.shared->wrappedFunctionBits, 0, 0);
+    if (wrapped != g_app.wrappedFunctionBits) {
+        g_app.wrappedFunctionBits = wrapped;
+        UpdateWrappedInventoryLabel();
+    }
+    UpdateSyntheticStatusLabel();
     const bool targetExited = WaitForSingleObject(g_app.process, 0) == WAIT_OBJECT_0;
     const bool rawDebug = CurrentCaptureMode() == CaptureModeRawDebug;
     TextBuffer rawBatch{};
