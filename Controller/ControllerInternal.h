@@ -84,6 +84,21 @@ struct FgPolicy {
     bool syntheticInputs = false;
 };
 
+inline LONG PackFgPolicy(const FgPolicy& p)
+{
+    using namespace ReflexProbeProtocol;
+    uint32_t bits = (p.multiplierFrames & kFgMultiplierMask) << kFgMultiplierShift;
+    if (p.forceOnWhenAuto) bits |= FgForceAuto;
+    if (p.overrideOffAfterSuccessfulOn) bits |= FgOverrideOff;
+    if (p.offOverrideAlways) bits |= FgOffAlways;
+    if (p.overrideMultiplier) bits |= FgOverrideMultiplier;
+    if (p.overrideMenu) bits |= FgOverrideMenu;
+    if (p.menuDetectionOn) bits |= FgMenuOn;
+    if (p.overrideRetention) bits |= FgOverrideRetention;
+    if (p.retainResourcesWhenOff) bits |= FgRetentionOn;
+    return static_cast<LONG>(bits);
+}
+
 struct PresentationPolicy {
     bool overrideSyncInterval = false;
     uint32_t syncInterval = 0;

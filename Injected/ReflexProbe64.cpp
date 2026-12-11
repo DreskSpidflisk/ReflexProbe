@@ -690,22 +690,16 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
 
     const uint32_t version = static_cast<uint32_t>(options.structVersion);
     const bool knownVersion = version >= 1 && version <= 5;
-    const bool forceAuto = g_shared &&
-        ReadAcquire(&g_shared->fgForceOnWhenAuto) != 0;
-    const bool forceOffAfterOn = g_shared &&
-        ReadAcquire(&g_shared->fgForceOffAfterOn) != 0;
-    const bool forceOffAlways = g_shared &&
-        ReadAcquire(&g_shared->fgOffOverrideAlways) != 0;
-    const bool overrideMultiplier = g_shared &&
-        ReadAcquire(&g_shared->fgMultiplierOverrideEnabled) != 0;
-    const bool overrideMenu = g_shared &&
-        ReadAcquire(&g_shared->fgMenuOverrideEnabled) != 0;
-    const bool menuOn = g_shared &&
-        ReadAcquire(&g_shared->fgMenuOverrideOn) != 0;
-    const bool overrideRetention = g_shared &&
-        ReadAcquire(&g_shared->fgRetentionOverrideEnabled) != 0;
-    const bool retainResources = g_shared &&
-        ReadAcquire(&g_shared->fgRetentionOverrideOn) != 0;
+    using namespace ReflexProbeProtocol;
+    const uint32_t policy = g_shared ? static_cast<uint32_t>(ReadAcquire(&g_shared->fgPolicyBits)) : 0;
+    const bool forceAuto = (policy & FgForceAuto) != 0;
+    const bool forceOffAfterOn = (policy & FgOverrideOff) != 0;
+    const bool forceOffAlways = (policy & FgOffAlways) != 0;
+    const bool overrideMultiplier = (policy & FgOverrideMultiplier) != 0;
+    const bool overrideMenu = (policy & FgOverrideMenu) != 0;
+    const bool menuOn = (policy & FgMenuOn) != 0;
+    const bool overrideRetention = (policy & FgOverrideRetention) != 0;
+    const bool retainResources = (policy & FgRetentionOn) != 0;
     uint32_t mode = data.mode;
     uint32_t flags = data.flags;
     uint32_t frames = data.generatedFrames;
@@ -732,7 +726,7 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
             (options.mode == sl::DLSSGMode::eOff ||
              options.mode == sl::DLSSGMode::eOn ||
              options.mode == sl::DLSSGMode::eAuto)) {
-            const LONG selected = ReadAcquire(&g_shared->fgMultiplierFrames);
+            const uint32_t selected = (policy >> kFgMultiplierShift) & kFgMultiplierMask;
             if (selected >= 1 && selected <= 5)
                 frames = static_cast<uint32_t>(selected);
         }

@@ -328,21 +328,7 @@ void ApplyFgPolicyToShared()
     if (!g_app.shared || !FgProbingSelected())
         return;
     const FgPolicy policy = ReadFgPolicyFromUi();
-    InterlockedExchange(&g_app.shared->fgForceOnWhenAuto, policy.forceOnWhenAuto ? 1 : 0);
-    InterlockedExchange(&g_app.shared->fgForceOffAfterOn,
-        policy.overrideOffAfterSuccessfulOn ? 1 : 0);
-    InterlockedExchange(&g_app.shared->fgOffOverrideAlways,
-        policy.offOverrideAlways ? 1 : 0);
-    InterlockedExchange(&g_app.shared->fgMultiplierFrames,
-        static_cast<LONG>(policy.multiplierFrames));
-    InterlockedExchange(&g_app.shared->fgMultiplierOverrideEnabled,
-        policy.overrideMultiplier ? 1 : 0);
-    InterlockedExchange(&g_app.shared->fgMenuOverrideEnabled, policy.overrideMenu ? 1 : 0);
-    InterlockedExchange(&g_app.shared->fgMenuOverrideOn, policy.menuDetectionOn ? 1 : 0);
-    InterlockedExchange(&g_app.shared->fgRetentionOverrideEnabled,
-        policy.overrideRetention ? 1 : 0);
-    InterlockedExchange(&g_app.shared->fgRetentionOverrideOn,
-        policy.retainResourcesWhenOff ? 1 : 0);
+    InterlockedExchange(&g_app.shared->fgPolicyBits, PackFgPolicy(policy));
     InterlockedIncrement(&g_app.shared->configSequence);
     AppendStatusLine(policy.forceOnWhenAuto
         ? L"FG policy: Force Auto to On enabled; applies to next SetOptions call."

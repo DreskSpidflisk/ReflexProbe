@@ -10,7 +10,7 @@
 namespace ReflexProbeProtocol {
 
 constexpr uint32_t kMagic = 0x31505246; // "FRP1" little-endian.
-constexpr uint32_t kVersion = 28;
+constexpr uint32_t kVersion = 29;
 constexpr uint32_t kEventCapacity = 4096;
 constexpr uint32_t kPathChars = 1024;
 constexpr uint32_t kVersionChars = 64;
@@ -18,7 +18,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-10.85-runtime-status-inventory";
+constexpr wchar_t kBuildTag[] = L"2026-12-10.86-code-cleanup";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -281,6 +281,20 @@ struct ReflexEvent {
 static_assert(sizeof(ReflexEvent) == 520, "Unexpected x64 transport event layout");
 #endif
 
+// One atomic snapshot for all live FG settings. Acquisition flags remain separate.
+enum FgPolicyBits : uint32_t {
+    FgForceAuto = 1u << 0,
+    FgOverrideOff = 1u << 1,
+    FgOffAlways = 1u << 2,
+    FgOverrideMultiplier = 1u << 3,
+    FgOverrideMenu = 1u << 4,
+    FgMenuOn = 1u << 5,
+    FgOverrideRetention = 1u << 6,
+    FgRetentionOn = 1u << 7
+};
+constexpr uint32_t kFgMultiplierShift = 8;
+constexpr uint32_t kFgMultiplierMask = 7;
+
 struct SharedState {
     uint32_t magic;
     uint32_t version;
@@ -299,15 +313,7 @@ struct SharedState {
     LONG wrapFgGetState; // acquisition-time, original pointer when false
     LONG traceFgInputs; // experimental, acquisition-time
     LONG syntheticFgInputs; // explicit frame-based continuity authorization, acquisition-time
-    volatile LONG fgForceOnWhenAuto;
-    volatile LONG fgForceOffAfterOn; // enables Off override; mode selected below
-    volatile LONG fgOffOverrideAlways; // 0=after successful active call, 1=every Off call
-    volatile LONG fgMultiplierOverrideEnabled;
-    volatile LONG fgMultiplierFrames; // generated frames: 1=2X through 5=6X
-    volatile LONG fgMenuOverrideEnabled;
-    volatile LONG fgMenuOverrideOn;
-    volatile LONG fgRetentionOverrideEnabled;
-    volatile LONG fgRetentionOverrideOn;
+    volatile LONG fgPolicyBits;
     volatile LONG presentationSyncOverrideEnabled;
     volatile LONG presentationSyncInterval; // 0-4
     volatile LONG presentationTearingOverrideEnabled;
