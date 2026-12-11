@@ -16,7 +16,7 @@ runtime behavior merely to reconcile these observations.
 | Blood of the Dawnwalker | 1 | 0 | October 23: FG working; GetState VSyncAvailable Yes to No; forced DXGI SyncInterval 1 restored ~225 FPS at 240 Hz. |
 | Satisfactory | 1 | 0 | October 23: same capability transition and successful pacing override during active FG. |
 | The Talos Principle 2 | 1 | 0 | October 23: GetState VSyncAvailable Yes; native and overridden SyncInterval 1 worked during FG. |
-| Deadzone: Rogue | 1 | 0 | December 10: .59 captured successful native resource tags and constants on viewport 1; native FG works but stops in certain menus despite accepted Off-to-On overrides. |
+| Deadzone: Rogue | 1 | 0 | December 10: .59 captured successful native resource tags and constants on viewport 1; native FG works but stops in certain menus despite accepted ordinary Off-to-On overrides. December 11: restored Synthetic FG validated on .98. |
 
 **All four titles are Unreal Engine 5 integrations.** Satisfactory is
 a somewhat different case: it originated on UE4 and migrated to UE5.1
@@ -51,9 +51,10 @@ or that every viewport-0 runtime statistic has global semantics.
 **Probe policy:** Preserve caller viewport IDs. Keep configuration
 history keyed by viewport. Do not reinterpret GetState as a direct
 measurement of a different viewport solely because the values look
-plausible. Future synthetic continuity must learn the target viewport
-from actual native inputs and matching configuration, rather than
-generalize Cyberpunk's hardcoded viewport 0.
+plausible. The historical viewport mismatch remains an open semantic question; the
+restored Synthetic FG feature's successful Deadzone validation does not
+establish that viewport 0 and viewport 1 are interchangeable. See the
+[December 11 results](TestFindings.md#synthetic-fg-inputs-validation-december-11-2026).
 
 Sources: [October 23 DXGI findings](TestFindings.md#live-dxgi-vsync-and-presentation-experiments-october-2223-2026),
 individual Dawnwalker, Satisfactory and Talos 2 sections in TestFindings,

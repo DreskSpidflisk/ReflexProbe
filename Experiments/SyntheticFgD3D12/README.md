@@ -4,6 +4,13 @@ This directory contains an independent test project in the ReflexProbe
 solution, with no dependencies on either ordinary probe project. It is
 excluded from the default solution build and is independently removable.
 
+**Role after the .98 merge:** This is a retained historical resource-validation
+harness, not a dependency of the supported Synthetic FG feature or a test of
+the active module itself. It can reproduce the standalone D3D12 allocation,
+clear and readback baseline without a game or NVIDIA FG. Passing it does not
+establish game compatibility or validate changes to the active implementation.
+Its long-term repository placement remains open for discussion.
+
 The component validates a narrow pair of texture descriptions, allocates
 private storage and owns one depth-stencil view and one render-target view.
 The owning application supplies the device and direct command list.

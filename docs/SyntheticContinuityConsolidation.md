@@ -1,6 +1,6 @@
 # Synthetic FG Inputs consolidation
 
-> **Archived as of .93 (December 11, 2026):** This document describes earlier experimental revisions, not the current active feature set. Synthetic FG Inputs and legacy input intervention paths are excluded from the build. See the [source quarantine](../Quarantine/SyntheticFgInputs/README.md). Historical observations and plans below are preserved.
+> **Historical record (December 11, 2026):** This document describes the earlier experimental revisions and their .93 quarantine, not the current active implementation. Synthetic FG Inputs was restored as an isolated, supported opt-in feature in .97/.98 and merged into main at `7f066fb`. See [current isolation reference](SyntheticFgIsolation.md), [current test findings](TestFindings.md#synthetic-fg-inputs-validation-december-11-2026) and [historical source quarantine](../Quarantine/SyntheticFgInputs/README.md). Observations, failures and plans below are preserved as originally recorded.
 
 
 ## Scope and checkpoint
