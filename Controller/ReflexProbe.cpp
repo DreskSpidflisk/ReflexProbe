@@ -40,8 +40,8 @@ constexpr int kFgGroupHeight = 122;
 constexpr int kPresentationGroupTop = 277;
 constexpr int kPresentationGroupHeight = 56;
 constexpr int kAcquisitionTop = 349;
-// Three compact, non-overlapping status lines sit to the left of the
-// acquisition buttons; the third remains above the Status heading.
+// Four compact, non-overlapping status lines sit to the left of the
+// acquisition buttons; the last remains above the Status heading.
 constexpr int kReflexStateTop = kAcquisitionTop - 12;
 constexpr int kFgStateTop = kReflexStateTop + 16;
 constexpr int kSyntheticStateTop = kFgStateTop + 16;
@@ -1167,15 +1167,34 @@ void LayoutControls(int clientWidth, int clientHeight)
     LayoutFramedRadioPair(g_app.presentationTearingFrame, g_app.presentationTearingOff,
         g_app.presentationTearingOn, presentationX, presentationY, 22);
 
-    const int attachX = clientWidth - kMargin - kAttachWidth;
-    const int watchX = attachX - kAcquisitionGap - kWatchWidth;
-    const int launchX = watchX - kAcquisitionGap - kLaunchWidth;
+    // Both rows share the same right-hand column. Divide the available
+    // acquisition width proportionally, keeping the established minimum
+    // button widths if the capture controls happen to be narrower.
+    const int wrapWidth = MeasureInlineCheckboxWidth(g_app.wordWrap);
+    const int wrapX = clientWidth - kMargin - wrapWidth;
+    const int clearX = wrapX - kCaptureGap - kClearWidth;
+    const int rawWidth = MeasureCompactRadioWidth(g_app.captureRaw);
+    const int captureStateWidth = MeasureCompactRadioWidth(g_app.captureState);
+    const int labelWidth = MeasurePlainLabelWidth(g_app.captureModeLabel);
+    const int rawX = clearX - kCaptureGap - rawWidth;
+    const int stateX = rawX - 1 - captureStateWidth;
+    const int captureLabelX = stateX - 2 - labelWidth;
+    const int acquisitionWidth = kLaunchWidth + kWatchWidth + kAttachWidth + 2 * kAcquisitionGap;
+    const int rightColumnWidth = clientWidth - kMargin - captureLabelX;
+    const int launchX = rightColumnWidth >= acquisitionWidth
+        ? captureLabelX : clientWidth - kMargin - acquisitionWidth;
+    const int extraWidth = clientWidth - kMargin - launchX - acquisitionWidth;
+    const int launchWidth = kLaunchWidth + extraWidth / 3;
+    const int watchWidth = kWatchWidth + extraWidth / 3;
+    const int attachWidth = kAttachWidth + extraWidth - 2 * (extraWidth / 3);
+    const int watchX = launchX + launchWidth + kAcquisitionGap;
+    const int attachX = watchX + watchWidth + kAcquisitionGap;
     if (g_app.launch)
-        MoveWindow(g_app.launch, launchX, kAcquisitionTop + reflexExtraHeight, kLaunchWidth, 30, TRUE);
+        MoveWindow(g_app.launch, launchX, kAcquisitionTop + reflexExtraHeight, launchWidth, 30, TRUE);
     if (g_app.watch)
-        MoveWindow(g_app.watch, watchX, kAcquisitionTop + reflexExtraHeight, kWatchWidth, 30, TRUE);
+        MoveWindow(g_app.watch, watchX, kAcquisitionTop + reflexExtraHeight, watchWidth, 30, TRUE);
     if (g_app.attach)
-        MoveWindow(g_app.attach, attachX, kAcquisitionTop + reflexExtraHeight, kAttachWidth, 30, TRUE);
+        MoveWindow(g_app.attach, attachX, kAcquisitionTop + reflexExtraHeight, attachWidth, 30, TRUE);
 
     // Four status lines share the acquisition-button area. The available label
     // width is bounded by Launch's left edge even at minimum window width.
@@ -1193,20 +1212,17 @@ void LayoutControls(int clientWidth, int clientHeight)
         MoveWindow(g_app.presentState, kMargin, kPresentStateTop + reflexExtraHeight,
             stateWidth > 50 ? stateWidth : 50, 16, TRUE);
 
-     // Anchor Clear and Word wrap at the right edge. Pack Capture Mode radios
-    // immediately to their left using the same tight radio spacing as FG.
-    const int wrapWidth = MeasureInlineCheckboxWidth(g_app.wordWrap);
-    const int wrapX = clientWidth - kMargin - wrapWidth;
-    const int clearX = wrapX - kCaptureGap - kClearWidth;
-    const int rawWidth = MeasureCompactRadioWidth(g_app.captureRaw);
-    const int captureStateWidth = MeasureCompactRadioWidth(g_app.captureState);
-    const int labelWidth = MeasurePlainLabelWidth(g_app.captureModeLabel);
-    const int rawX = clearX - kCaptureGap - rawWidth;
-    const int stateX = rawX - 1 - captureStateWidth;
-    const int captureLabelX = stateX - 2 - labelWidth;
+    // Reserve room for the longest count caption, independent of resize or
+    // count changes. Keep the static heading and button visually separate.
+    const int headingY = kStatusHeadingTop + reflexExtraHeight;
+    const int headingWidth = MeasurePlainLabelWidth(g_app.statusLabel);
+    const int inventoryX = kMargin + headingWidth + kPolicyGap;
+    const int inventoryWidth = 152;
     if (g_app.statusLabel)
-        MoveWindow(g_app.statusLabel, kMargin, kStatusHeadingTop + reflexExtraHeight - 3,
-            captureLabelX - kMargin - kPolicyGap, 24, TRUE);
+        MoveWindow(g_app.statusLabel, kMargin, headingY, headingWidth, 20, TRUE);
+    if (g_app.wrappedInventory)
+        MoveWindow(g_app.wrappedInventory, inventoryX, headingY - 3,
+            inventoryWidth, 24, TRUE);
     if (g_app.captureModeLabel)
         MoveWindow(g_app.captureModeLabel, captureLabelX, kStatusHeadingTop + reflexExtraHeight, labelWidth, 20, TRUE);
     if (g_app.captureState)
@@ -1518,10 +1534,14 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
         SetChildFont(g_app.presentState, font);
 
-        g_app.statusLabel = CreateWindowExW(0, L"BUTTON", L"Status / API Requests (0 Functions Wrapped)",
-            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON | BS_LEFT,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_WRAPPED_INVENTORY), g_app.instance, nullptr);
+        g_app.statusLabel = CreateWindowExW(0, L"STATIC", L"Status / API Requests",
+            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
         SetChildFont(g_app.statusLabel, font);
+
+        g_app.wrappedInventory = CreateWindowExW(0, L"BUTTON", L"0 Functions Wrapped \x25BE",
+            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_WRAPPED_INVENTORY), g_app.instance, nullptr);
+        SetChildFont(g_app.wrappedInventory, font);
 
         g_app.captureModeLabel = CreateWindowExW(0, L"STATIC", L"Capture Mode:",
             WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
@@ -1669,7 +1689,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                         AppendMenuW(menu, MF_STRING | MF_GRAYED, n + 1, kWrappedFunctionNames[n]);
                 }
                 RECT bounds{};
-                GetWindowRect(g_app.statusLabel, &bounds);
+                GetWindowRect(g_app.wrappedInventory, &bounds);
                 TrackPopupMenu(menu, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RIGHTBUTTON |
                     TPM_NONOTIFY | TPM_RETURNCMD, bounds.left, bounds.bottom, 0, window, nullptr);
                 DestroyMenu(menu);

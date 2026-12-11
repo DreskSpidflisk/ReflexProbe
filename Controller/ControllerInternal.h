@@ -222,6 +222,7 @@ struct AppState {
     HWND syntheticState = nullptr;
     HWND presentState = nullptr;
     HWND statusLabel = nullptr;
+    HWND wrappedInventory = nullptr;
     HWND captureModeLabel = nullptr;
     HWND captureState = nullptr;
     HWND captureRaw = nullptr;

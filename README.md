@@ -65,7 +65,7 @@ Full measurements, exceptions, and per-game evidence: **[Test findings](docs/Tes
 | **Detailed FG Diagnostics** | Compact or full SetOptions presentation in State changes mode; Raw debug is always detailed. GetState comparison excludes transient presentation counts. |
 | **FG status label** | Displays last **forwarded** FG mode, multiplier and menu flag; GetState calls do not change it. |
 | **Synthetic FG Inputs status** | Independent runtime row; Active means a recent successful synthetic submission, not verified generated presentation. |
-| **Wrapped function inventory** | Click the Status / API Requests heading to list distinct API identities successfully wrapped during this target session (including resolvers). Not a count of calls or individual patch sites. |
+| **Wrapped function inventory** | Click the Functions Wrapped button beside Status / API Requests to list distinct API identities successfully wrapped during this target session (including resolvers). Not a count of calls or individual patch sites. |
 
 FG probing starts disabled; its preselected overrides apply only when the probe is enabled. Unknown future options structure versions pass through unchanged. Setter `result=0` indicates the forwarded API request was accepted, **not** that frames were actually generated.
 

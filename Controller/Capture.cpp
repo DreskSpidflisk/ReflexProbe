@@ -178,9 +178,11 @@ void UpdateWrappedInventoryLabel()
         if (g_app.wrappedFunctionBits & WrappedFunctionBit(static_cast<WrappedFunction>(n)))
             ++count;
     wchar_t label[160]{};
-    swprintf_s(label, L"Status / API Requests (%u Function%s Wrapped)%s",
-        count, count == 1 ? L"" : L"s", g_app.statusLimitWarningShown ? L" [Limit!]" : L"");
-    SetWindowTextIfChanged(g_app.statusLabel, label);
+    swprintf_s(label, L"%u Function%s Wrapped \x25BE",
+        count, count == 1 ? L"" : L"s");
+    SetWindowTextIfChanged(g_app.wrappedInventory, label);
+    SetWindowTextIfChanged(g_app.statusLabel, g_app.statusLimitWarningShown
+        ? L"Status / API Requests [Limit!]" : L"Status / API Requests");
 }
 
 void UpdateSyntheticStatusLabel()
