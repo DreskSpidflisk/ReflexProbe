@@ -314,6 +314,10 @@ FgPolicy ReadFgPolicyFromUi()
         policy.overrideRetention = Button_GetCheck(g_app.fgRetentionOverride) == BST_CHECKED;
         policy.retainResourcesWhenOff = Button_GetCheck(g_app.fgRetentionOn) == BST_CHECKED;
         policy.wrapGetState = Button_GetCheck(g_app.fgGetState) == BST_CHECKED;
+        policy.syntheticInputs = ReflexProbingSelected() &&
+            Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
+        if (policy.syntheticInputs)
+            policy.overrideOffAfterSuccessfulOn = true;
         policy.traceInputs = Button_GetCheck(g_app.fgInputTrace) == BST_CHECKED;
     }
     return policy;
@@ -514,8 +518,26 @@ void UpdateAcquisitionControls()
         EnableWindow(g_app.fgForceAutoOn, fgEnabled && !watching);
     if (g_app.fgMultiplierOverride)
         EnableWindow(g_app.fgMultiplierOverride, fgEnabled && !watching);
-    if (g_app.fgOverrideOffAfterOn)
-        EnableWindow(g_app.fgOverrideOffAfterOn, fgEnabled && !watching);
+    // Synthetic continuity requires both probes and an active FG policy.
+    // Preserve the user's standalone Off override choice when leaving it.
+    if (g_app.fgSyntheticInputs && (!reflexEnabled || !fgEnabled))
+        Button_SetCheck(g_app.fgSyntheticInputs, BST_UNCHECKED);
+    const bool syntheticSelected = reflexEnabled && fgEnabled &&
+        g_app.fgSyntheticInputs &&
+        Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
+    if (g_app.fgOverrideOffAfterOn) {
+        if (syntheticSelected && !g_app.syntheticOffOverrideLocked) {
+            g_app.savedStandaloneOffOverride =
+                Button_GetCheck(g_app.fgOverrideOffAfterOn) == BST_CHECKED;
+        } else if (!syntheticSelected && g_app.syntheticOffOverrideLocked) {
+            Button_SetCheck(g_app.fgOverrideOffAfterOn,
+                g_app.savedStandaloneOffOverride ? BST_CHECKED : BST_UNCHECKED);
+        }
+        if (syntheticSelected)
+            Button_SetCheck(g_app.fgOverrideOffAfterOn, BST_CHECKED);
+        g_app.syntheticOffOverrideLocked = syntheticSelected;
+        EnableWindow(g_app.fgOverrideOffAfterOn, fgEnabled && !watching && !syntheticSelected);
+    }
     const bool offOverrideChecked = g_app.fgOverrideOffAfterOn &&
         Button_GetCheck(g_app.fgOverrideOffAfterOn) == BST_CHECKED;
     if (g_app.fgOffModeChoice)
@@ -543,6 +565,8 @@ void UpdateAcquisitionControls()
         EnableWindow(g_app.fgRetentionOn, fgEnabled && !watching && retentionChecked);
     if (g_app.fgGetState)
         EnableWindow(g_app.fgGetState, fgEnabled && !probeSelectionLocked);
+    if (g_app.fgSyntheticInputs)
+        EnableWindow(g_app.fgSyntheticInputs, reflexEnabled && fgEnabled && !probeSelectionLocked);
     if (g_app.fgInputTrace)
         EnableWindow(g_app.fgInputTrace, fgEnabled && !probeSelectionLocked);
     if (g_app.fgDetailedDiagnosticsControl)
@@ -769,8 +793,13 @@ bool LaunchAndInject()
     if (probeDlssFg) {
         if (fgPolicy.traceInputs)
             AppendStatusLine(L"FG Input Tracing: enabled; Raw Debug shows individual calls, State Changes groups metadata.");
+        else if (fgPolicy.syntheticInputs)
+            AppendStatusLine(L"FG Input Tracing: disabled; only Synthetic FG Inputs operational transitions are reported.");
         else
             AppendStatusLine(L"FG Input Tracing: disabled.");
+        AppendStatusLine(fgPolicy.syntheticInputs
+            ? L"EXPERIMENT: Synthetic FG Inputs enabled (D3D12 frame-based continuity; native activation required)."
+            : L"Synthetic FG Inputs: disabled.");
         AppendStatusLine(fgPolicy.forceOnWhenAuto
             ? L"Initial FG Auto-to-On override: enabled."
             : L"Initial FG Auto-to-On override: disabled.");
@@ -1198,6 +1227,9 @@ void LayoutControls(int clientWidth, int clientHeight)
             fgOffModeComboWidth, 90, TRUE);
         fgLowerX += fgOffModeComboWidth + fgLowerGap;
     }
+    if (g_app.fgSyntheticInputs)
+        MoveWindow(g_app.fgSyntheticInputs, fgLowerX, fgLowerY,
+            MeasureInlineCheckboxWidth(g_app.fgSyntheticInputs), fgControlHeight, TRUE);
 
     // Keep intervention on the upper rows and observation on the third row.
     int fgThirdX = kMargin + 18;
@@ -1262,7 +1294,7 @@ void LayoutControls(int clientWidth, int clientHeight)
     if (g_app.watch)
         MoveWindow(g_app.watch, launchX, secondButtonY, buttonWidth, kAcquisitionButtonHeight, TRUE);
 
-    // Measure representative active captions; narrow windows use three rows.
+    // Measure representative active captions; narrow windows use four rows.
     const int stateWidth = launchX - kMargin - kAcquisitionStatusGap;
     const int reflexWidth = MeasurePlainLabelWidth(g_app.currentState,
         L"Reflex: On + Boost | Limit: 1000000.000 FPS");
@@ -1270,8 +1302,10 @@ void LayoutControls(int clientWidth, int clientHeight)
         L"DLSS FG: Dynamic | 6X | Menu detection: Off");
     const int presentWidth = MeasurePlainLabelWidth(g_app.presentState,
         L"Present: SyncInterval 4 | Allow Tearing: Off");
+    const int syntheticWidth = MeasurePlainLabelWidth(g_app.syntheticState,
+        L"Synthetic FG Inputs: Incompatible");
     const int leftMin = reflexWidth > fgWidth ? reflexWidth : fgWidth;
-    const int rightMin = presentWidth;
+    const int rightMin = presentWidth > syntheticWidth ? presentWidth : syntheticWidth;
     constexpr int dividerGap = kPolicyGap;
     constexpr int dividerWidth = 2;
     const bool twoColumns = stateWidth >= leftMin + rightMin + 2 * dividerGap + dividerWidth;
@@ -1287,13 +1321,15 @@ void LayoutControls(int clientWidth, int clientHeight)
         MoveWindow(g_app.currentState, kMargin, firstY, leftWidth, 16, TRUE);
         MoveWindow(g_app.fgState, kMargin, secondY, leftWidth, 16, TRUE);
         MoveWindow(g_app.presentState, rightX, firstY, rightWidth, 16, TRUE);
+        MoveWindow(g_app.syntheticState, rightX, secondY, rightWidth, 16, TRUE);
         MoveWindow(g_app.stateDivider, kMargin + leftWidth + dividerGap,
             firstY, dividerWidth, 2 * statusRowHeight, TRUE);
         ShowWindow(g_app.stateDivider, SW_SHOWNA);
     } else {
         MoveWindow(g_app.currentState, kMargin, runtimeY, stateWidth, 16, TRUE);
         MoveWindow(g_app.fgState, kMargin, runtimeY + 16, stateWidth, 16, TRUE);
-        MoveWindow(g_app.presentState, kMargin, runtimeY + 32, stateWidth, 16, TRUE);
+        MoveWindow(g_app.syntheticState, kMargin, runtimeY + 32, stateWidth, 16, TRUE);
+        MoveWindow(g_app.presentState, kMargin, runtimeY + 48, stateWidth, 16, TRUE);
         ShowWindow(g_app.stateDivider, SW_HIDE);
     }
 
@@ -1388,6 +1424,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_INPUT_TRACE), g_app.instance, nullptr);
         SetChildFont(g_app.fgInputTrace, font);
+        g_app.fgSyntheticInputs = CreateWindowExW(0, L"BUTTON", L"Synthetic FG Inputs",
+            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_SYNTHETIC_INPUTS),
+            g_app.instance, nullptr);
+        SetChildFont(g_app.fgSyntheticInputs, font);
 
         g_app.presentationGroup = CreateWindowExW(0, L"BUTTON", L"",
             WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
@@ -1606,6 +1647,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
         SetChildFont(g_app.fgState, font);
 
+        g_app.syntheticState = CreateWindowExW(0, L"STATIC", L"Synthetic FG Inputs: Disabled",
+            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
+        SetChildFont(g_app.syntheticState, font);
+
 
         g_app.presentState = CreateWindowExW(0, L"STATIC",
             L"Present: Probing disabled",
@@ -1723,6 +1768,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 UpdateAcquisitionControls();
                 if (!g_app.process && !g_app.watchArmed && !g_app.haveEffectiveState)
                     ResetCurrentEffectiveState();
+                else
+                    UpdateSyntheticStatusLabel();
             }
             return 0;
         case IDC_OVERRIDE_ENABLE:
@@ -1751,6 +1798,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case IDC_COUNT_REFLEX_SLEEP:
         case IDC_FG_WRAP_GET_STATE:
         case IDC_FG_INPUT_TRACE:
+            return 0;
+        case IDC_FG_SYNTHETIC_INPUTS:
+            if (HIWORD(wParam) == BN_CLICKED) {
+                UpdateAcquisitionControls();
+                UpdateSyntheticStatusLabel();
+            }
             return 0;
         case IDC_WRAPPED_INVENTORY:
             if (HIWORD(wParam) == BN_CLICKED) {
