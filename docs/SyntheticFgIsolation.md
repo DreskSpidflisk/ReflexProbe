@@ -255,9 +255,14 @@ Validation (.98, 2026-12-11, State changes logs):
   expected interpolated way. A stutter on opening the Esc menu grows with
   the multiplier but also occurs with FG off: game behavior.
 
-Cyberpunk 2077, Deadzone: Rogue and The Witcher 3 Enhanced are validated
-on .98; Death Stranding 2 on .97. For Death Stranding 2, .98 adds only the
-token observer and Keep Reflex On; not yet retested.
+- Death Stranding 2 (Steam, Watch, Always, FG Input Tracing on): batched
+  path; private pair 1280x720. The startup unload/reload before any native
+  On is ignored, as intended. Menu intervals went Active and native returns
+  Ready. The last forced-Off interval went Suspended as the game began
+  quitting (reset constants, no scaling witness), then DLSS-G unloaded.
+
+All four reference titles (Death Stranding 2, Cyberpunk 2077, Deadzone:
+Rogue, The Witcher 3 Enhanced) are validated on .98.
 
 Keep commits granular. Do not merge to main without separate approval.
 Source review is not compilation, and compilation is not runtime validation.
