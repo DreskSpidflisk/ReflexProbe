@@ -255,8 +255,9 @@ Validation (.98, 2026-12-11, State changes logs):
   expected interpolated way. A stutter on opening the Esc menu grows with
   the multiplier but also occurs with FG off: game behavior.
 
-All four reference titles (Death Stranding 2, Cyberpunk 2077, Deadzone:
-Rogue, The Witcher 3 Enhanced) are validated on .98.
+Cyberpunk 2077, Deadzone: Rogue and The Witcher 3 Enhanced are validated
+on .98; Death Stranding 2 on .97. For Death Stranding 2, .98 adds only the
+token observer and Keep Reflex On; not yet retested.
 
 Keep commits granular. Do not merge to main without separate approval.
 Source review is not compilation, and compilation is not runtime validation.
