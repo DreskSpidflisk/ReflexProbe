@@ -504,9 +504,11 @@ void AppendFgRepeatCount(const FgStateRun& run, LONGLONG eventQpc)
             static_cast<unsigned long long>(count),
             callName, run.displayed.sequence, run.viewport);
     } else {
+        const wchar_t* label = isSetOptions ? L"FG SetOptions" :
+            run.kind == ReflexProbeProtocol::SrEventSetOptions ? L"DLSS SR" : L"FG GetState";
         swprintf_s(line,
-            L"- FG %s: %llu repeated calls since %s #%ld (viewport=%u).",
-            isSetOptions ? L"SetOptions" : L"GetState",
+            L"- %s: %llu repeated calls since %s #%ld (viewport=%u).",
+            label,
             static_cast<unsigned long long>(count),
             callName, run.displayed.sequence, run.viewport);
     }
