@@ -129,7 +129,7 @@ struct CapturedReflexEvent {
     };
 };
 #ifdef _WIN64
-static_assert(sizeof(CapturedReflexEvent) == 520, "Unexpected x64 capture event layout");
+static_assert(sizeof(CapturedReflexEvent) == 504, "Unexpected x64 capture event layout");
 #endif
 
 struct FgStateRun {

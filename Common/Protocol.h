@@ -18,7 +18,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-11.93-quarantine-synthetic-inputs";
+constexpr wchar_t kBuildTag[] = L"2026-12-11.94-event-layout-fix";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -262,7 +262,7 @@ struct ReflexEvent {
     };
 };
 #ifdef _WIN64
-static_assert(sizeof(ReflexEvent) == 520, "Unexpected x64 transport event layout");
+static_assert(sizeof(ReflexEvent) == 504, "Unexpected x64 transport event layout");
 #endif
 
 // One atomic snapshot for all live FG settings. Acquisition flags remain separate.
