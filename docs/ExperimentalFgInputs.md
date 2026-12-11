@@ -1753,3 +1753,25 @@ intervention. Correct SR repeat label. No changes to recognition, private
 resource lifetime or submission policy. Older legacy experiments retain
 their separate explicit environment gates. Rebuild both binaries; Windows
 UI layout, compile and runtime regression validation outstanding.
+
+## .83 independent input interception and tracing (protocol 27)
+
+Supersedes the .82 checkbox dependency: Synthetic FG Inputs and FG Input
+Tracing are independently selected before acquisition. Synthetic-only wraps
+slSetConstants, slSetTagForFrame and slSetFeatureLoaded in addition to ordinary
+FG SetOptions; no legacy slSetTag, slGetNewFrameToken or SR SetOptions wrapper
+is needed by this path. Trace-only continues to observe native inputs and SR;
+both selected retain full trace and intervention. Neither selected leaves input
+interception disabled. Historical legacy environment-gated experiments are
+not promoted to this GUI and retain their existing explicit trace requirements.
+
+Synthetic-only retains local tag metadata and live compatibility checks, but
+skips diagnostic descriptor sampling and per-call input publication. Operational
+records identify topology selection, private texture preparation, first accepted
+synthetic submission in an interval, native configuration return, compatibility
+rejection, suspension on recognized invalidation, fault or feature unload. They
+are not presented-frame measurements or comprehensive per-frame eligibility
+reports. Raw debug does not restore omitted input calls. New status semantics
+require protocol 27 and matching binaries. No change to private texture creation,
+submission patterns or setter forwarding. GUI uses three FG rows, title-case
+captions and the existing minimum width. Windows compile/runtime validation pending.

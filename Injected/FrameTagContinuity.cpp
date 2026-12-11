@@ -102,6 +102,8 @@ bool BatchOwner(uint32_t viewport)
 
 void Invalidate(Observation& f)
 {
+    if (g_operationalState.load(std::memory_order_acquire) == ContinuityActive)
+        Report(ContinuitySuspended);
     f.mode = Mode::None;
     f.armed = f.pending = f.lastClearOnly = false;
 }
@@ -318,7 +320,11 @@ bool ObserveBatch(const sl::ResourceTag* tags, uint32_t count,
     // Require live same-frame scaling resources as a dimension/device
     // witness. No borrowed native resource survives this callback.
     b.pending = clear && scaling && b.armed && mode == Mode::ForcedOff;
-    if (!clear || !scaling) b.armed = false;
+    if (!clear || !scaling) {
+        b.armed = false;
+        if (g_operationalState.load(std::memory_order_acquire) == ContinuityActive)
+            Report(ContinuitySuspended, data.viewport, data.frame);
+    }
     return b.pending;
 }
 } // namespace
@@ -552,7 +558,8 @@ void ReportObservation(const FgInputData& data, sl::Result result)
 {
     if (!Enabled()) return;
     if (g_faulted.load(std::memory_order_acquire)) {
-        Report(ContinuityFaulted, data.viewport, data.frame, static_cast<uint32_t>(result));
+        Report(ContinuityFaulted, data.viewport, data.frame,
+            data.zeroMotionHr ? data.zeroMotionHr : static_cast<uint32_t>(result));
         return;
     }
     if (data.zeroMotionStatus == ZeroMotionFrameTagPrepared)
