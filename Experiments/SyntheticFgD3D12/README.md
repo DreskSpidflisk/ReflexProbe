@@ -1,8 +1,8 @@
 # Standalone D3D12 input-storage experiment
 
-This directory is intentionally outside both ReflexProbe Visual Studio
-projects. It owns no process acquisition, interception, Streamline calls,
-or live configuration. It is independently removable.
+This directory contains an independent test project in the ReflexProbe
+solution, with no dependencies on either ordinary probe project. It is
+excluded from the default solution build and is independently removable.
 
 The component validates a narrow pair of texture descriptions, allocates
 private storage and owns one depth-stencil view and one render-target view.
@@ -36,15 +36,14 @@ selected adapter name and PCI vendor/device IDs are printed. There is no
 silent fallback to WARP when hardware mode is requested. This remains a
 standalone application-owned device and does not test NVIDIA FG.
 
-The test checks
-descriptor rejection, successful allocation, and unchanged output on
-invalid requests. It requires a Windows SDK and D3D12 support. WARP tests
+The test checks descriptor rejection, successful allocation, and unchanged
+output on invalid requests. It requires a Windows SDK and D3D12 support. WARP tests
 ordinary D3D12 storage semantics only; this is not an NVIDIA FG test.
 The allocation test alone does not establish initialized contents or safe GPU consumption.
 The test now clears and reads back the same pair allocated by the storage
 component, at 1280 x 720. It verifies both planes of interest (motion and
 depth, not stencil), and waits on its own fence. The consolidated code
-passed the Windows WARP run documented below. See the [planar depth/stencil specification](https://github.com/microsoft/DirectX-Specs/blob/master/d3d/PlanarDepthStencilDDISpec.md)
+passed the Windows WARP and RTX 5090 runs documented below. See the [planar depth/stencil specification](https://github.com/microsoft/DirectX-Specs/blob/master/d3d/PlanarDepthStencilDDISpec.md)
 and Microsoft Learn
 [resource states](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_resource_states)
 and [CopyTextureRegion](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-copytextureregion).
@@ -73,8 +72,8 @@ not a Streamline or game compatibility test.
 December 11, 2026 — Debug x64 at `11f6b27`, process 17512, exited
 with code 0. All seventeen checks passed, including complete motion
 and depth-plane readback. Every depth texel matched 0.625f. Stencil
-contents were not independently checked. The next test build prints
-the compiler date and time of its main translation unit at startup.
+contents were not independently checked. Subsequent test builds print
+the compiler date and time of the main translation unit at startup.
 
 ## Recorded consolidated resource baseline
 
