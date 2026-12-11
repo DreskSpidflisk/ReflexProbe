@@ -84,3 +84,15 @@ passed. The same 1280 x 720 resource pair was allocated, cleared and read
 back; both the depth value (0.625f) and all-zero motion values matched.
 The descriptor heaps were allocated and occupied storage was preserved.
 This verifies the standalone WARP path, not NVIDIA FG or third-party integration.
+
+## Recorded hardware baseline
+
+December 11, 2026 — Debug x64 at `fd29de4`, build timestamp
+Dec 11 2026 04:43:47, explicit `--hardware` mode. Selected adapter:
+NVIDIA GeForce RTX 5090 (vendor 0x10DE, device 0x2B85).
+All eighteen checks reported PASS. The supplied console transcript ends
+with successful depth readback; an explicit process exit code was not
+included. Allocation, clear, fence completion and readback are now
+empirically established on WARP and on the NVIDIA hardware in the
+standalone application. This concludes initial standalone validation.
+No native FG, Streamline or third-party game integration was tested.

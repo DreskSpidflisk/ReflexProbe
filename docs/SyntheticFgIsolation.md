@@ -1,6 +1,6 @@
 # Synthetic FG — D3D12 isolation contract
 
-Status: standalone input-storage component and test source started. Synthetic FG remains quarantined and unavailable in the ReflexProbe build. See [standalone experiment](../Experiments/SyntheticFgD3D12/README.md).
+Status: initial standalone D3D12 input-storage validation passed on WARP and RTX 5090. Synthetic FG remains quarantined and unavailable in the ReflexProbe build. See [standalone experiment](../Experiments/SyntheticFgD3D12/README.md).
 Baseline: main at `5a4197b` (.96, protocol 30).
 Branch: `experiment/synthetic-fg-d3d12`.
 
