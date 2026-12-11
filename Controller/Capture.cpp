@@ -64,6 +64,7 @@ void ClearCaptureHistory()
     ResetLiveStateTracking();
     ResetCurrentEffectiveState();
     g_app.statusLimitWarningShown = false;
+    UpdateWrappedInventoryLabel();
     if (g_app.statusLabel)
         SetWindowTextW(g_app.statusLabel, L"Status / API requests");
 

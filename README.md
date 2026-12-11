@@ -64,6 +64,8 @@ Full measurements, exceptions, and per-game evidence: **[Test findings](docs/Tes
 | **Synthetic FG Inputs** | Opt-in acquisition-time D3D12 frame-based input continuity; independent of FG Input Tracing. Off by default. |
 | **Detailed FG Diagnostics** | Compact or full SetOptions presentation in State changes mode; Raw debug is always detailed. GetState comparison excludes transient presentation counts. |
 | **FG status label** | Displays last **forwarded** FG mode, multiplier and menu flag; GetState calls do not change it. |
+| **Synthetic FG Inputs status** | Independent runtime row; Active means a recent successful synthetic submission, not verified generated presentation. |
+| **Wrapped function inventory** | Click the Status / API Requests heading to list distinct API identities successfully wrapped during this target session (including resolvers). Not a count of calls or individual patch sites. |
 
 FG probing starts disabled; its preselected overrides apply only when the probe is enabled. Unknown future options structure versions pass through unchanged. Setter `result=0` indicates the forwarded API request was accepted, **not** that frames were actually generated.
 
@@ -81,7 +83,7 @@ Requires an accepted active configuration, native constants, a recognized input 
 
 An acquisition-time checkbox enables DXGI factory/swap-chain, Present/Present1 and ResizeBuffers observation. Two independent live overrides are **unchecked by default**: SyncInterval dropdown 0–4 (initial selection 0) and ALLOW_TEARING Off/On (initial selection Off). Unchecked forwards the game request. Forcing a nonzero SyncInterval clears the incompatible tearing bit; Force On skips ineligible chains rather than changing swap-chain creation.
 
-DXGI's ALLOW_TEARING (0x200) needs an eligible swap chain created with flag 0x800, cannot be used in exclusive fullscreen, and **does not prove actual tearing** or override driver synchronization. The third status row shows the last successful *forwarded* `SyncInterval` and human-readable **Allow Tearing: On/Off**, with numeric caching to avoid redundant GUI updates. The window title is static and includes the product version (for example, **ReflexProbe - v1.0.0**); prior live Reflex/FPS title updates and their buffers remain removed. Vulkan presentation is separate and not implemented. See [architecture invariants](docs/Architecture.md#feature-gates-and-non-regression-invariants).
+DXGI's ALLOW_TEARING (0x200) needs an eligible swap chain created with flag 0x800, cannot be used in exclusive fullscreen, and **does not prove actual tearing** or override driver synchronization. The fourth status row shows the last successful *forwarded* `SyncInterval` and human-readable **Allow Tearing: On/Off**, with numeric caching to avoid redundant GUI updates. The window title is static and includes the product version (for example, **ReflexProbe - v1.0.0**); prior live Reflex/FPS title updates and their buffers remain removed. Vulkan presentation is separate and not implemented. See [architecture invariants](docs/Architecture.md#feature-gates-and-non-regression-invariants).
 
 ### Experimental FG Off override
 

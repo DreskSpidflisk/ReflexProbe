@@ -1775,3 +1775,13 @@ reports. Raw debug does not restore omitted input calls. New status semantics
 require protocol 27 and matching binaries. No change to private texture creation,
 submission patterns or setter forwarding. GUI uses three FG rows, title-case
 captions and the existing minimum width. Windows compile/runtime validation pending.
+
+## .85 runtime status and inventory (protocol 28)
+
+Four status rows: Reflex, DLSS FG, Synthetic FG Inputs, Present. Synthetic
+activity is based on operational state plus a recent successful synthetic
+submission (500 ms freshness threshold), independent of trace and log capture.
+The status heading opens a read-only inventory of distinct installed/returned
+API wrappers. Counts represent session history, not a live unhook audit.
+No change to synthetic resource recognition, allocation or forwarding policy.
+Windows build and runtime validation pending.
