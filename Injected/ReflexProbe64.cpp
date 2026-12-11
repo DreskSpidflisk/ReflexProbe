@@ -12,6 +12,7 @@
 #include <winver.h>
 #include <intrin.h>
 #include <atomic>
+#include "OriginalFunction.h"
 
 #include <sl.h>
 #include <sl_reflex.h>
@@ -202,19 +203,19 @@ bool IsFgInputApiSelected(uint32_t api)
         api == FgInputTagForFrame || api == FgInputFeatureLoaded;
 }
 
-PFun_slGetFeatureFunction* g_realGetFeatureFunction = nullptr;
-PFun_slReflexSetOptions* g_realReflexSetOptions = nullptr;
-PFun_slReflexSleep* g_realReflexSleep = nullptr;
-PFun_slDLSSGSetOptions* g_realFgSetOptions = nullptr;
+std::atomic<PFun_slGetFeatureFunction*> g_realGetFeatureFunction{nullptr};
+std::atomic<PFun_slReflexSetOptions*> g_realReflexSetOptions{nullptr};
+std::atomic<PFun_slReflexSleep*> g_realReflexSleep{nullptr};
+std::atomic<PFun_slDLSSGSetOptions*> g_realFgSetOptions{nullptr};
 std::atomic<PFun_slDLSSSetOptions*> g_realSrSetOptions{nullptr};
-PFun_slDLSSGGetState* g_realFgGetState = nullptr;
-PFunLegacySetFeatureConstants* g_realLegacySetFeatureConstants = nullptr;
-PFunLegacyPluginGetFunction* g_realLegacyPluginGetFunction = nullptr;
-PFunLegacyPluginSetConstants* g_realLegacyPluginSetConstants = nullptr;
-PFunGetProcAddress* g_realGetProcAddress = nullptr;
-PFunNvapiQueryInterface* g_realNvapiQueryInterface = nullptr;
-PFunNvapiD3DSetSleepMode* g_realNvapiD3DSetSleepMode = nullptr;
-PFunNvapiD3DSleep* g_realNvapiD3DSleep = nullptr;
+std::atomic<PFun_slDLSSGGetState*> g_realFgGetState{nullptr};
+std::atomic<PFunLegacySetFeatureConstants*> g_realLegacySetFeatureConstants{nullptr};
+std::atomic<PFunLegacyPluginGetFunction*> g_realLegacyPluginGetFunction{nullptr};
+std::atomic<PFunLegacyPluginSetConstants*> g_realLegacyPluginSetConstants{nullptr};
+std::atomic<PFunGetProcAddress*> g_realGetProcAddress{nullptr};
+std::atomic<PFunNvapiQueryInterface*> g_realNvapiQueryInterface{nullptr};
+std::atomic<PFunNvapiD3DSetSleepMode*> g_realNvapiD3DSetSleepMode{nullptr};
+std::atomic<PFunNvapiD3DSleep*> g_realNvapiD3DSleep{nullptr};
 volatile LONG g_modernReflexCaptured = 0;
 volatile LONG g_nativeNvapiCaptured = 0;
 volatile LONG g_legacyPluginGatewayArmed = 0;
@@ -680,7 +681,7 @@ void CaptureFgOptions(const sl::DLSSGOptions& options, ReflexProbeProtocol::FgEv
 
 sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGOptions& options)
 {
-    PFun_slDLSSGSetOptions* real = g_realFgSetOptions;
+    PFun_slDLSSGSetOptions* real = g_realFgSetOptions.load(std::memory_order_acquire);
     if (!real)
         return sl::Result::eErrorNotInitialized;
 
@@ -799,7 +800,7 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
 sl::Result HookFgGetState(const sl::ViewportHandle& viewport, sl::DLSSGState& state,
                           const sl::DLSSGOptions* options)
 {
-    PFun_slDLSSGGetState* real = g_realFgGetState;
+    PFun_slDLSSGGetState* real = g_realFgGetState.load(std::memory_order_acquire);
     if (!real)
         return sl::Result::eErrorNotInitialized;
 
@@ -897,7 +898,7 @@ LONG NvapiModeFromSleepParams(const NvapiSleepModePrefix& params)
 
 int32_t __cdecl HookNvapiD3DSetSleepMode(void* device, void* params)
 {
-    PFunNvapiD3DSetSleepMode* real = g_realNvapiD3DSetSleepMode;
+    PFunNvapiD3DSetSleepMode* real = g_realNvapiD3DSetSleepMode.load(std::memory_order_acquire);
     if (!real)
         return -4; // NVAPI_API_NOT_INITIALIZED
 
@@ -938,7 +939,7 @@ int32_t __cdecl HookNvapiD3DSetSleepMode(void* device, void* params)
 
 int32_t __cdecl HookNvapiD3DSleep(void* device)
 {
-    PFunNvapiD3DSleep* real = g_realNvapiD3DSleep;
+    PFunNvapiD3DSleep* real = g_realNvapiD3DSleep.load(std::memory_order_acquire);
     if (!real)
         return -4; // NVAPI_API_NOT_INITIALIZED
 
@@ -950,7 +951,7 @@ int32_t __cdecl HookNvapiD3DSleep(void* device)
 
 void* __cdecl HookNvapiQueryInterface(uint32_t interfaceId)
 {
-    PFunNvapiQueryInterface* real = g_realNvapiQueryInterface;
+    PFunNvapiQueryInterface* real = g_realNvapiQueryInterface.load(std::memory_order_acquire);
     if (!real)
         return nullptr;
 
@@ -960,8 +961,8 @@ void* __cdecl HookNvapiQueryInterface(uint32_t interfaceId)
 
     if (interfaceId == kNvapiD3DSetSleepModeId && IsReflexProbingEnabled() &&
         !HasStreamlineReflexBoundary()) {
-        g_realNvapiD3DSetSleepMode =
-            reinterpret_cast<PFunNvapiD3DSetSleepMode*>(function);
+        if (!BindOriginal(g_realNvapiD3DSetSleepMode, reinterpret_cast<PFunNvapiD3DSetSleepMode*>(function), &HookNvapiD3DSetSleepMode))
+            return function;
         SetBackend(ReflexProbeProtocol::ReflexBackendNativeNvapiD3D);
         PublishReflexFunction(function, g_nvapiQueryInterceptionMethod);
         InterlockedExchange(&g_nativeNvapiCaptured, 1);
@@ -971,7 +972,8 @@ void* __cdecl HookNvapiQueryInterface(uint32_t interfaceId)
 
     if (interfaceId == kNvapiD3DSleepId && IsReflexProbingEnabled() &&
         g_shared->countReflexSleepCalls) {
-        g_realNvapiD3DSleep = reinterpret_cast<PFunNvapiD3DSleep*>(function);
+        if (!BindOriginal(g_realNvapiD3DSleep, reinterpret_cast<PFunNvapiD3DSleep*>(function), &HookNvapiD3DSleep))
+            return function;
         MarkWrapped(ReflexProbeProtocol::WrappedNvapiSleep);
         return reinterpret_cast<void*>(&HookNvapiD3DSleep);
     }
@@ -981,7 +983,7 @@ void* __cdecl HookNvapiQueryInterface(uint32_t interfaceId)
 
 sl::Result HookReflexSleep(const sl::FrameToken& frame)
 {
-    PFun_slReflexSleep* real = g_realReflexSleep;
+    PFun_slReflexSleep* real = g_realReflexSleep.load(std::memory_order_acquire);
     if (!real)
         return sl::Result::eErrorNotInitialized;
 
@@ -993,7 +995,7 @@ sl::Result HookReflexSleep(const sl::FrameToken& frame)
 
 sl::Result HookReflexSetOptions(const sl::ReflexOptions& options)
 {
-    PFun_slReflexSetOptions* real = g_realReflexSetOptions;
+    PFun_slReflexSetOptions* real = g_realReflexSetOptions.load(std::memory_order_acquire);
     if (!real)
         return sl::Result::eErrorNotInitialized;
 
@@ -1018,7 +1020,7 @@ sl::Result HookReflexSetOptions(const sl::ReflexOptions& options)
 bool HookLegacySetFeatureConstants(uint32_t feature, const void* constants,
                                    uint32_t frameIndex, uint32_t id)
 {
-    PFunLegacySetFeatureConstants* real = g_realLegacySetFeatureConstants;
+    PFunLegacySetFeatureConstants* real = g_realLegacySetFeatureConstants.load(std::memory_order_acquire);
     if (!real)
         return false;
 
@@ -1042,7 +1044,7 @@ bool HookLegacySetFeatureConstants(uint32_t feature, const void* constants,
 
 bool HookLegacyPluginSetConstants(const void* constants, uint32_t frameIndex, uint32_t id)
 {
-    PFunLegacyPluginSetConstants* real = g_realLegacyPluginSetConstants;
+    PFunLegacyPluginSetConstants* real = g_realLegacyPluginSetConstants.load(std::memory_order_acquire);
     if (!real)
         return false;
 
@@ -1066,7 +1068,7 @@ bool HookLegacyPluginSetConstants(const void* constants, uint32_t frameIndex, ui
 
 void* HookLegacyPluginGetFunction(const char* functionName)
 {
-    PFunLegacyPluginGetFunction* real = g_realLegacyPluginGetFunction;
+    PFunLegacyPluginGetFunction* real = g_realLegacyPluginGetFunction.load(std::memory_order_acquire);
     if (!real)
         return nullptr;
 
@@ -1075,8 +1077,8 @@ void* HookLegacyPluginGetFunction(const char* functionName)
         return function;
 
     if (IsReflexProbingEnabled() && strcmp(functionName, "slSetConstants") == 0) {
-        g_realLegacyPluginSetConstants =
-            reinterpret_cast<PFunLegacyPluginSetConstants*>(function);
+        if (!BindOriginal(g_realLegacyPluginSetConstants, reinterpret_cast<PFunLegacyPluginSetConstants*>(function), &HookLegacyPluginSetConstants))
+            return function;
         SetBackend(ReflexProbeProtocol::ReflexBackendLegacyPluginConstants);
         PublishReflexFunction(function,
             L"SL1 slGetPluginFunction via interposer GetProcAddress IAT");
@@ -1089,7 +1091,7 @@ void* HookLegacyPluginGetFunction(const char* functionName)
 
 FARPROC WINAPI HookInterposerGetProcAddress(HMODULE module, LPCSTR procName)
 {
-    PFunGetProcAddress* real = g_realGetProcAddress;
+    PFunGetProcAddress* real = g_realGetProcAddress.load(std::memory_order_acquire);
     if (!real)
         return nullptr;
 
@@ -1110,7 +1112,9 @@ FARPROC WINAPI HookInterposerGetProcAddress(HMODULE module, LPCSTR procName)
         return result;
     }
 
-    g_realLegacyPluginGetFunction = reinterpret_cast<PFunLegacyPluginGetFunction*>(result);
+    if (!BindOriginal(g_realLegacyPluginGetFunction, reinterpret_cast<PFunLegacyPluginGetFunction*>(result), &HookLegacyPluginGetFunction))
+
+        return result;
     SetBackend(ReflexProbeProtocol::ReflexBackendLegacyPluginConstants);
     PublishReflexModule(module, ReflexProbeProtocol::HookStateReflexFound,
         L"SL1 slGetPluginFunction via interposer GetProcAddress IAT");
@@ -1140,7 +1144,7 @@ sl::Result HookSrSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSOp
 
 sl::Result HookGetFeatureFunction(sl::Feature feature, const char* functionName, void*& function)
 {
-    PFun_slGetFeatureFunction* real = g_realGetFeatureFunction;
+    PFun_slGetFeatureFunction* real = g_realGetFeatureFunction.load(std::memory_order_acquire);
     if (!real)
         return sl::Result::eErrorNotInitialized;
 
@@ -1157,28 +1161,28 @@ sl::Result HookGetFeatureFunction(sl::Feature feature, const char* functionName,
     if (IsFgInputTraceEnabled() &&
         feature == sl::kFeatureDLSS && strcmp(functionName, "slDLSSSetOptions") == 0) {
         auto* candidate = reinterpret_cast<PFun_slDLSSSetOptions*>(function);
-        PFun_slDLSSSetOptions* expected = nullptr;
-        if (candidate != &HookSrSetOptions &&
-            (g_realSrSetOptions.compare_exchange_strong(expected, candidate,
-                std::memory_order_acq_rel) || expected == candidate)) {
+        if (BindOriginal(g_realSrSetOptions, candidate, &HookSrSetOptions)) {
             function = reinterpret_cast<void*>(&HookSrSetOptions);
             MarkWrapped(ReflexProbeProtocol::WrappedSrSet);
         }
     } else if (IsFgProbingEnabled() && feature == sl::kFeatureDLSS_G &&
         strcmp(functionName, "slDLSSGSetOptions") == 0) {
-        g_realFgSetOptions = reinterpret_cast<PFun_slDLSSGSetOptions*>(function);
+        if (!BindOriginal(g_realFgSetOptions, reinterpret_cast<PFun_slDLSSGSetOptions*>(function), &HookFgSetOptions))
+            return result;
         PublishFgFunction(function, 1);
         function = reinterpret_cast<void*>(&HookFgSetOptions);
         MarkWrapped(ReflexProbeProtocol::WrappedFgSet);
     } else if (IsFgProbingEnabled() && g_shared->wrapFgGetState &&
                feature == sl::kFeatureDLSS_G &&
                strcmp(functionName, "slDLSSGGetState") == 0) {
-        g_realFgGetState = reinterpret_cast<PFun_slDLSSGGetState*>(function);
+        if (!BindOriginal(g_realFgGetState, reinterpret_cast<PFun_slDLSSGGetState*>(function), &HookFgGetState))
+            return result;
         PublishFgFunction(function, 2);
         function = reinterpret_cast<void*>(&HookFgGetState);
         MarkWrapped(ReflexProbeProtocol::WrappedFgGet);
     } else if (IsReflexProbingEnabled() && strcmp(functionName, "slReflexSetOptions") == 0) {
-        g_realReflexSetOptions = reinterpret_cast<PFun_slReflexSetOptions*>(function);
+        if (!BindOriginal(g_realReflexSetOptions, reinterpret_cast<PFun_slReflexSetOptions*>(function), &HookReflexSetOptions))
+            return result;
         SetBackend(ReflexProbeProtocol::ReflexBackendModernSetOptions);
         PublishReflexFunction(function, g_modernInterceptionMethod);
         function = reinterpret_cast<void*>(&HookReflexSetOptions);
@@ -1186,7 +1190,8 @@ sl::Result HookGetFeatureFunction(sl::Feature feature, const char* functionName,
         InterlockedExchange(&g_modernReflexCaptured, 1);
     } else if (IsReflexProbingEnabled() && strcmp(functionName, "slReflexSleep") == 0 &&
                g_shared->countReflexSleepCalls) {
-        g_realReflexSleep = reinterpret_cast<PFun_slReflexSleep*>(function);
+        if (!BindOriginal(g_realReflexSleep, reinterpret_cast<PFun_slReflexSleep*>(function), &HookReflexSleep))
+            return result;
         function = reinterpret_cast<void*>(&HookReflexSleep);
         MarkWrapped(ReflexProbeProtocol::WrappedReflexSleep);
     }
@@ -1196,7 +1201,7 @@ sl::Result HookGetFeatureFunction(sl::Feature feature, const char* functionName,
 
 FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
 {
-    PFunGetProcAddress* real = g_realGetProcAddress;
+    PFunGetProcAddress* real = g_realGetProcAddress.load(std::memory_order_acquire);
     if (!real)
         return nullptr;
 
@@ -1248,7 +1253,8 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
 
     if (IsReflexProbingEnabled() && strcmp(procName, "nvapi_QueryInterface") == 0 &&
         _wcsicmp(moduleName, L"nvapi64.dll") == 0) {
-        g_realNvapiQueryInterface = reinterpret_cast<PFunNvapiQueryInterface*>(result);
+        if (!BindOriginal(g_realNvapiQueryInterface, reinterpret_cast<PFunNvapiQueryInterface*>(result), &HookNvapiQueryInterface))
+            return result;
         g_nvapiQueryInterceptionMethod =
             L"native NVAPI D3D SetSleepMode via application GetProcAddress IAT";
         MarkWrapped(ReflexProbeProtocol::WrappedNvapiResolver);
@@ -1258,7 +1264,8 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
     if (IsReflexProbingEnabled() && strcmp(procName, "NvAPI_D3D_Sleep") == 0 &&
         _wcsicmp(moduleName, L"nvapi64.dll") == 0 &&
         g_shared->countReflexSleepCalls) {
-        g_realNvapiD3DSleep = reinterpret_cast<PFunNvapiD3DSleep*>(result);
+        if (!BindOriginal(g_realNvapiD3DSleep, reinterpret_cast<PFunNvapiD3DSleep*>(result), &HookNvapiD3DSleep))
+            return result;
         MarkWrapped(ReflexProbeProtocol::WrappedNvapiSleep);
         return reinterpret_cast<FARPROC>(&HookNvapiD3DSleep);
     }
@@ -1302,7 +1309,9 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
         return result;
     }
 
-    g_realGetFeatureFunction = reinterpret_cast<PFun_slGetFeatureFunction*>(result);
+    if (!BindOriginal(g_realGetFeatureFunction, reinterpret_cast<PFun_slGetFeatureFunction*>(result), &HookGetFeatureFunction))
+
+        return result;
     SetModernInterceptionMethodFromAddress(_ReturnAddress(), L"GetProcAddress IAT");
     if (IsReflexProbingEnabled()) {
         SetBackend(ReflexProbeProtocol::ReflexBackendModernSetOptions);
@@ -1422,8 +1431,8 @@ bool PatchApplicationNvapiResolver(bool& armedAny)
             if (queryMatches) {
                 armedAny = true;
                 if (current != reinterpret_cast<void*>(&HookNvapiQueryInterface)) {
-                    g_realNvapiQueryInterface =
-                        reinterpret_cast<PFunNvapiQueryInterface*>(current);
+                    if (!BindOriginal(g_realNvapiQueryInterface, reinterpret_cast<PFunNvapiQueryInterface*>(current), &HookNvapiQueryInterface))
+                        continue;
                     g_nvapiQueryInterceptionMethod =
                         L"native NVAPI D3D SetSleepMode via application nvapi_QueryInterface IAT";
                     if (!PatchImportSlot(&thunk[index],
@@ -1441,8 +1450,8 @@ bool PatchApplicationNvapiResolver(bool& armedAny)
             if (setSleepModeMatches) {
                 armedAny = true;
                 if (current != reinterpret_cast<void*>(&HookNvapiD3DSetSleepMode)) {
-                    g_realNvapiD3DSetSleepMode =
-                        reinterpret_cast<PFunNvapiD3DSetSleepMode*>(current);
+                    if (!BindOriginal(g_realNvapiD3DSetSleepMode, reinterpret_cast<PFunNvapiD3DSetSleepMode*>(current), &HookNvapiD3DSetSleepMode))
+                        continue;
                     if (!PatchImportSlot(&thunk[index],
                             reinterpret_cast<void*>(&HookNvapiD3DSetSleepMode),
                             L"NvAPI_D3D_SetSleepMode")) {
@@ -1460,8 +1469,8 @@ bool PatchApplicationNvapiResolver(bool& armedAny)
             if (sleepMatches && g_shared && g_shared->countReflexSleepCalls) {
                 armedAny = true;
                 if (current != reinterpret_cast<void*>(&HookNvapiD3DSleep)) {
-                    g_realNvapiD3DSleep =
-                        reinterpret_cast<PFunNvapiD3DSleep*>(current);
+                    if (!BindOriginal(g_realNvapiD3DSleep, reinterpret_cast<PFunNvapiD3DSleep*>(current), &HookNvapiD3DSleep))
+                        continue;
                     if (!PatchImportSlot(&thunk[index],
                             reinterpret_cast<void*>(&HookNvapiD3DSleep),
                             L"NvAPI_D3D_Sleep")) {
@@ -1570,10 +1579,9 @@ bool PatchGetProcAddressResolverInModule(HMODULE module)
             if (current != expectedGetProcAddress)
                 continue;
 
-            if (!g_realGetProcAddress) {
-                g_realGetProcAddress =
-                    reinterpret_cast<PFunGetProcAddress*>(expectedGetProcAddress);
-            }
+            if (!BindOriginal(g_realGetProcAddress, reinterpret_cast<PFunGetProcAddress*>(expectedGetProcAddress), &HookApplicationGetProcAddress))
+
+                continue;
 
             if (!PatchImportSlot(&thunk[index],
                     reinterpret_cast<void*>(&HookApplicationGetProcAddress),
@@ -1652,7 +1660,9 @@ bool PatchLegacyPluginGatewayResolver(HMODULE module, bool& sawTarget,
             if (current == reinterpret_cast<void*>(&HookInterposerGetProcAddress))
                 return true;
 
-            g_realGetProcAddress = reinterpret_cast<PFunGetProcAddress*>(current);
+            if (!BindOriginal(g_realGetProcAddress, reinterpret_cast<PFunGetProcAddress*>(current), &HookInterposerGetProcAddress))
+
+                continue;
             if (!PatchImportSlot(&thunk[index], reinterpret_cast<void*>(&HookInterposerGetProcAddress),
                     L"GetProcAddress (SL1 plugin gateway)")) {
                 return false;
@@ -1780,8 +1790,9 @@ bool PatchStreamlineImportsInModule(HMODULE module, bool& sawTarget,
                 if (current == reinterpret_cast<void*>(&HookGetFeatureFunction))
                     continue;
 
-                if (!g_realGetFeatureFunction)
-                    g_realGetFeatureFunction = reinterpret_cast<PFun_slGetFeatureFunction*>(modernResolver);
+                if (!BindOriginal(g_realGetFeatureFunction, reinterpret_cast<PFun_slGetFeatureFunction*>(modernResolver), &HookGetFeatureFunction))
+
+                    continue;
 
                 SetModernInterceptionMethod(module, L"direct IAT");
                 if (!PatchImportSlot(thunk, reinterpret_cast<void*>(&HookGetFeatureFunction),
@@ -1805,10 +1816,9 @@ bool PatchStreamlineImportsInModule(HMODULE module, bool& sawTarget,
                 if (current == reinterpret_cast<void*>(&HookLegacySetFeatureConstants))
                     continue;
 
-                if (!g_realLegacySetFeatureConstants) {
-                    g_realLegacySetFeatureConstants =
-                        reinterpret_cast<PFunLegacySetFeatureConstants*>(legacySetConstants);
-                }
+                if (!BindOriginal(g_realLegacySetFeatureConstants, reinterpret_cast<PFunLegacySetFeatureConstants*>(legacySetConstants), &HookLegacySetFeatureConstants))
+
+                    continue;
 
                 if (!PatchImportSlot(thunk, reinterpret_cast<void*>(&HookLegacySetFeatureConstants),
                         L"slSetFeatureConstants")) {
