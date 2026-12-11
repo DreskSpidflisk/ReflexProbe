@@ -548,7 +548,7 @@ void LogInitialTargetPolicy(bool overrideEnabled, uint32_t overrideUs, bool forc
         else
             AppendStatusLine(L"FG Input Tracing: disabled.");
         AppendStatusLine(fgPolicy.syntheticInputs
-            ? L"EXPERIMENT: Synthetic FG Inputs enabled (D3D12 frame-based continuity; native activation required)."
+            ? L"EXPERIMENT: Synthetic FG Inputs enabled (D3D12 frame-based and legacy-tag continuity; Reflex kept On after native activation; native activation required)."
             : L"Synthetic FG Inputs: disabled.");
         AppendStatusLine(fgPolicy.forceOnWhenAuto
             ? L"Initial FG Auto-to-On override: enabled."

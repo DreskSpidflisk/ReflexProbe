@@ -192,6 +192,8 @@ const wchar_t* ContinuityTransitionText(LONG status)
     switch (status) {
     case ContinuitySequential: return L"Sequential Submission Pattern Selected";
     case ContinuityBatched: return L"Batched Submission Pattern Selected";
+    case ContinuityLegacyTags: return L"Legacy Tag Pattern Selected (tags only)";
+    case ContinuityLegacyTokens: return L"Legacy Tag Pattern Selected (token, constants and tags)";
     case ContinuityPrepared: return L"Private Texture Prepared";
     case ContinuityActive: return L"Intervention Active";
     case ContinuityWaiting: return L"Waiting for Native Baseline";

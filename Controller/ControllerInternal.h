@@ -83,6 +83,7 @@ struct FgPolicy {
     bool wrapGetState = false;
     bool traceInputs = false;
     bool syntheticInputs = false;
+    bool keepReflexOn = false; // selected with Synthetic FG
 };
 
 inline LONG PackFgPolicy(const FgPolicy& p)
@@ -97,6 +98,7 @@ inline LONG PackFgPolicy(const FgPolicy& p)
     if (p.menuDetectionOn) bits |= FgMenuOn;
     if (p.overrideRetention) bits |= FgOverrideRetention;
     if (p.retainResourcesWhenOff) bits |= FgRetentionOn;
+    if (p.keepReflexOn) bits |= FgKeepReflexOn;
     return static_cast<LONG>(bits);
 }
 

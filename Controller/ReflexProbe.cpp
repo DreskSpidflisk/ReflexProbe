@@ -316,8 +316,10 @@ FgPolicy ReadFgPolicyFromUi()
         policy.wrapGetState = Button_GetCheck(g_app.fgGetState) == BST_CHECKED;
         policy.syntheticInputs = ReflexProbingSelected() &&
             Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
+        // FG requires Reflex: Synthetic FG also keeps the game's own Reflex
+        // activation when the game later requests Off.
         if (policy.syntheticInputs)
-            policy.overrideOffAfterSuccessfulOn = true;
+            policy.overrideOffAfterSuccessfulOn = policy.keepReflexOn = true;
         policy.traceInputs = Button_GetCheck(g_app.fgInputTrace) == BST_CHECKED;
     }
     return policy;
@@ -798,7 +800,7 @@ bool LaunchAndInject()
         else
             AppendStatusLine(L"FG Input Tracing: disabled.");
         AppendStatusLine(fgPolicy.syntheticInputs
-            ? L"EXPERIMENT: Synthetic FG Inputs enabled (D3D12 frame-based continuity; native activation required)."
+            ? L"EXPERIMENT: Synthetic FG Inputs enabled (D3D12 frame-based and legacy-tag continuity; Reflex kept On after native activation; native activation required)."
             : L"Synthetic FG Inputs: disabled.");
         AppendStatusLine(fgPolicy.forceOnWhenAuto
             ? L"Initial FG Auto-to-On override: enabled."
