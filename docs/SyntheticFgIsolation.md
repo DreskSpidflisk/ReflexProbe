@@ -45,10 +45,12 @@ change the behavior of Reflex, DLSS FG, DXGI, native input tracing, or hotkeys.
    probe selection lifecycle. Disabled means no experimental resource
    allocation, work, capture or state transitions, not merely suppression
    of its log output.
-3. Ordinary probe policies remain independently usable. The experiment
-   cannot silently enable other features, change their defaults, or make
-   native input tracing / Raw debug mandatory. If prerequisites are absent,
-   report unavailable rather than changing unrelated settings.
+3. Ordinary probe policies remain independently usable. Synthetic FG has
+   explicit prerequisites supplied by the existing probes; it cannot operate
+   independently or authorize additional interception. Native input tracing
+   and Raw debug remain optional. The controller may enforce the explicit
+   checkbox relationships below, but the graphics module may not change
+   ordinary probe policies itself.
 4. Preserve controller authority over ordinary FG multiplier changes and
    hotkeys. No second policy writer or experimental override of UI intent.
 5. No game profile database, general plugin framework or speculative
@@ -56,6 +58,31 @@ change the behavior of Reflex, DLSS FG, DXGI, native input tracing, or hotkeys.
    be justified by evidence and remain separately removable.
 6. No disk capture, unbounded event retention, per-frame logging when
    tracing is off, or artificial duration budget.
+
+## Intended controller relationships
+
+Restore the earlier user-facing Synthetic FG checkbox, unchecked at startup,
+only after the optional feature is implemented. It is not present in .96.
+The intended relationships are those of the historical .91 controller design:
+
+- Reflex probing and DLSS FG probing are prerequisites; the experiment cannot
+  operate when either is absent. Do not silently select either probe.
+- Selecting Synthetic FG explicitly requires the existing FG Off override;
+  the controller owns the visible check state and lock. The existing
+  After success / Always choice remains independent and editable under its
+  normal UI rules. Restore the prior standalone FG Off override selection
+  when Synthetic FG is deselected.
+- Acquisition-time locking follows the existing probe controls. The runtime
+  experiment must independently respect prerequisite availability, rather
+  than treating a checked GUI box as proof that dependencies exist.
+- Ordinary FG Off override remains usable without Synthetic FG. Removing
+  the optional feature must leave its ordinary behavior unchanged.
+
+These are UI and dependency requirements, not a prescription for third-party
+interception. Existing probes retain ownership of their interfaces. D3D12 is
+an explicit scope restriction, so universal backend discovery and additional
+initialization observation are not initial requirements. No ordinary probe
+interfaces should be removed merely because the experiment is D3D12-only.
 
 ## Graphics acceptance criteria
 
@@ -66,9 +93,12 @@ uncertain resource identity, dimensions, formats, lifetime or feature state
 must cause the experiment to remain inactive or suspend safely. Never report
 accepted API calls as proof of generated output.
 
-Validate startup, ordinary rendering, menu-like transitions, return to
-ordinary rendering, multiplier changes, incompatible resolution changes,
-feature unload and extended execution. Confirm bounded resource use and
+Initial validation assumes stable resource dimensions and formats. Dynamic
+resolution, live DLSS quality changes and automatic texture reallocation are
+explicitly deferred. Incompatibility must cause safe inactivity rather than
+continued use of an incompatible resource. Validate startup, ordinary
+rendering, menu-like transitions, return to ordinary rendering, multiplier
+changes, feature unload and extended execution. Confirm bounded resource use and
 unchanged ordinary behavior when the optional feature is disabled or
 excluded. A controlled application result is not a DS2 compatibility result.
 
