@@ -35,5 +35,13 @@ ordinary D3D12 storage semantics only; this is not an NVIDIA FG test.
 No command list or queue work occurs. Do not infer initialized contents
 or safe GPU consumption from allocation success.
 
-The test has not yet been compiled or run on Windows by the author of
-this commit. The separate test project is listed in the solution; normal probe builds remain unchanged.
+## Recorded allocation baseline
+
+December 11, 2026 — user built Debug x64 at `563fa30` and ran
+SyntheticFgD3D12Test.exe on Windows. All fourteen checks reported PASS;
+process 13896 exited with code 0. This verifies descriptor rejection,
+WARP allocation, and preservation of occupied storage in that build.
+It does not verify texture contents, GPU completion or NVIDIA FG.
+
+The separate test project is listed in the solution; normal probe builds
+remain unchanged.
