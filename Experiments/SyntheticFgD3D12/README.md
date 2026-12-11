@@ -38,8 +38,8 @@ records clear and copy commands, waits for its own fence, and checks all motion
 texels via readback. The original clear test passed as recorded below. The next
 revision also reads the complete depth plane and checks each float against a
 nontrivial exactly representable clear value (0.625). The stencil plane is not
-read back. The storage component remains unchanged. Depth readback is not yet
-build- or runtime-verified. See the [planar depth/stencil specification](https://github.com/microsoft/DirectX-Specs/blob/master/d3d/PlanarDepthStencilDDISpec.md)
+read back. The storage component remains unchanged. Depth readback passed the
+Windows test recorded below. See the [planar depth/stencil specification](https://github.com/microsoft/DirectX-Specs/blob/master/d3d/PlanarDepthStencilDDISpec.md)
 and Microsoft Learn
 [resource states](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_resource_states)
 and [CopyTextureRegion](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-copytextureregion).
@@ -62,3 +62,11 @@ with code 0. All sixteen checks passed, including standalone command
 completion and every motion texel reading as zero. Depth contents were
 not independently checked in this run. This is a WARP graphics test,
 not a Streamline or game compatibility test.
+
+## Recorded depth readback baseline
+
+December 11, 2026 — Debug x64 at `11f6b27`, process 17512, exited
+with code 0. All seventeen checks passed, including complete motion
+and depth-plane readback. Every depth texel matched 0.625f. Stencil
+contents were not independently checked. The next test build prints
+the compiler date and time of its main translation unit at startup.

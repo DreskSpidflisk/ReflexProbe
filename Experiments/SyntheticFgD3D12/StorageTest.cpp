@@ -28,6 +28,8 @@ static bool Check(bool condition, const char* description)
 
 int main()
 {
+    std::printf("SyntheticFgD3D12Test build: %s %s\n", __DATE__, __TIME__);
+
     const auto depth = Texture(DXGI_FORMAT_R32G8X24_TYPELESS);
     const auto motion = Texture(DXGI_FORMAT_R16G16_FLOAT);
     bool ok = Check(CompatibleInputDescriptions(depth, motion), "reference descriptions");
