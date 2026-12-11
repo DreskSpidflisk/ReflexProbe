@@ -28,6 +28,8 @@ constexpr uint32_t kDefaultRefreshHz = 165;
 constexpr uint32_t kRefreshPresets[] = { 60, 120, 144, 165, 180, 240, 360, 480, 500 };
 constexpr int kClearWidth = 58;
 constexpr int kCaptureGap = 7;
+constexpr int kInventoryWidth = 152;
+constexpr int kMinStatusZoomWidth = 46;
 // Preserve the established minimum window width; control spacing is tightened
 // independently rather than letting the narrower Reflex row shrink the window.
 constexpr int kMinimumClientWidth = 743;
@@ -61,14 +63,18 @@ bool IsSelectedGameExecutableValid()
            (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 
+int MinimumStatusHeaderWidth();
+
 int MinimumWindowTrackWidth(HWND window)
 {
-    RECT frame{ 0, 0, kMinimumClientWidth, 1 };
+    const int statusWidth = MinimumStatusHeaderWidth();
+    const int clientWidth = statusWidth > kMinimumClientWidth ? statusWidth : kMinimumClientWidth;
+    RECT frame{ 0, 0, clientWidth, 1 };
     const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE));
     const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE));
     if (AdjustWindowRectEx(&frame, style, FALSE, exStyle))
         return frame.right - frame.left;
-    return kMinimumClientWidth;
+    return clientWidth;
 }
 
 LRESULT CALLBACK GamePathEditProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
@@ -1077,6 +1083,24 @@ int MeasurePlainLabelWidth(HWND label, const wchar_t* sample = nullptr)
     return measured ? extent.cx + 2 : 80;
 }
 
+int StatusZoomWidth()
+{
+    const int measured = MeasurePlainLabelWidth(g_app.statusZoom, L"200%") + 14;
+    return measured > kMinStatusZoomWidth ? measured : kMinStatusZoomWidth;
+}
+
+int MinimumStatusHeaderWidth()
+{
+    if (!g_app.statusZoom || !g_app.wordWrap)
+        return 0;
+    return 2 * kMargin + MeasurePlainLabelWidth(g_app.statusLabel) +
+        kPolicyGap + kInventoryWidth + kCaptureGap + StatusZoomWidth() +
+        kCaptureGap + MeasurePlainLabelWidth(g_app.captureModeLabel) + 2 +
+        MeasureCompactRadioWidth(g_app.captureState) + 1 +
+        MeasureCompactRadioWidth(g_app.captureRaw) + kCaptureGap +
+        kClearWidth + kCaptureGap + MeasureInlineCheckboxWidth(g_app.wordWrap);
+}
+
 void LayoutControls(int clientWidth, int clientHeight)
 {
     if (clientWidth <= 0 || clientHeight <= 0)
@@ -1340,12 +1364,16 @@ void LayoutControls(int clientWidth, int clientHeight)
     const int headingY = kStatusHeadingTop + reflexExtraHeight;
     const int headingWidth = MeasurePlainLabelWidth(g_app.statusLabel);
     const int inventoryX = kMargin + headingWidth + kPolicyGap;
-    const int inventoryWidth = 152;
+    const int inventoryWidth = kInventoryWidth;
+    const int zoomWidth = StatusZoomWidth();
+    const int zoomX = captureLabelX - kCaptureGap - zoomWidth;
     if (g_app.statusLabel)
         MoveWindow(g_app.statusLabel, kMargin, headingY - 3, headingWidth, 24, TRUE);
     if (g_app.wrappedInventory)
         MoveWindow(g_app.wrappedInventory, inventoryX, headingY - 3,
             inventoryWidth, 24, TRUE);
+    if (g_app.statusZoom)
+        MoveWindow(g_app.statusZoom, zoomX, headingY - 3, zoomWidth, 24, TRUE);
     if (g_app.captureModeLabel)
         MoveWindow(g_app.captureModeLabel, captureLabelX, kStatusHeadingTop + reflexExtraHeight, labelWidth, 20, TRUE);
     if (g_app.captureState)
@@ -1672,6 +1700,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_WRAPPED_INVENTORY), g_app.instance, nullptr);
         SetChildFont(g_app.wrappedInventory, font);
 
+        g_app.statusZoom = CreateWindowExW(0, L"BUTTON", L"100%",
+            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_STATUS_ZOOM), g_app.instance, nullptr);
+        SetChildFont(g_app.statusZoom, font);
+
         g_app.captureModeLabel = CreateWindowExW(0, L"STATIC", L"Capture Mode:",
             WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
         SetChildFont(g_app.captureModeLabel, font);
@@ -1890,6 +1923,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (HIWORD(wParam) == BN_CLICKED)
                 ClearCaptureHistory();
             return 0;
+        case IDC_STATUS_ZOOM:
+            if (HIWORD(wParam) == BN_CLICKED)
+                ResetStatusZoom();
+            return 0;
         case IDC_WORD_WRAP:
             if (HIWORD(wParam) == BN_CLICKED) {
                 const bool wordWrap = Button_GetCheck(g_app.wordWrap) == BST_CHECKED;
@@ -1936,6 +1973,14 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         FreeTextBuffer(g_app.displayScratch);
         PostQuitMessage(0);
         return 0;
+
+    case WM_NCDESTROY:
+        // The child EDIT has been destroyed; it no longer references this font.
+        if (g_app.statusZoomFont) {
+            DeleteObject(g_app.statusZoomFont);
+            g_app.statusZoomFont = nullptr;
+        }
+        break;
     }
 
     return DefWindowProcW(window, message, wParam, lParam);
@@ -2048,6 +2093,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
 
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        if (message.message == WM_MOUSEWHEEL &&
+            HandleStatusZoomWheel(message.wParam, message.lParam))
+            continue;
         if (ShouldCloseOnEscape(window, message)) {
             SendMessageW(window, WM_CLOSE, 0, 0);
             continue;
