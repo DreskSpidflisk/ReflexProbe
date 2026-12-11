@@ -1,5 +1,8 @@
 # ReflexProbe — Test Findings
 
+> **.93 scope note (December 11, 2026):** Synthetic FG Inputs and legacy input intervention paths are quarantined and unavailable in the active build. Their prior results remain historical empirical findings. No .93 runtime validation has been performed yet.
+
+
 For a cross-title index of unresolved API observations, see [Integration Peculiarities](IntegrationPeculiarities.md).
 
 This document records the runtime observations, integration differences, and acquisition/regression findings behind [ReflexProbe](../README.md). It is an **empirical test record** for specific game builds and driver conditions, not a statement about every version of those games or undocumented NVIDIA internals. Unless stated otherwise, requested/forwarded fields are captured from intercepted Reflex or FG calls. **Forwarded settings, accepted API results, GetState telemetry, and independently observed frame generation are distinct kinds of evidence.**

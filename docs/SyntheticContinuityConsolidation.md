@@ -1,5 +1,8 @@
 # Synthetic FG Inputs consolidation
 
+> **Archived as of .93 (December 11, 2026):** This document describes earlier experimental revisions, not the current active feature set. Synthetic FG Inputs and legacy input intervention paths are excluded from the build. See the [source quarantine](../Quarantine/SyntheticFgInputs/README.md). Historical observations and plans below are preserved.
+
+
 ## Scope and checkpoint
 
 The .90 checkpoint is e64b3f29. .91 implements the controller prerequisites:
