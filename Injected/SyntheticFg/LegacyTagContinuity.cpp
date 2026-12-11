@@ -97,9 +97,9 @@ struct LockScope {
 struct ThreadFrame {
     uint32_t frame = 0;
     bool fresh = false;            // explicit request, returned index == requested
-    bool constants = false;        // accepted native constants for `frame`
+    bool constants = false;        // accepted native constants for constantsFrame
     bool anyConstants = false;     // any successful constants call
-    uint32_t constantsViewport = kFgInputUnknown;
+    uint32_t constantsFrame = 0, constantsViewport = kFgInputUnknown;
     uint32_t tagBits = 0;          // 1 depth, 2 motion vectors
     bool afterSetter = false;
     bool armed = false;            // token style: last native frame was complete
@@ -469,6 +469,7 @@ void ObserveConstants(const sl::Constants& values, uint32_t viewport, uint32_t f
         return;
     f.values = values;
     f.values.next = nullptr;
+    f.constantsFrame = frame;
     f.haveValues = f.constants = true;
 }
 
@@ -539,7 +540,8 @@ void ObserveOptions(const FgEventData& data, sl::Result result)
     auto& f = t_frame;
     const bool fresh = f.fresh;
     const uint32_t frame = f.frame;
-    const bool nativeConstants = f.constants && f.constantsViewport == data.viewport;
+    const bool nativeConstants = f.constants && f.constantsFrame == frame &&
+        f.constantsViewport == data.viewport;
     const bool anyConstants = f.anyConstants && f.constantsViewport == data.viewport;
     const uint32_t tagBits = f.tagBits;
     f.fresh = f.constants = f.anyConstants = false;
