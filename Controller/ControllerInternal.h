@@ -65,7 +65,8 @@ enum ControlId : int {
     IDC_PRESENTATION_TEARING_ON,
     IDC_OVERRIDE_REFRESH_CHOICE,
     IDC_FG_INPUT_TRACE,
-    IDC_WRAPPED_INVENTORY
+    IDC_WRAPPED_INVENTORY,
+    IDC_ENABLE_HOTKEYS
 };
 
 struct FgPolicy {
@@ -214,6 +215,7 @@ struct AppState {
     HWND launch = nullptr;
     HWND watch = nullptr;
     HWND attach = nullptr;
+    HWND enableHotkeys = nullptr;
     HWND currentState = nullptr;
     HWND fgState = nullptr;
     HWND stateDivider = nullptr;

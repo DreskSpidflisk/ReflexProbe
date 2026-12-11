@@ -40,6 +40,12 @@ Full measurements, exceptions, and per-game evidence: **[Test findings](docs/Tes
 | **Diagnostics** | Original **requested → forwarded** values, results, module/backend information, repeated-call and Sleep-count references, build timestamps, protocol tag, and EXE/DLL SHA-256 hashes. |
 | **Live override controls** | Reflex frame-limit/Boost, FG Auto/Off/multiplier/menu/retention, and DXGI SyncInterval/ALLOW_TEARING policies can change live; selected interception options are acquisition-time only. |
 
+### Hotkeys
+
+**Enable Hotkeys** (below Attach) starts unchecked every launch. Checking it registers Ctrl+Alt+1 through Ctrl+Alt+6 (number row) as global Windows hotkeys for this controller session. Unchecking it or closing ReflexProbe unregisters them; no keyboard polling or keyboard hooks are used. If any registration fails, all registrations are rolled back and the checkbox is cleared.
+
+Ctrl+Alt+1 disables the FG multiplier override (it does not force native FG Off). Ctrl+Alt+2 through Ctrl+Alt+6 check Override FG Multiplier and select the corresponding multiplier. If the GUI policy controls cannot be edited, the shortcut does nothing. The same GUI notifications and policy update path are used as manual edits; live changes apply on the next game SetOptions call. The shortcuts are global while enabled, including outside the target window.
+
 ### NVIDIA Reflex probing
 
 | Capability | Behavior |

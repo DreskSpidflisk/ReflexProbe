@@ -42,6 +42,9 @@ constexpr int kPresentationGroupHeight = 56;
 constexpr int kRuntimeTop = kPresentationGroupTop + kPresentationGroupHeight + 4;
 constexpr int kStatusHeadingTop = 408;
 constexpr int kAcquisitionStatusGap = 8;
+constexpr int kFgHotkeyBase = 0x4000;
+constexpr int kFgHotkeyCount = 6;
+int g_registeredFgHotkeys = 0;
 
 bool IsSelectedGameExecutableValid()
 {
@@ -350,6 +353,77 @@ void ApplyFgPolicyToShared()
         : (policy.retainResourcesWhenOff
             ? L"FG policy: resource-retention override forced On (retained VRAM possible while Off)."
             : L"FG policy: resource-retention override forced Off."));
+}
+
+void UnregisterFgHotkeys(HWND window)
+{
+    while (g_registeredFgHotkeys > 0) {
+        UnregisterHotKey(window, kFgHotkeyBase + g_registeredFgHotkeys);
+        --g_registeredFgHotkeys;
+    }
+}
+
+void SetFgHotkeysEnabled(HWND window, bool enabled)
+{
+    if (!enabled) {
+        UnregisterFgHotkeys(window);
+        return;
+    }
+    if (g_registeredFgHotkeys == kFgHotkeyCount)
+        return;
+
+    for (int multiplier = 1; multiplier <= kFgHotkeyCount; ++multiplier) {
+        if (!RegisterHotKey(window, kFgHotkeyBase + multiplier,
+                MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+                static_cast<UINT>('0' + multiplier))) {
+            const DWORD error = GetLastError();
+            UnregisterFgHotkeys(window);
+            Button_SetCheck(g_app.enableHotkeys, BST_UNCHECKED);
+            wchar_t line[160]{};
+            swprintf_s(line,
+                L"Hotkeys not enabled: Ctrl+Alt+%d registration failed (%lu).",
+                multiplier, error);
+            AppendStatusLine(line);
+            return;
+        }
+        ++g_registeredFgHotkeys;
+    }
+}
+
+void ApplyFgMultiplierHotkey(HWND window, int multiplier)
+{
+    if (g_registeredFgHotkeys != kFgHotkeyCount ||
+        !g_app.enableHotkeys || Button_GetCheck(g_app.enableHotkeys) != BST_CHECKED ||
+        !g_app.fgMultiplierOverride || !IsWindowEnabled(g_app.fgMultiplierOverride))
+        return;
+
+    const bool wasChecked = Button_GetCheck(g_app.fgMultiplierOverride) == BST_CHECKED;
+    if (multiplier == 1) {
+        if (!wasChecked)
+            return;
+        Button_SetCheck(g_app.fgMultiplierOverride, BST_UNCHECKED);
+    } else {
+        if (!g_app.fgMultiplierChoice ||
+            (wasChecked && !IsWindowEnabled(g_app.fgMultiplierChoice)))
+            return;
+        const int index = multiplier - 2;
+        const LRESULT previous = SendMessageW(g_app.fgMultiplierChoice, CB_GETCURSEL, 0, 0);
+        if (wasChecked && previous == index)
+            return;
+        if (SendMessageW(g_app.fgMultiplierChoice, CB_SETCURSEL, index, 0) == CB_ERR)
+            return;
+        Button_SetCheck(g_app.fgMultiplierOverride, BST_CHECKED);
+        if (wasChecked) {
+            SendMessageW(window, WM_COMMAND, MAKEWPARAM(IDC_FG_MULTIPLIER_CHOICE, CBN_SELCHANGE),
+                reinterpret_cast<LPARAM>(g_app.fgMultiplierChoice));
+            return;
+        }
+    }
+
+    // Use the existing checkbox notification for both a changed check state
+    // and the selected multiplier; publish the final GUI state once.
+    SendMessageW(window, WM_COMMAND, MAKEWPARAM(IDC_FG_MULTIPLIER_OVERRIDE, BN_CLICKED),
+        reinterpret_cast<LPARAM>(g_app.fgMultiplierOverride));
 }
 
 void ApplyPolicyToShared(bool logFrameLimit, bool logBoost)
@@ -1181,6 +1255,12 @@ void LayoutControls(int clientWidth, int clientHeight)
         MoveWindow(g_app.watch, launchX, secondButtonY, buttonWidth, kAcquisitionButtonHeight, TRUE);
     if (g_app.attach)
         MoveWindow(g_app.attach, attachX, runtimeY, attachWidth, kAcquisitionButtonHeight, TRUE);
+    if (g_app.enableHotkeys) {
+        constexpr int hotkeyHeight = 22;
+        MoveWindow(g_app.enableHotkeys, attachX,
+            secondButtonY + (kAcquisitionButtonHeight - hotkeyHeight) / 2,
+            MeasureInlineCheckboxWidth(g_app.enableHotkeys), hotkeyHeight, TRUE);
+    }
 
     // Measure representative active captions; narrow windows use three rows.
     const int stateWidth = launchX - kMargin - kAcquisitionStatusGap;
@@ -1512,6 +1592,13 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_ATTACH), g_app.instance, nullptr);
         SetChildFont(g_app.attach, font);
 
+        g_app.enableHotkeys = CreateWindowExW(0, L"BUTTON", L"Enable Hotkeys",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_ENABLE_HOTKEYS),
+            g_app.instance, nullptr);
+        SetChildFont(g_app.enableHotkeys, font);
+        Button_SetCheck(g_app.enableHotkeys, BST_UNCHECKED);
+
         g_app.currentState = CreateWindowExW(0, L"STATIC",
             L"Reflex: Unknown | Limit: Unknown",
             WS_CHILD | WS_VISIBLE,
@@ -1737,6 +1824,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case IDC_WATCH:
             ToggleWatchAndInject();
             return 0;
+        case IDC_ENABLE_HOTKEYS:
+            if (HIWORD(wParam) == BN_CLICKED)
+                SetFgHotkeysEnabled(window, Button_GetCheck(g_app.enableHotkeys) == BST_CHECKED);
+            return 0;
         case IDC_ATTACH:
             AttachToRunningTarget();
             return 0;
@@ -1761,6 +1852,13 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         break;
 
+    case WM_HOTKEY:
+        if (wParam > kFgHotkeyBase && wParam <= kFgHotkeyBase + kFgHotkeyCount) {
+            ApplyFgMultiplierHotkey(window, static_cast<int>(wParam - kFgHotkeyBase));
+            return 0;
+        }
+        break;
+
     case WM_TIMER:
         if (wParam == kPollTimer) {
             PollSharedState();
@@ -1777,6 +1875,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
 
     case WM_DESTROY:
+        UnregisterFgHotkeys(window);
         KillTimer(window, kPollTimer);
         KillTimer(window, kWatchTimer);
         if (g_app.gamePath && g_app.gamePathOriginalProc) {
