@@ -35,9 +35,11 @@
   <ItemGroup>
     <ClCompile Include="PrivateInputStorage.cpp" />
     <ClCompile Include="StorageTest.cpp" />
+    <ClCompile Include="TextureClearTest.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="PrivateInputStorage.h" />
+    <ClInclude Include="TextureClearTest.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

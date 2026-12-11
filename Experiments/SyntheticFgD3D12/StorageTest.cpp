@@ -1,4 +1,5 @@
 #include "PrivateInputStorage.h"
+#include "TextureClearTest.h"
 #include <dxgi1_4.h>
 #include <cstdio>
 
@@ -100,6 +101,7 @@ int main()
     ok &= Check(hr == E_INVALIDARG && storage.depth.Get() == oldDepth &&
         storage.motion.Get() == oldMotion, "occupied storage is not replaced");
 
-    // No commands have been submitted; both resources can be released now.
+    ok &= RunTextureClearTest(*device.Get());
+
     return ok ? 0 : 1;
 }

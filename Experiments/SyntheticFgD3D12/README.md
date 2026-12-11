@@ -24,7 +24,7 @@ From an x64 Native Tools Command Prompt for Visual Studio 2022, in this
 directory:
 
 ```bat
-cl /nologo /std:c++17 /EHsc /W4 /WX PrivateInputStorage.cpp StorageTest.cpp /Fe:StorageTest.exe /link d3d12.lib dxgi.lib
+cl /nologo /std:c++17 /EHsc /W4 /WX PrivateInputStorage.cpp StorageTest.cpp TextureClearTest.cpp /Fe:StorageTest.exe /link d3d12.lib dxgi.lib
 StorageTest.exe
 ```
 
@@ -32,8 +32,14 @@ The test creates its own D3D12 WARP device, not a game device, and checks
 descriptor rejection, successful allocation, and unchanged output on
 invalid requests. It requires a Windows SDK and D3D12 support. WARP tests
 ordinary D3D12 storage semantics only; this is not an NVIDIA FG test.
-No command list or queue work occurs. Do not infer initialized contents
-or safe GPU consumption from allocation success.
+The allocation test alone does not establish initialized contents or safe GPU consumption.
+A separate test-only clear experiment creates its own depth/RTV-capable textures,
+records clear and copy commands, waits for its own fence, and checks all motion
+texels via readback. Depth clear completion is observed but depth contents are
+not independently read back. The storage component remains unchanged. This
+second experiment is not yet build- or runtime-verified. See Microsoft Learn
+[resource states](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_resource_states)
+and [CopyTextureRegion](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-copytextureregion).
 
 ## Recorded allocation baseline
 
