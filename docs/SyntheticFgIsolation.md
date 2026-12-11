@@ -4,7 +4,7 @@ Status: optional DLL module on `experiment/synthetic-fg-ds2-core`.
 .97 (protocol 31) restored the .92 frame-tag logic and is runtime-validated
 on Death Stranding 2 (2026-12-11). .98 (protocol 32) adds the legacy
 slSetTag path for Cyberpunk 2077 and Deadzone: Rogue plus Keep Reflex On;
-source-checked only. See [Implementation](#implementation-97) and
+runtime-validated on both (2026-12-11). See [Implementation](#implementation-97) and
 [Legacy tags](#legacy-tags-98).
 Baseline: main at `5a4197b` (.96, protocol 30); standalone resource
 validation on `experiment/synthetic-fg-d3d12`
@@ -139,8 +139,7 @@ byte-for-byte; the active copies live in `Injected/SyntheticFg/`.
 3. Implement the dependency boundary and restore the module and checkbox
    (.97, complete).
 4. DS2 runtime validation against the .81 evidence (complete, .97).
-5. Legacy slSetTag path for Cyberpunk and Deadzone (.98, source-checked;
-   Windows build and runtime outstanding).
+5. Legacy slSetTag path for Cyberpunk and Deadzone (.98, complete).
 6. Other D3D12 titles, Vulkan and dynamic resolution later, each as
    separately removable work.
 
@@ -235,8 +234,21 @@ need not be full-size; tag order is depth, MV, HUDless for both.
 Not covered: the initial Deadzone main menu, where the game requests Off
 before any native activation (.74); nothing native to learn from yet.
 
-Suggested tests: Cyberpunk menus/map; Deadzone with GetState interception
-on, as in .74. The log shows which legacy path was selected.
+Validation (.98, 2026-12-11, State changes logs):
+
+- Cyberpunk 2077 (GOG, Watch, GetState not wrapped): token style selected
+  on the first native frames; private pair 1280x720. Every forced-Off
+  interval went Active and every native return to Ready, including about
+  4.5 minutes of continuous forced Off; 2X/4X switched live. Reflex was
+  never requested Off. Tester: works well; heavy smearing on fast map
+  scrolls and slightly heavier mouse at 4X, as expected from zero motion.
+- Deadzone: Rogue (Steam, Watch, GetState wrapped, After success): token
+  style selected after the first native On. Menu intervals went Active;
+  each game Reflex Off request alongside FG Off was forwarded On + Boost.
+  Two forced-Off intervals without intervention coincide with alt-tab,
+  where the game asks FG Off but, apparently, keeps its own inputs.
+- Deadzone startup: the game applies neither its saved FG nor its Reflex
+  setting (both Off) until a graphics setting changes; left as is.
 
 Keep commits granular. Do not merge to main without separate approval.
 Source review is not compilation, and compilation is not runtime validation.
