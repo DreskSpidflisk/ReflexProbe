@@ -51,8 +51,10 @@
   <ItemGroup Condition="'$(ReflexProbeSyntheticFg)'=='true'">
     <ClCompile Include="SyntheticFg\SyntheticFg.cpp" />
     <ClCompile Include="SyntheticFg\FrameTagContinuity.cpp" />
+    <ClCompile Include="SyntheticFg\LegacyTagContinuity.cpp" />
     <ClCompile Include="SyntheticFg\FgPrivateTextures.cpp" />
     <ClInclude Include="SyntheticFg\FrameTagContinuity.h" />
+    <ClInclude Include="SyntheticFg\LegacyTagContinuity.h" />
     <ClInclude Include="SyntheticFg\FgPrivateTextures.h" />
   </ItemGroup>
   <Target Name="CheckReflexProbeDependencies" BeforeTargets="PrepareForBuild">

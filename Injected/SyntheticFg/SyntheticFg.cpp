@@ -14,6 +14,7 @@
 // extra interception, allocation, GPU work or status publication.
 #include "../FgInputHooks.h"
 #include "FrameTagContinuity.h"
+#include "LegacyTagContinuity.h"
 
 namespace SyntheticFg {
 namespace {
@@ -28,7 +29,8 @@ void PublishStatus(uint32_t status, uint32_t, uint32_t, uint32_t hr,
 {
     if (!g_shared)
         return;
-    if (status == ContinuitySequential || status == ContinuityBatched) {
+    if (status == ContinuitySequential || status == ContinuityBatched ||
+        status == ContinuityLegacyTags || status == ContinuityLegacyTokens) {
         InterlockedExchange(&g_shared->continuityPath, static_cast<LONG>(status));
         return;
     }
@@ -56,23 +58,44 @@ uint32_t Initialize(SharedState* shared)
     FrameTagContinuity::SetStatusSink(&PublishStatus);
     FrameTagContinuity::SetSuccessSink(&PublishSuccess);
     FrameTagContinuity::Initialize(enabled);
+    LegacyTagContinuity::Initialize(enabled, &PublishStatus, &PublishSuccess);
     if (!enabled)
         return 0;
     InterlockedExchange(&shared->continuityStatus, ContinuityWaiting);
-    // The same APIs the .92 integration selected without tracing.
+    // Frame-based tags (the .92 selection) plus the legacy slSetTag path:
+    // a game uses one or the other, and each module ignores the other's.
     return (1u << FgInputConstants) | (1u << FgInputTagForFrame) |
-        (1u << FgInputFeatureLoaded);
+        (1u << FgInputFeatureLoaded) | (1u << FgInputTag) | (1u << FgInputFrameToken);
 }
 
 void SetOptions(const FgEventData& data, sl::Result result)
 {
     FrameTagContinuity::ObserveOptions(data, result);
+    LegacyTagContinuity::ObserveOptions(data, result);
 }
 
 void Constants(const sl::Constants& values, uint32_t viewport, uint32_t frame,
                sl::Result result)
 {
     FrameTagContinuity::ObserveConstants(values, viewport, frame, result);
+    LegacyTagContinuity::ObserveConstants(values, viewport, frame, result);
+}
+
+void Tag(const sl::ViewportHandle& viewport, const sl::ResourceTag* tags, uint32_t count,
+         const FgInputData&, sl::Result result)
+{
+    LegacyTagContinuity::ObserveTag(static_cast<uint32_t>(viewport), tags, count, result);
+}
+
+void NewFrameToken(bool explicitIndex, uint32_t requested, const sl::FrameToken* token,
+                sl::Result result)
+{
+    LegacyTagContinuity::ObserveToken(explicitIndex, requested, token, result);
+}
+
+void GetState(uint32_t viewport, sl::Result result)
+{
+    LegacyTagContinuity::ObserveState(viewport, result);
 }
 
 void TagForFrame(FgInputHooks::TagForFrameFn* real, const sl::FrameToken& frame,
@@ -94,11 +117,12 @@ void TagForFrame(FgInputHooks::TagForFrameFn* real, const sl::FrameToken& frame,
 void FeatureUnloaded()
 {
     FrameTagContinuity::OnUnload();
+    LegacyTagContinuity::OnUnload();
 }
 
 const FgInputHooks::InputObserver kObserver = {
     &Initialize, &SetOptions, &Constants, &TagForFrame, &FeatureUnloaded,
-    nullptr, nullptr, nullptr
+    &Tag, &NewFrameToken, &GetState
 };
 // Dynamic initialization registers the observer before DllMain runs.
 const bool g_registered = FgInputHooks::RegisterInputObserver(&kObserver);
