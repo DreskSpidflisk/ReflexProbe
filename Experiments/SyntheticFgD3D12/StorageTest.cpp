@@ -103,7 +103,9 @@ int main()
     ok &= Check(hr == E_INVALIDARG && storage.depth.Get() == oldDepth &&
         storage.motion.Get() == oldMotion, "occupied storage is not replaced");
 
-    ok &= RunTextureClearTest(*device.Get());
+    ok &= Check(storage.depthViews.Get() && storage.motionViews.Get(),
+        "private clear views allocated");
+    ok &= RunTextureClearTest(*device.Get(), storage);
 
     return ok ? 0 : 1;
 }

@@ -4,11 +4,13 @@ This directory is intentionally outside both ReflexProbe Visual Studio
 projects. It owns no process acquisition, interception, Streamline calls,
 or live configuration. It is independently removable.
 
-The initial component validates a narrow pair of texture descriptions and
-allocates private, uninitialized storage on an application-provided
-D3D12 device. It does not fill either texture, create views, perform GPU
-synchronization, or generate frames. The chosen format pair is the
-historically observed DS2 pair, not a universal DLSS FG requirement.
+The component validates a narrow pair of texture descriptions, allocates
+private storage and owns one depth-stencil view and one render-target view.
+The owning application supplies the device and direct command list.
+Recording a clear returns both textures to COMMON; the caller owns
+submission, completion and resource lifetime. Allocation alone does not
+initialize the textures. The initial format pair is not a universal
+DLSS FG requirement.
 
 ## Local test
 
@@ -33,13 +35,10 @@ descriptor rejection, successful allocation, and unchanged output on
 invalid requests. It requires a Windows SDK and D3D12 support. WARP tests
 ordinary D3D12 storage semantics only; this is not an NVIDIA FG test.
 The allocation test alone does not establish initialized contents or safe GPU consumption.
-A separate test-only clear experiment creates its own depth/RTV-capable textures,
-records clear and copy commands, waits for its own fence, and checks all motion
-texels via readback. The original clear test passed as recorded below. The next
-revision also reads the complete depth plane and checks each float against a
-nontrivial exactly representable clear value (0.625). The stencil plane is not
-read back. The storage component remains unchanged. Depth readback passed the
-Windows test recorded below. See the [planar depth/stencil specification](https://github.com/microsoft/DirectX-Specs/blob/master/d3d/PlanarDepthStencilDDISpec.md)
+The test now clears and reads back the same pair allocated by the storage
+component, at 1280 x 720. It verifies both planes of interest (motion and
+depth, not stencil), and waits on its own fence. The consolidated code
+has not yet been built or run. See the [planar depth/stencil specification](https://github.com/microsoft/DirectX-Specs/blob/master/d3d/PlanarDepthStencilDDISpec.md)
 and Microsoft Learn
 [resource states](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_resource_states)
 and [CopyTextureRegion](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-copytextureregion).

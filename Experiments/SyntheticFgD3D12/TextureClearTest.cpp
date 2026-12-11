@@ -15,21 +15,6 @@ static bool CheckHr(HRESULT hr, const char* operation)
     return true;
 }
 
-static D3D12_RESOURCE_DESC Texture(DXGI_FORMAT format, D3D12_RESOURCE_FLAGS flags)
-{
-    D3D12_RESOURCE_DESC desc{};
-    desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    desc.Width = 128;
-    desc.Height = 72;
-    desc.DepthOrArraySize = 1;
-    desc.MipLevels = 1;
-    desc.Format = format;
-    desc.SampleDesc.Count = 1;
-    desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-    desc.Flags = flags;
-    return desc;
-}
-
 static D3D12_HEAP_PROPERTIES Heap(D3D12_HEAP_TYPE type)
 {
     D3D12_HEAP_PROPERTIES heap{};
@@ -39,43 +24,15 @@ static D3D12_HEAP_PROPERTIES Heap(D3D12_HEAP_TYPE type)
     return heap;
 }
 
-bool RunTextureClearTest(ID3D12Device& device)
+bool RunTextureClearTest(ID3D12Device& device,
+    const SyntheticFgD3D12::PrivateInputStorage& storage)
 {
-    // Test-only resources. Keep this separate from the storage component
-    // until their initialization and lifetime requirements are validated.
-    const auto depthDesc = Texture(DXGI_FORMAT_R32G8X24_TYPELESS,
-        D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
-    const auto motionDesc = Texture(DXGI_FORMAT_R16G16_FLOAT,
-        D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
-    const auto defaultHeap = Heap(D3D12_HEAP_TYPE_DEFAULT);
-    ComPtr<ID3D12Resource> depth, motion;
-    if (!CheckHr(device.CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE,
-            &depthDesc, D3D12_RESOURCE_STATE_DEPTH_WRITE, nullptr,
-            IID_PPV_ARGS(depth.GetAddressOf())), "create test depth") ||
-        !CheckHr(device.CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE,
-            &motionDesc, D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr,
-            IID_PPV_ARGS(motion.GetAddressOf())), "create test motion"))
+    ID3D12Resource* const depth = storage.depth.Get();
+    ID3D12Resource* const motion = storage.motion.Get();
+    if (!depth || !motion)
         return false;
-
-    D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
-    heapDesc.NumDescriptors = 1;
-    heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
-    ComPtr<ID3D12DescriptorHeap> dsvHeap, rtvHeap;
-    if (!CheckHr(device.CreateDescriptorHeap(&heapDesc,
-            IID_PPV_ARGS(dsvHeap.GetAddressOf())), "create DSV heap"))
-        return false;
-    heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-    if (!CheckHr(device.CreateDescriptorHeap(&heapDesc,
-            IID_PPV_ARGS(rtvHeap.GetAddressOf())), "create RTV heap"))
-        return false;
-
-    const auto dsv = dsvHeap->GetCPUDescriptorHandleForHeapStart();
-    const auto rtv = rtvHeap->GetCPUDescriptorHandleForHeapStart();
-    D3D12_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
-    dsvDesc.Format = DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
-    dsvDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
-    device.CreateDepthStencilView(depth.Get(), &dsvDesc, dsv);
-    device.CreateRenderTargetView(motion.Get(), nullptr, rtv);
+    const auto depthDesc = depth->GetDesc();
+    const auto motionDesc = motion->GetDesc();
 
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
     UINT rows = 0;
@@ -142,21 +99,20 @@ bool RunTextureClearTest(ID3D12Device& device)
             IID_PPV_ARGS(fence.GetAddressOf())), "create fence"))
         return false;
 
-    const float zero[4]{};
-    constexpr float expectedDepth = 0.625f; // exactly representable, nontrivial value
-    list->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL,
-        expectedDepth, 0, 0, nullptr);
-    list->ClearRenderTargetView(rtv, zero, 0, nullptr);
+    constexpr float expectedDepth = 0.625f;
+    if (!CheckHr(SyntheticFgD3D12::RecordInputClear(*list.Get(), storage, expectedDepth),
+            "record initial clear"))
+        return false;
     D3D12_RESOURCE_BARRIER barrier{};
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    barrier.Transition.pResource = motion.Get();
+    barrier.Transition.pResource = motion;
     barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON;
     barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
     list->ResourceBarrier(1, &barrier);
 
     D3D12_TEXTURE_COPY_LOCATION src{}, dst{};
-    src.pResource = motion.Get();
+    src.pResource = motion;
     src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     src.SubresourceIndex = 0;
     dst.pResource = readback.Get();
@@ -164,15 +120,23 @@ bool RunTextureClearTest(ID3D12Device& device)
     dst.PlacedFootprint = footprint;
     list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
     // Copy the complete depth plane, leaving the stencil plane unexamined.
-    barrier.Transition.pResource = depth.Get();
+    barrier.Transition.pResource = depth;
     barrier.Transition.Subresource = 0;
-    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_DEPTH_WRITE;
+    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON;
     barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
     list->ResourceBarrier(1, &barrier);
-    src.pResource = depth.Get();
+    src.pResource = depth;
     dst.pResource = depthReadback.Get();
     dst.PlacedFootprint = depthFootprint;
     list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+
+    // Restore both copied subresources to their original COMMON state.
+    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
+    list->ResourceBarrier(1, &barrier);
+    barrier.Transition.pResource = motion;
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    list->ResourceBarrier(1, &barrier);
 
     if (!CheckHr(list->Close(), "close clear/copy list"))
         return false;
