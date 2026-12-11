@@ -40,7 +40,6 @@ constexpr int kPresentationGroupTop = 277;
 constexpr int kPresentationGroupHeight = 56;
 // 64 pixels accommodate two acquisition rows or four narrow status rows.
 constexpr int kRuntimeTop = kPresentationGroupTop + kPresentationGroupHeight + 4;
-constexpr int kRuntimeHeight = 2 * kAcquisitionButtonHeight + kAcquisitionGap;
 constexpr int kStatusHeadingTop = 408;
 constexpr int kAcquisitionStatusGap = 8;
 
@@ -1210,18 +1209,20 @@ void LayoutControls(int clientWidth, int clientHeight)
     constexpr int dividerWidth = 2;
     const bool twoColumns = stateWidth >= leftMin + rightMin + 2 * dividerGap + dividerWidth;
     if (twoColumns) {
-        const int extra = stateWidth - leftMin - rightMin - 2 * dividerGap - dividerWidth;
-        const int leftWidth = leftMin + extra / 2;
+        // Keep related status fields together; spare width belongs between
+        // the status block and the acquisition controls, not inside the block.
+        const int leftWidth = leftMin;
         const int rightX = kMargin + leftWidth + 2 * dividerGap + dividerWidth;
-        const int rightWidth = kMargin + stateWidth - rightX;
-        const int firstY = runtimeY + (kAcquisitionButtonHeight - 16) / 2;
-        const int secondY = secondButtonY + (kAcquisitionButtonHeight - 16) / 2;
+        const int rightWidth = rightMin;
+        constexpr int statusRowHeight = 16;
+        const int firstY = runtimeY + (kAcquisitionButtonHeight - statusRowHeight) / 2;
+        const int secondY = firstY + statusRowHeight;
         MoveWindow(g_app.currentState, kMargin, firstY, leftWidth, 16, TRUE);
         MoveWindow(g_app.fgState, kMargin, secondY, leftWidth, 16, TRUE);
         MoveWindow(g_app.presentState, rightX, firstY, rightWidth, 16, TRUE);
         MoveWindow(g_app.syntheticState, rightX, secondY, rightWidth, 16, TRUE);
         MoveWindow(g_app.stateDivider, kMargin + leftWidth + dividerGap,
-            runtimeY + 2, dividerWidth, kRuntimeHeight - 4, TRUE);
+            firstY, dividerWidth, 2 * statusRowHeight, TRUE);
         ShowWindow(g_app.stateDivider, SW_SHOWNA);
     } else {
         MoveWindow(g_app.currentState, kMargin, runtimeY, stateWidth, 16, TRUE);
@@ -1238,7 +1239,7 @@ void LayoutControls(int clientWidth, int clientHeight)
     const int inventoryX = kMargin + headingWidth + kPolicyGap;
     const int inventoryWidth = 152;
     if (g_app.statusLabel)
-        MoveWindow(g_app.statusLabel, kMargin, headingY, headingWidth, 20, TRUE);
+        MoveWindow(g_app.statusLabel, kMargin, headingY - 3, headingWidth, 24, TRUE);
     if (g_app.wrappedInventory)
         MoveWindow(g_app.wrappedInventory, inventoryX, headingY - 3,
             inventoryWidth, 24, TRUE);
@@ -1557,7 +1558,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             WS_CHILD | SS_ETCHEDVERT, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
 
         g_app.statusLabel = CreateWindowExW(0, L"STATIC", L"Status / API Requests",
-            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
+            WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
         SetChildFont(g_app.statusLabel, font);
 
         g_app.wrappedInventory = CreateWindowExW(0, L"BUTTON", L"0 Functions Wrapped \x25BE",
