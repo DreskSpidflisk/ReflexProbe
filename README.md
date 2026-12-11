@@ -42,7 +42,9 @@ Full measurements, exceptions, and per-game evidence: **[Test findings](docs/Tes
 
 ### Status text zoom
 
-Hold Ctrl and scroll the mouse wheel over the Status / API requests log to adjust its font in 10-percentage-point steps (70%–200%). Click the percentage button to restore 100%, the original Windows fixed-pitch stock font. Other percentages request the same font at a scaled size; Windows may round raster font sizes. Normal scrolling is unchanged, and the selection lasts for the current controller session, including capture mode, Clear and Word Wrap changes. No global hotkey or capture setting is involved.
+Hold Ctrl and scroll the mouse wheel over the Status / API requests log to adjust its font in 10-percentage-point steps (70%–200%). Click the percentage button to restore 100% (13-pixel Go Mono). The regular Go Mono 2.010 font is embedded in the controller and registered privately in memory; no installation or additional runtime files are required. If font registration or initial face selection fails, the original Windows fixed-pitch stock font is used instead. GDI rounds requested font sizes to whole pixels. Normal scrolling is unchanged, and the selection lasts for the current controller session, including capture mode, Clear and Word Wrap changes. No global hotkey or capture setting is involved.
+
+Go Mono is distributed under its [BSD license](Controller/Fonts/Go-Mono-LICENSE.txt), included unmodified from [upstream Go fonts 2.010](https://github.com/golang/image/tree/41969df76e82aeec85fa3821b1e24955ea993001/font/gofont/ttfs). The full notice is also embedded in ReflexProbe.exe and available via **Go Mono license...** in the title-bar system menu.
 
 ### Hotkeys
 

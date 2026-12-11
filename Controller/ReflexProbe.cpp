@@ -1,4 +1,5 @@
 #include "ControllerInternal.h"
+#include "ResourceIds.h"
 #include "../Common/Version.h"
 
 #include <windowsx.h>
@@ -1745,6 +1746,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             WS_CHILD | WS_VISIBLE | WS_DISABLED | SS_ETCHEDFRAME,
             0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
 
+        InitializeStatusFont();
+        if (HMENU menu = GetSystemMenu(window, FALSE)) {
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(menu, MF_STRING, IDM_STATUS_FONT_LICENSE, L"Go Mono license...");
+        }
         RecreateStatusControl(true);
         ResetCurrentEffectiveState();
 
@@ -1954,6 +1960,13 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         break;
 
+    case WM_SYSCOMMAND:
+        if ((wParam & 0xFFF0u) == IDM_STATUS_FONT_LICENSE) {
+            ShowStatusFontLicense();
+            return 0;
+        }
+        break;
+
     case WM_CLOSE:
         DestroyWindow(window);
         return 0;
@@ -1976,10 +1989,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 
     case WM_NCDESTROY:
         // The child EDIT has been destroyed; it no longer references this font.
-        if (g_app.statusZoomFont) {
-            DeleteObject(g_app.statusZoomFont);
-            g_app.statusZoomFont = nullptr;
-        }
+        ReleaseStatusFont();
         break;
     }
 

@@ -238,7 +238,8 @@ struct AppState {
     HWND statusZoom = nullptr;
     HWND status = nullptr;
     WNDPROC statusOriginalProc = nullptr;
-    HFONT statusZoomFont = nullptr; // Owned only when zoomed away from 100%.
+    HFONT statusZoomFont = nullptr; // Owned whenever a custom font is selected.
+    HANDLE statusFontResource = nullptr;
     int statusZoomPercent = 100;
     int statusWheelRemainder = 0;
 
@@ -334,6 +335,9 @@ void AppendStatusLine(const wchar_t* text);
 void RecreateStatusControl(bool wordWrap);
 bool HandleStatusZoomWheel(WPARAM wParam, LPARAM lParam);
 void ResetStatusZoom();
+void InitializeStatusFont();
+void ReleaseStatusFont();
+void ShowStatusFontLicense();
 
 const wchar_t* PathFileName(const wchar_t* path);
 void PathDirectory(const wchar_t* path, wchar_t* out, size_t outCount);

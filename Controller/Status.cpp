@@ -1,8 +1,10 @@
 #include "ControllerInternal.h"
+#include "ResourceIds.h"
 
 #include <windowsx.h>
 #include <wchar.h>
 #include <stdio.h>
+#include <string>
 
 namespace ReflexProbeController {
 
@@ -314,21 +316,39 @@ constexpr int kMinStatusZoom = 70;
 constexpr int kMaxStatusZoom = 200;
 constexpr int kStatusZoomStep = 10;
 
+HFONT CreateStatusFont(int percent)
+{
+    LOGFONTW description{};
+    if (GetObjectW(DefaultStatusFont(), static_cast<int>(sizeof(description)),
+            &description) != static_cast<int>(sizeof(description)))
+        return nullptr;
+
+    if (g_app.statusFontResource) {
+        // A 13-pixel em at 100%, with normal proportional scaling of the
+        // fixed-pitch glyphs. Do not inherit the raster font's explicit width.
+        description.lfHeight = -MulDiv(13, percent, 100);
+        description.lfWidth = 0;
+        description.lfWeight = FW_NORMAL;
+        description.lfCharSet = DEFAULT_CHARSET;
+        description.lfOutPrecision = OUT_TT_ONLY_PRECIS;
+        description.lfQuality = DEFAULT_QUALITY;
+        description.lfPitchAndFamily = FIXED_PITCH | FF_MODERN;
+        wcscpy_s(description.lfFaceName, L"Go Mono");
+    } else {
+        description.lfHeight = MulDiv(description.lfHeight, percent, 100);
+        description.lfWidth = MulDiv(description.lfWidth, percent, 100);
+    }
+    return CreateFontIndirectW(&description);
+}
+
 void SetStatusZoom(int percent)
 {
     if (!g_app.status || percent == g_app.statusZoomPercent)
         return;
 
     HFONT newFont = nullptr;
-    if (percent != 100) {
-        LOGFONTW description{};
-        if (GetObjectW(DefaultStatusFont(), static_cast<int>(sizeof(description)),
-                &description) != static_cast<int>(sizeof(description)))
-            return;
-        // Retain the original fixed-pitch face; GDI may round raster sizes.
-        description.lfHeight = MulDiv(description.lfHeight, percent, 100);
-        description.lfWidth = MulDiv(description.lfWidth, percent, 100);
-        newFont = CreateFontIndirectW(&description);
+    if (g_app.statusFontResource || percent != 100) {
+        newFont = CreateStatusFont(percent);
         if (!newFont)
             return;
     }
@@ -359,6 +379,72 @@ void SetStatusZoom(int percent)
 }
 
 } // namespace
+
+void InitializeStatusFont()
+{
+    const HRSRC resource = FindResourceW(g_app.instance,
+        MAKEINTRESOURCEW(IDR_STATUS_FONT), RT_RCDATA);
+    if (!resource)
+        return;
+    const DWORD size = SizeofResource(g_app.instance, resource);
+    const HGLOBAL loaded = LoadResource(g_app.instance, resource);
+    void* bytes = loaded ? LockResource(loaded) : nullptr;
+    if (!bytes || !size)
+        return;
+
+    DWORD count = 0;
+    g_app.statusFontResource = AddFontMemResourceEx(bytes, size, nullptr, &count);
+    if (!g_app.statusFontResource)
+        return;
+
+    g_app.statusZoomFont = CreateStatusFont(100);
+    // CreateFontIndirect can silently substitute another family. Verify the
+    // selected face once before adopting the embedded font.
+    bool correctFace = false;
+    HDC dc = GetDC(g_app.window);
+    if (dc) {
+        if (g_app.statusZoomFont) {
+            HGDIOBJ previous = SelectObject(dc, g_app.statusZoomFont);
+            if (previous && previous != HGDI_ERROR) {
+                wchar_t face[LF_FACESIZE]{};
+                correctFace = GetTextFaceW(dc, LF_FACESIZE, face) > 0 &&
+                    _wcsicmp(face, L"Go Mono") == 0;
+                SelectObject(dc, previous);
+            }
+        }
+        ReleaseDC(g_app.window, dc);
+    }
+    if (!correctFace)
+        ReleaseStatusFont();
+}
+
+void ReleaseStatusFont()
+{
+    if (g_app.statusZoomFont) {
+        DeleteObject(g_app.statusZoomFont);
+        g_app.statusZoomFont = nullptr;
+    }
+    if (g_app.statusFontResource) {
+        RemoveFontMemResourceEx(g_app.statusFontResource);
+        g_app.statusFontResource = nullptr;
+    }
+}
+
+void ShowStatusFontLicense()
+{
+    const HRSRC resource = FindResourceW(g_app.instance,
+        MAKEINTRESOURCEW(IDR_STATUS_FONT_LICENSE), RT_RCDATA);
+    if (!resource)
+        return;
+    const DWORD size = SizeofResource(g_app.instance, resource);
+    const HGLOBAL loaded = LoadResource(g_app.instance, resource);
+    const char* bytes = loaded ? static_cast<const char*>(LockResource(loaded)) : nullptr;
+    if (!bytes || !size)
+        return;
+    // The upstream notice is ASCII. RCDATA need not be null-terminated.
+    const std::string notice(bytes, size);
+    MessageBoxA(g_app.window, notice.c_str(), "Go Mono - License", MB_OK);
+}
 
 bool HandleStatusZoomWheel(WPARAM wParam, LPARAM lParam)
 {
