@@ -1121,14 +1121,14 @@ void LayoutControls(int clientWidth, int clientHeight)
             fgOffModeComboWidth, 90, TRUE);
         fgLowerX += fgOffModeComboWidth + fgLowerGap;
     }
-    if (g_app.fgGetState)
-        MoveWindow(g_app.fgGetState, fgLowerX, fgLowerY,
-            MeasureInlineCheckboxWidth(g_app.fgGetState), fgControlHeight, TRUE);
+    if (g_app.fgSyntheticInputs)
+        MoveWindow(g_app.fgSyntheticInputs, fgLowerX, fgLowerY,
+            MeasureInlineCheckboxWidth(g_app.fgSyntheticInputs), fgControlHeight, TRUE);
 
-    // Intervention and diagnostic controls belong inside the FG group.
+    // Keep intervention on the upper rows and observation on the third row.
     int fgThirdX = kMargin + 18;
     const int fgThirdY = kFgGroupTop + 82 + reflexExtraHeight;
-    const HWND thirdRow[] = {g_app.fgSyntheticInputs, g_app.fgInputTrace,
+    const HWND thirdRow[] = {g_app.fgGetState, g_app.fgInputTrace,
         g_app.fgDetailedDiagnosticsControl};
     for (HWND control : thirdRow) {
         if (!control) continue;
