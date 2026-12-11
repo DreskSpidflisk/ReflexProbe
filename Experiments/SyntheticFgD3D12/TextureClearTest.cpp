@@ -2,6 +2,7 @@
 #include <wrl/client.h>
 #include <cstdio>
 #include <cstdint>
+#include <cstring>
 
 using Microsoft::WRL::ComPtr;
 
@@ -102,6 +103,29 @@ bool RunTextureClearTest(ID3D12Device& device)
             IID_PPV_ARGS(readback.GetAddressOf())), "create readback buffer"))
         return false;
 
+    // Depth/stencil has distinct copy planes. Read plane 0 only, which
+    // contains 32-bit floating-point depth, not interleaved stencil data.
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT depthFootprint{};
+    UINT depthRows = 0;
+    UINT64 depthRowBytes = 0, depthTotalBytes = 0;
+    device.GetCopyableFootprints(&depthDesc, 0, 1, 0,
+        &depthFootprint, &depthRows, &depthRowBytes, &depthTotalBytes);
+    if (depthRows != depthDesc.Height || depthRowBytes != depthDesc.Width * sizeof(float) ||
+        !depthTotalBytes || depthTotalBytes == UINT64_MAX ||
+        (depthFootprint.Footprint.Format != DXGI_FORMAT_R32_TYPELESS &&
+         depthFootprint.Footprint.Format != DXGI_FORMAT_R32_FLOAT)) {
+        std::printf("FAIL: unexpected depth readback footprint (format %u, row bytes %llu)\n",
+            static_cast<unsigned>(depthFootprint.Footprint.Format),
+            static_cast<unsigned long long>(depthRowBytes));
+        return false;
+    }
+    buffer.Width = depthTotalBytes;
+    ComPtr<ID3D12Resource> depthReadback;
+    if (!CheckHr(device.CreateCommittedResource(&readbackHeap, D3D12_HEAP_FLAG_NONE,
+            &buffer, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+            IID_PPV_ARGS(depthReadback.GetAddressOf())), "create depth readback buffer"))
+        return false;
+
     D3D12_COMMAND_QUEUE_DESC queueDesc{};
     queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
     ComPtr<ID3D12CommandQueue> queue;
@@ -119,8 +143,9 @@ bool RunTextureClearTest(ID3D12Device& device)
         return false;
 
     const float zero[4]{};
+    constexpr float expectedDepth = 0.625f; // exactly representable, nontrivial value
     list->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL,
-        1.0f, 0, 0, nullptr);
+        expectedDepth, 0, 0, nullptr);
     list->ClearRenderTargetView(rtv, zero, 0, nullptr);
     D3D12_RESOURCE_BARRIER barrier{};
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -138,6 +163,17 @@ bool RunTextureClearTest(ID3D12Device& device)
     dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
     dst.PlacedFootprint = footprint;
     list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    // Copy the complete depth plane, leaving the stencil plane unexamined.
+    barrier.Transition.pResource = depth.Get();
+    barrier.Transition.Subresource = 0;
+    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_DEPTH_WRITE;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    list->ResourceBarrier(1, &barrier);
+    src.pResource = depth.Get();
+    dst.pResource = depthReadback.Get();
+    dst.PlacedFootprint = depthFootprint;
+    list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+
     if (!CheckHr(list->Close(), "close clear/copy list"))
         return false;
 
@@ -174,5 +210,29 @@ bool RunTextureClearTest(ID3D12Device& device)
     const D3D12_RANGE written{0, 0};
     readback->Unmap(0, &written);
     std::printf("%s: every motion texel is zero\n", allZero ? "PASS" : "FAIL");
-    return allZero;
+    mapped = nullptr;
+    const D3D12_RANGE depthReadRange{0, static_cast<SIZE_T>(depthTotalBytes)};
+    if (!CheckHr(depthReadback->Map(0, &depthReadRange, &mapped), "map depth readback"))
+        return false;
+    const auto* depthBytes = static_cast<const unsigned char*>(mapped);
+    bool allDepthMatches = true;
+    for (UINT y = 0; y < depthRows && allDepthMatches; ++y) {
+        const auto* row = depthBytes + depthFootprint.Offset +
+            static_cast<UINT64>(y) * depthFootprint.Footprint.RowPitch;
+        for (UINT64 x = 0; x < depthRowBytes; x += sizeof(float)) {
+            float value = 0.0f;
+            std::memcpy(&value, row + x, sizeof(value));
+            if (value != expectedDepth) {
+                std::printf("FAIL: depth mismatch at (%llu, %u): %.9g\n",
+                    static_cast<unsigned long long>(x / sizeof(float)), y,
+                    static_cast<double>(value));
+                allDepthMatches = false;
+                break;
+            }
+        }
+    }
+    depthReadback->Unmap(0, &written);
+    std::printf("%s: every depth texel matches clear value\n",
+        allDepthMatches ? "PASS" : "FAIL");
+    return allZero && allDepthMatches;
 }

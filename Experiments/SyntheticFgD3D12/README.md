@@ -35,9 +35,12 @@ ordinary D3D12 storage semantics only; this is not an NVIDIA FG test.
 The allocation test alone does not establish initialized contents or safe GPU consumption.
 A separate test-only clear experiment creates its own depth/RTV-capable textures,
 records clear and copy commands, waits for its own fence, and checks all motion
-texels via readback. Depth clear completion is observed but depth contents are
-not independently read back. The storage component remains unchanged. This
-second experiment passed the Windows test recorded below. See Microsoft Learn
+texels via readback. The original clear test passed as recorded below. The next
+revision also reads the complete depth plane and checks each float against a
+nontrivial exactly representable clear value (0.625). The stencil plane is not
+read back. The storage component remains unchanged. Depth readback is not yet
+build- or runtime-verified. See the [planar depth/stencil specification](https://github.com/microsoft/DirectX-Specs/blob/master/d3d/PlanarDepthStencilDDISpec.md)
+and Microsoft Learn
 [resource states](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_resource_states)
 and [CopyTextureRegion](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-copytextureregion).
 
