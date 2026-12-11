@@ -1,6 +1,7 @@
 #include "TextureClearTest.h"
 #include <wrl/client.h>
 #include <cstdio>
+#include <cstdint>
 
 using Microsoft::WRL::ComPtr;
 
