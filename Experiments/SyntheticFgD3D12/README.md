@@ -12,6 +12,14 @@ historically observed DS2 pair, not a universal DLSS FG requirement.
 
 ## Local test
 
+Open `ReflexProbe.sln`, select Debug x64 or Release x64, and explicitly build
+`SyntheticFgD3D12Test` in Solution Explorer. It is excluded from the default
+solution build and has no project references. Set it as the startup project
+to run or debug it, or run `bin\\x64\\<Configuration>\\SyntheticFgD3D12Test.exe`
+from the repository root.
+
+Alternatively:
+
 From an x64 Native Tools Command Prompt for Visual Studio 2022, in this
 directory:
 
@@ -28,4 +36,4 @@ No command list or queue work occurs. Do not infer initialized contents
 or safe GPU consumption from allocation success.
 
 The test has not yet been compiled or run on Windows by the author of
-this commit. No changes to the main solution or normal probe builds.
+this commit. The separate test project is listed in the solution; normal probe builds remain unchanged.

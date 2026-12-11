@@ -6,6 +6,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ReflexProbe", "Controller\R
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ReflexProbe64", "Injected\ReflexProbe64.vcxproj", "{D8623F64-7694-4CB2-AC1E-09C9B715A2B3}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "SyntheticFgD3D12Test", "Experiments\SyntheticFgD3D12\SyntheticFgD3D12Test.vcxproj", "{82F8A523-DC26-49E5-8AE6-3899F67E5AB8}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -20,6 +22,8 @@ Global
 		{D8623F64-7694-4CB2-AC1E-09C9B715A2B3}.Debug|x64.Build.0 = Debug|x64
 		{D8623F64-7694-4CB2-AC1E-09C9B715A2B3}.Release|x64.ActiveCfg = Release|x64
 		{D8623F64-7694-4CB2-AC1E-09C9B715A2B3}.Release|x64.Build.0 = Release|x64
+		{82F8A523-DC26-49E5-8AE6-3899F67E5AB8}.Debug|x64.ActiveCfg = Debug|x64
+		{82F8A523-DC26-49E5-8AE6-3899F67E5AB8}.Release|x64.ActiveCfg = Release|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
