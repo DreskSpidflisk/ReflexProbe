@@ -10,7 +10,7 @@
 namespace ReflexProbeProtocol {
 
 constexpr uint32_t kMagic = 0x31505246; // "FRP1" little-endian.
-constexpr uint32_t kVersion = 31;
+constexpr uint32_t kVersion = 32;
 constexpr uint32_t kEventCapacity = 4096;
 constexpr uint32_t kPathChars = 1024;
 constexpr uint32_t kVersionChars = 64;
@@ -18,7 +18,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-11.97-synthetic-fg-module";
+constexpr wchar_t kBuildTag[] = L"2026-12-11.98-legacy-tag-continuity";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -214,7 +214,10 @@ enum ContinuityStatus : uint32_t {
     ContinuityWaiting, ContinuitySequential, ContinuityBatched,
     ContinuityPrepared, ContinuityActive, ContinuityNative,
     ContinuityRejected, ContinuitySuspended, ContinuityFaulted, ContinuityUnloaded,
-    ContinuityUnavailable
+    ContinuityUnavailable,
+    // Paths for legacy slSetTag integrations: resource tags only, or tags
+    // with an explicit frame token and constants on the setter thread.
+    ContinuityLegacyTags, ContinuityLegacyTokens
 };
 constexpr uint32_t kFgTagDetailLimit = 4;
 // Descriptor metadata only; no native pointer or resource contents leave the target.
@@ -283,7 +286,10 @@ enum FgPolicyBits : uint32_t {
     FgOverrideMenu = 1u << 4,
     FgMenuOn = 1u << 5,
     FgOverrideRetention = 1u << 6,
-    FgRetentionOn = 1u << 7
+    FgRetentionOn = 1u << 7,
+    // Bits 8-10: multiplier. Keep Reflex On: after a successful native
+    // Reflex activation, forward that mode in place of a later Off request.
+    FgKeepReflexOn = 1u << 11
 };
 constexpr uint32_t kFgMultiplierShift = 8;
 constexpr uint32_t kFgMultiplierMask = 7;
@@ -316,7 +322,7 @@ struct SharedState {
     // Synthetic FG status, independent of the capture ring. Detail values
     // are written before the status that they describe.
     volatile LONG continuityStatus; // ContinuityStatus
-    volatile LONG continuityPath; // ContinuitySequential/Batched once selected, else 0
+    volatile LONG continuityPath; // Sequential/Batched/LegacyTags/LegacyTokens once selected, else 0
     volatile LONG continuityHr, continuityWidth, continuityHeight;
     alignas(8) volatile LONG64 continuitySuccessCount; // accepted synthetic submissions
     volatile LONG hookState;
