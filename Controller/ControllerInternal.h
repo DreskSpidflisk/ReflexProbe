@@ -205,6 +205,8 @@ struct AppState {
     HWND fgGetState = nullptr;
     HWND fgInputTrace = nullptr;
     HWND fgSyntheticInputs = nullptr;
+    bool syntheticOffOverrideLocked = false;
+    bool savedStandaloneOffOverride = false;
     HWND fgDetailedDiagnosticsControl = nullptr;
     HWND overrideEnable = nullptr;
     HWND overrideRefreshChoice = nullptr;

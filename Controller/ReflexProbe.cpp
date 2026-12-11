@@ -311,7 +311,10 @@ FgPolicy ReadFgPolicyFromUi()
         policy.overrideRetention = Button_GetCheck(g_app.fgRetentionOverride) == BST_CHECKED;
         policy.retainResourcesWhenOff = Button_GetCheck(g_app.fgRetentionOn) == BST_CHECKED;
         policy.wrapGetState = Button_GetCheck(g_app.fgGetState) == BST_CHECKED;
-        policy.syntheticInputs = Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
+        policy.syntheticInputs = ReflexProbingSelected() &&
+            Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
+        if (policy.syntheticInputs)
+            policy.overrideOffAfterSuccessfulOn = true;
         policy.traceInputs = Button_GetCheck(g_app.fgInputTrace) == BST_CHECKED;
     }
     return policy;
@@ -443,8 +446,26 @@ void UpdateAcquisitionControls()
         EnableWindow(g_app.fgForceAutoOn, fgEnabled && !watching);
     if (g_app.fgMultiplierOverride)
         EnableWindow(g_app.fgMultiplierOverride, fgEnabled && !watching);
-    if (g_app.fgOverrideOffAfterOn)
-        EnableWindow(g_app.fgOverrideOffAfterOn, fgEnabled && !watching);
+    // Synthetic continuity requires both probes and an active FG policy.
+    // Preserve the user's standalone Off override choice when leaving it.
+    if (g_app.fgSyntheticInputs && (!reflexEnabled || !fgEnabled))
+        Button_SetCheck(g_app.fgSyntheticInputs, BST_UNCHECKED);
+    const bool syntheticSelected = reflexEnabled && fgEnabled &&
+        g_app.fgSyntheticInputs &&
+        Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
+    if (g_app.fgOverrideOffAfterOn) {
+        if (syntheticSelected && !g_app.syntheticOffOverrideLocked) {
+            g_app.savedStandaloneOffOverride =
+                Button_GetCheck(g_app.fgOverrideOffAfterOn) == BST_CHECKED;
+        } else if (!syntheticSelected && g_app.syntheticOffOverrideLocked) {
+            Button_SetCheck(g_app.fgOverrideOffAfterOn,
+                g_app.savedStandaloneOffOverride ? BST_CHECKED : BST_UNCHECKED);
+        }
+        if (syntheticSelected)
+            Button_SetCheck(g_app.fgOverrideOffAfterOn, BST_CHECKED);
+        g_app.syntheticOffOverrideLocked = syntheticSelected;
+        EnableWindow(g_app.fgOverrideOffAfterOn, fgEnabled && !watching && !syntheticSelected);
+    }
     const bool offOverrideChecked = g_app.fgOverrideOffAfterOn &&
         Button_GetCheck(g_app.fgOverrideOffAfterOn) == BST_CHECKED;
     if (g_app.fgOffModeChoice)
@@ -473,7 +494,7 @@ void UpdateAcquisitionControls()
     if (g_app.fgGetState)
         EnableWindow(g_app.fgGetState, fgEnabled && !probeSelectionLocked);
     if (g_app.fgSyntheticInputs)
-        EnableWindow(g_app.fgSyntheticInputs, fgEnabled && !probeSelectionLocked);
+        EnableWindow(g_app.fgSyntheticInputs, reflexEnabled && fgEnabled && !probeSelectionLocked);
     if (g_app.fgInputTrace)
         EnableWindow(g_app.fgInputTrace, fgEnabled && !probeSelectionLocked);
     if (g_app.fgDetailedDiagnosticsControl)
@@ -1664,6 +1685,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 UpdateAcquisitionControls();
                 if (!g_app.process && !g_app.watchArmed && !g_app.haveEffectiveState)
                     ResetCurrentEffectiveState();
+                else
+                    UpdateSyntheticStatusLabel();
             }
             return 0;
         case IDC_OVERRIDE_ENABLE:
@@ -1694,8 +1717,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case IDC_FG_INPUT_TRACE:
             return 0;
         case IDC_FG_SYNTHETIC_INPUTS:
-            if (HIWORD(wParam) == BN_CLICKED)
+            if (HIWORD(wParam) == BN_CLICKED) {
+                UpdateAcquisitionControls();
                 UpdateSyntheticStatusLabel();
+            }
             return 0;
         case IDC_WRAPPED_INVENTORY:
             if (HIWORD(wParam) == BN_CLICKED) {

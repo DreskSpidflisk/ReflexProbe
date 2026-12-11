@@ -426,7 +426,7 @@ bool CreateSharedState(DWORD processId, const wchar_t* targetPath,
     g_app.shared->presentationTearingOverrideOn = presentationPolicy.allowTearing ? 1 : 0;
     g_app.shared->wrapFgGetState = probeDlssFg && fgPolicy.wrapGetState ? 1 : 0;
     g_app.shared->traceFgInputs = probeDlssFg && fgPolicy.traceInputs ? 1 : 0;
-    g_app.shared->syntheticFgInputs = probeDlssFg && fgPolicy.syntheticInputs ? 1 : 0;
+    g_app.shared->syntheticFgInputs = probeReflex && probeDlssFg && fgPolicy.syntheticInputs ? 1 : 0;
     g_app.shared->fgPolicyBits = probeDlssFg ? PackFgPolicy(fgPolicy) : 0;
     wcsncpy_s(g_app.shared->targetPath, _countof(g_app.shared->targetPath), targetPath, _TRUNCATE);
     return true;
