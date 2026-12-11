@@ -64,7 +64,8 @@ enum ControlId : int {
     IDC_PRESENTATION_TEARING_OFF,
     IDC_PRESENTATION_TEARING_ON,
     IDC_OVERRIDE_REFRESH_CHOICE,
-    IDC_FG_INPUT_TRACE
+    IDC_FG_INPUT_TRACE,
+    IDC_FG_SYNTHETIC_INPUTS
 };
 
 struct FgPolicy {
@@ -79,6 +80,7 @@ struct FgPolicy {
     bool retainResourcesWhenOff = true; // when checked, default radio is On
     bool wrapGetState = false;
     bool traceInputs = false;
+    bool syntheticInputs = false;
 };
 
 struct PresentationPolicy {
@@ -186,6 +188,7 @@ struct AppState {
     HWND fgForceAutoOn = nullptr;
     HWND fgGetState = nullptr;
     HWND fgInputTrace = nullptr;
+    HWND fgSyntheticInputs = nullptr;
     HWND fgDetailedDiagnosticsControl = nullptr;
     HWND overrideEnable = nullptr;
     HWND overrideRefreshChoice = nullptr;

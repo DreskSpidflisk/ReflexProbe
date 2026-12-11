@@ -42,6 +42,8 @@ void Initialize(ReflexProbeProtocol::SharedState* shared, void (*reportError)(co
 {
     g_shared = shared;
     g_reportError = reportError;
+    FrameTagContinuity::Initialize(shared && shared->probeDlssFgEnabled &&
+        shared->traceFgInputs && shared->syntheticFgInputs);
 }
 
 // Core SL2 exports. Explicit legacy signature avoids deprecated alias warnings.
@@ -243,6 +245,7 @@ NativeDescSample g_nativeDescSamples[32]{};
 
 bool ExplicitD3D12SamplingEnabled()
 {
+    if (FrameTagContinuity::Enabled()) return true;
     static const bool enabled = [] {
         wchar_t value[2]{};
         return GetEnvironmentVariableW(L"REFLEXPROBE_EXPERIMENT_D3D12_DESCRIPTORS",

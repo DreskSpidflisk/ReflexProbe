@@ -426,6 +426,7 @@ bool CreateSharedState(DWORD processId, const wchar_t* targetPath,
     g_app.shared->presentationTearingOverrideOn = presentationPolicy.allowTearing ? 1 : 0;
     g_app.shared->wrapFgGetState = probeDlssFg && fgPolicy.wrapGetState ? 1 : 0;
     g_app.shared->traceFgInputs = probeDlssFg && fgPolicy.traceInputs ? 1 : 0;
+    g_app.shared->syntheticFgInputs = probeDlssFg && fgPolicy.syntheticInputs ? 1 : 0;
     g_app.shared->fgForceOnWhenAuto = probeDlssFg && fgPolicy.forceOnWhenAuto ? 1 : 0;
     g_app.shared->fgForceOffAfterOn =
         probeDlssFg && fgPolicy.overrideOffAfterSuccessfulOn ? 1 : 0;
@@ -551,6 +552,9 @@ void LogInitialTargetPolicy(bool overrideEnabled, uint32_t overrideUs, bool forc
     if (probeDlssFg) {
         if (fgPolicy.traceInputs)
             AppendStatusLine(L"EXPERIMENT: FG input trace enabled; Raw debug shows individual calls, State changes groups metadata. Tracing alone does not substitute inputs.");
+        AppendStatusLine(fgPolicy.syntheticInputs
+            ? L"EXPERIMENT: Synthetic FG Inputs enabled (D3D12 frame-based continuity; native activation required)."
+            : L"Synthetic FG Inputs: disabled.");
         AppendStatusLine(fgPolicy.forceOnWhenAuto
             ? L"Initial FG Auto-to-On override: enabled."
             : L"Initial FG Auto-to-On override: disabled.");

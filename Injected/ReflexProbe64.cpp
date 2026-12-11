@@ -1136,7 +1136,7 @@ sl::Result HookGetFeatureFunction(sl::Feature feature, const char* functionName,
     if (result != sl::Result::eOk || !functionName || !function)
         return result;
 
-    if (IsFgInputTraceEnabled() && FrameTagContinuity::Enabled() &&
+    if (IsFgInputTraceEnabled() &&
         feature == sl::kFeatureDLSS && strcmp(functionName, "slDLSSSetOptions") == 0) {
         auto* candidate = reinterpret_cast<PFun_slDLSSSetOptions*>(function);
         PFun_slDLSSSetOptions* expected = nullptr;

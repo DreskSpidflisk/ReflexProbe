@@ -316,7 +316,9 @@ FgPolicy ReadFgPolicyFromUi()
         policy.overrideRetention = Button_GetCheck(g_app.fgRetentionOverride) == BST_CHECKED;
         policy.retainResourcesWhenOff = Button_GetCheck(g_app.fgRetentionOn) == BST_CHECKED;
         policy.wrapGetState = Button_GetCheck(g_app.fgGetState) == BST_CHECKED;
-        policy.traceInputs = Button_GetCheck(g_app.fgInputTrace) == BST_CHECKED;
+        policy.syntheticInputs = Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
+        policy.traceInputs = policy.syntheticInputs ||
+            Button_GetCheck(g_app.fgInputTrace) == BST_CHECKED;
     }
     return policy;
 }
@@ -490,8 +492,12 @@ void UpdateAcquisitionControls()
         EnableWindow(g_app.fgRetentionOn, fgEnabled && !watching && retentionChecked);
     if (g_app.fgGetState)
         EnableWindow(g_app.fgGetState, fgEnabled && !probeSelectionLocked);
+    const bool syntheticChecked = g_app.fgSyntheticInputs &&
+        Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
+    if (g_app.fgSyntheticInputs)
+        EnableWindow(g_app.fgSyntheticInputs, fgEnabled && !probeSelectionLocked);
     if (g_app.fgInputTrace)
-        EnableWindow(g_app.fgInputTrace, fgEnabled && !probeSelectionLocked);
+        EnableWindow(g_app.fgInputTrace, fgEnabled && !probeSelectionLocked && !syntheticChecked);
     if (g_app.fgDetailedDiagnosticsControl)
         EnableWindow(g_app.fgDetailedDiagnosticsControl,
             fgEnabled && g_app.captureMode == CaptureModeStateChanges);
@@ -1064,10 +1070,18 @@ void LayoutControls(int clientWidth, int clientHeight)
         MoveWindow(g_app.fgProbing, kMargin + 14, kFgGroupTop + reflexExtraHeight - 9,
             MeasureGroupHeadingWidth(g_app.fgProbing), 22, TRUE);
 
-    // Experimental acquisition-time switch in unused FG heading space.
+    // Independent acquisition-time switches in the FG heading.
+    int fgHeadingRight = clientWidth - kMargin - 12;
     if (g_app.fgInputTrace) {
         const int width = MeasureGroupHeadingWidth(g_app.fgInputTrace);
-        MoveWindow(g_app.fgInputTrace, clientWidth - kMargin - 12 - width,
+        fgHeadingRight -= width;
+        MoveWindow(g_app.fgInputTrace, fgHeadingRight,
+            kFgGroupTop + reflexExtraHeight - 9, width, 22, TRUE);
+        fgHeadingRight -= kPolicyGap;
+    }
+    if (g_app.fgSyntheticInputs) {
+        const int width = MeasureGroupHeadingWidth(g_app.fgSyntheticInputs);
+        MoveWindow(g_app.fgSyntheticInputs, fgHeadingRight - width,
             kFgGroupTop + reflexExtraHeight - 9, width, 22, TRUE);
     }
 
@@ -1283,6 +1297,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_INPUT_TRACE), g_app.instance, nullptr);
         SetChildFont(g_app.fgInputTrace, font);
+        g_app.fgSyntheticInputs = CreateWindowExW(0, L"BUTTON", L"Synthetic FG Inputs",
+            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_SYNTHETIC_INPUTS),
+            g_app.instance, nullptr);
+        SetChildFont(g_app.fgSyntheticInputs, font);
 
         g_app.presentationGroup = CreateWindowExW(0, L"BUTTON", L"",
             WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
@@ -1636,6 +1655,13 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case IDC_COUNT_REFLEX_SLEEP:
         case IDC_FG_WRAP_GET_STATE:
         case IDC_FG_INPUT_TRACE:
+            return 0;
+        case IDC_FG_SYNTHETIC_INPUTS:
+            if (HIWORD(wParam) == BN_CLICKED) {
+                if (Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED)
+                    Button_SetCheck(g_app.fgInputTrace, BST_CHECKED);
+                UpdateAcquisitionControls();
+            }
             return 0;
         case IDC_FG_DETAILED_DIAGNOSTICS:
             if (HIWORD(wParam) == BN_CLICKED) {

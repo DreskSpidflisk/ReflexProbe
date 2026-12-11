@@ -33,6 +33,7 @@ thread_local Observation g_observation;
 // thread. Any conflicting setter/tag on that viewport fails closed.
 std::atomic<uint64_t> g_owner{0};
 std::atomic<bool> g_faulted{false};
+std::atomic<bool> g_enabled{false};
 // Select exactly one input topology for the process. The setter owner
 // is independent of the batched input owner; no texture access on setters.
 enum class Path : uint32_t { Unknown, Sequential, Batched };
@@ -301,16 +302,14 @@ bool ObserveBatch(const sl::ResourceTag* tags, uint32_t count,
 }
 } // namespace
 
+void Initialize(bool enabled)
+{
+    g_enabled.store(enabled, std::memory_order_release);
+}
+
 bool Enabled()
 {
-    static const bool enabled = [] {
-        wchar_t descriptors[2]{}, continuity[2]{};
-        return GetEnvironmentVariableW(L"REFLEXPROBE_EXPERIMENT_D3D12_DESCRIPTORS",
-                   descriptors, 2) == 1 && descriptors[0] == L'1' &&
-               GetEnvironmentVariableW(L"REFLEXPROBE_EXPERIMENT_FRAME_TAG_CONTINUITY",
-                   continuity, 2) == 1 && continuity[0] == L'1';
-    }();
-    return enabled;
+    return g_enabled.load(std::memory_order_acquire);
 }
 
 void ObserveOptions(const FgEventData& data, sl::Result result)

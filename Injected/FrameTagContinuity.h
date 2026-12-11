@@ -8,6 +8,7 @@
 namespace FrameTagContinuity {
 using TagFn = sl::Result(const sl::FrameToken&, const sl::ViewportHandle&,
     const sl::ResourceTag*, uint32_t, sl::CommandBuffer*);
+void Initialize(bool enabled);
 bool Enabled();
 void ObserveOptions(const ReflexProbeProtocol::FgEventData& data, sl::Result result);
 void ObserveConstants(const sl::Constants& values, uint32_t viewport,

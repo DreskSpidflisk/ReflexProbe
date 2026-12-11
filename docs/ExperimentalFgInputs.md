@@ -1738,3 +1738,18 @@ menu vs shutdown unproven. Minor transition hitch also observed in
 Reflex-only control (19:49:05–19:50:33, FG probing disabled) and user's
 subsequent native-FG-off test. No measured timing attribution, no reason
 to loosen continuity guards on this evidence.
+
+## .82 acquisition-time Synthetic FG Inputs GUI (protocol 26)
+
+Promote only the frame-based sequential/batched continuity path to an
+unchecked-by-default GUI checkbox. Selecting it checks and locks FG input
+trace; unselecting it leaves trace checked and editable. Acquisition locks
+both controls. Shared configuration explicitly authorizes the DLL; old
+FRAME_TAG_CONTINUITY environment variable no longer activates this path.
+D3D12 descriptor inspection is enabled automatically for synthetic inputs;
+the descriptor-only variable remains available for trace-only diagnostics.
+SR SetOptions observation now follows input trace independently of synthetic
+intervention. Correct SR repeat label. No changes to recognition, private
+resource lifetime or submission policy. Older legacy experiments retain
+their separate explicit environment gates. Rebuild both binaries; Windows
+UI layout, compile and runtime regression validation outstanding.
