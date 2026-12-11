@@ -2,6 +2,7 @@
 #include "TextureClearTest.h"
 #include <dxgi1_4.h>
 #include <cstdio>
+#include <cstring>
 
 using namespace SyntheticFgD3D12;
 using Microsoft::WRL::ComPtr;
@@ -26,9 +27,14 @@ static bool Check(bool condition, const char* description)
     return condition;
 }
 
-int main()
+int main(int argc, char* argv[])
 {
     std::printf("SyntheticFgD3D12Test build: %s %s\n", __DATE__, __TIME__);
+    const bool hardware = argc == 2 && std::strcmp(argv[1], "--hardware") == 0;
+    if (argc != 1 && !hardware) {
+        std::printf("Usage: SyntheticFgD3D12Test.exe [--hardware]\n");
+        return 1;
+    }
 
     const auto depth = Texture(DXGI_FORMAT_R32G8X24_TYPELESS);
     const auto motion = Texture(DXGI_FORMAT_R16G16_FLOAT);
@@ -64,18 +70,57 @@ int main()
         return 1;
     }
     ComPtr<IDXGIAdapter> adapter;
-    hr = factory->EnumWarpAdapter(IID_PPV_ARGS(adapter.GetAddressOf()));
-    if (FAILED(hr)) {
-        std::printf("WARP adapter failed: 0x%08lX\n", static_cast<unsigned long>(hr));
-        return 1;
-    }
     ComPtr<ID3D12Device> device;
-    hr = D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0,
-        IID_PPV_ARGS(device.GetAddressOf()));
+    if (hardware) {
+        for (UINT index = 0; ; ++index) {
+            ComPtr<IDXGIAdapter1> candidate;
+            hr = factory->EnumAdapters1(index, candidate.GetAddressOf());
+            if (hr == DXGI_ERROR_NOT_FOUND)
+                break;
+            if (FAILED(hr)) {
+                std::printf("Adapter enumeration failed: 0x%08lX\n",
+                    static_cast<unsigned long>(hr));
+                return 1;
+            }
+            DXGI_ADAPTER_DESC1 desc{};
+            hr = candidate->GetDesc1(&desc);
+            if (FAILED(hr) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE))
+                continue;
+
+            hr = D3D12CreateDevice(candidate.Get(), D3D_FEATURE_LEVEL_11_0,
+                IID_PPV_ARGS(device.ReleaseAndGetAddressOf()));
+            if (SUCCEEDED(hr)) {
+                adapter = candidate;
+                break;
+            }
+        }
+        if (!adapter.Get() || !device.Get()) {
+            std::printf("FAIL: no D3D12 hardware adapter available\n");
+            return 1;
+        }
+    } else {
+        hr = factory->EnumWarpAdapter(IID_PPV_ARGS(adapter.GetAddressOf()));
+        if (FAILED(hr)) {
+            std::printf("WARP adapter failed: 0x%08lX\n", static_cast<unsigned long>(hr));
+            return 1;
+        }
+        hr = D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0,
+            IID_PPV_ARGS(device.GetAddressOf()));
+        if (FAILED(hr)) {
+            std::printf("D3D12 device failed: 0x%08lX\n", static_cast<unsigned long>(hr));
+            return 1;
+        }
+    }
+    DXGI_ADAPTER_DESC adapterDesc{};
+    hr = adapter->GetDesc(&adapterDesc);
     if (FAILED(hr)) {
-        std::printf("D3D12 device failed: 0x%08lX\n", static_cast<unsigned long>(hr));
+        std::printf("Adapter description failed: 0x%08lX\n",
+            static_cast<unsigned long>(hr));
         return 1;
     }
+    std::printf("D3D12 adapter (%s): %ls [vendor 0x%04X, device 0x%04X]\n",
+        hardware ? "hardware" : "WARP", adapterDesc.Description,
+        adapterDesc.VendorId, adapterDesc.DeviceId);
 
     PrivateInputStorage storage;
     bad = motion;
