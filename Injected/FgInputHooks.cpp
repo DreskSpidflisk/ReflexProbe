@@ -27,17 +27,6 @@ void SetSharedError(const wchar_t* message)
     if (g_reportError)
         g_reportError(message);
 }
-const wchar_t* PathFileName(const wchar_t* path)
-{
-    if (!path)
-        return L"";
-
-    const wchar_t* slash = wcsrchr(path, L'\\');
-    const wchar_t* slash2 = wcsrchr(path, L'/');
-    if (!slash || (slash2 && slash2 > slash))
-        slash = slash2;
-    return slash ? slash + 1 : path;
-}
 } // namespace
 
 bool RegisterInputObserver(const InputObserver* observer)
@@ -154,15 +143,6 @@ uint32_t FgTagBit(sl::BufferType type)
     }
 }
 
-// Deadzone .61 provided plausible candidate native pointers and states.
- // Probe only the first eligible object per known tag type, not every frame.
- // No native object is retained or written, and no GPU work is submitted.
-struct DeadzoneNativeSample {
-    SRWLOCK lock = SRWLOCK_INIT;
-    ReflexProbeProtocol::FgNativeDesc desc{};
-};
-DeadzoneNativeSample g_deadzoneNativeSamples[5]{};
-
 void ReleaseD3D12SampleResource(ID3D12Resource* resource)
 {
     __try {
@@ -203,47 +183,10 @@ void QueryD3D12NativeDesc(ReflexProbeProtocol::FgNativeDesc& out, void* native)
     ReleaseD3D12SampleResource(resource);
 }
 
-void SampleDeadzoneNativeDesc(ReflexProbeProtocol::FgTagDetail& out,
-                              const sl::Resource* resource)
-{
-    using namespace ReflexProbeProtocol;
-    if (out.nativePresent != 1)
-        return;
-    unsigned index;
-    switch (out.type) {
-    case 0: index = 0; break;
-    case 1: index = 1; break;
-    case 2: index = 2; break;
-    case 53: index = 3; break;
-    case 23: index = 4; break;
-    default: return;
-    }
-    auto& slot = g_deadzoneNativeSamples[index];
-    if (!TryAcquireSRWLockExclusive(&slot.lock))
-        return;
-    if (slot.desc.status == FgNativeDescNone) {
-        // This is the known D3D12 game, and the descriptor header and
-        // scalar reads have already passed the preceding checks.
-        // Reject Vulkan-style descriptors and nontexture resource types.
-        __try {
-            if (resource->type == sl::ResourceType::eTex2d &&
-                !resource->memory && !resource->view && resource->native)
-                QueryD3D12NativeDesc(slot.desc, resource->native);
-            else
-                slot.desc.status = FgNativeDescRejected;
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            slot.desc = {};
-            slot.desc.status = FgNativeDescException;
-        }
-    }
-    out.firstNativeDesc = slot.desc;
-    ReleaseSRWLockExclusive(&slot.lock);
-}
-
 // Explicit D3D12-only diagnostic, independent of executable identity. The
 // operator must know the target rendering API. Never probe arbitrary
 // Vulkan handles merely because scalar Resource fields look plausible.
-// Keep a bounded first-sample cache separate from Deadzone readiness.
+// Keep a bounded first-sample cache per viewport, type, extent and state.
 struct NativeDescSample {
     bool used = false;
     uint32_t viewport = 0, type = 0, width = 0, height = 0, state = 0;
@@ -313,11 +256,11 @@ void SampleExplicitD3D12Desc(uint32_t viewport,
     ReleaseSRWLockExclusive(&g_nativeDescLock);
 }
 
-// The public v1 Resource layout is a candidate for the zero-header
-// descriptors seen in Deadzone. Keep scalar reads separate from the
-// bounded native-interface probe; neither authorizes substitution.
-void ReadDeadzoneResourceDetails(ReflexProbeProtocol::FgTagDetail& out,
-                                 const sl::Resource* resource)
+// Accept the public v1 Resource layout and the zero-header descriptors
+// some titles submit. Keep scalar reads separate from the bounded
+// native-interface probe; neither authorizes substitution.
+void ReadResourceDetails(ReflexProbeProtocol::FgTagDetail& out,
+                         const sl::Resource* resource)
 {
     __try {
         out.resourceVersion = static_cast<uint32_t>(resource->structVersion);
@@ -344,8 +287,8 @@ void ReadDeadzoneResourceDetails(ReflexProbeProtocol::FgTagDetail& out,
 }
 
 // Generic scalar observation. Never guess array stride from an unknown
-// tag version. Native COM sampling remains restricted to the demonstrated
-// D3D12 reference; scalar observation does not imply a rendering API.
+// tag version. Native COM sampling requires explicit D3D12 opt-in;
+// scalar observation does not imply a rendering API.
 void InspectTagDetails(ReflexProbeProtocol::FgInputData& d,
                                const sl::ResourceTag* tags, uint32_t count)
 {
@@ -354,8 +297,6 @@ void InspectTagDetails(ReflexProbeProtocol::FgInputData& d,
     // descriptor sampling below remains trace-only.
     if ((!IsFgInputTraceEnabled() && !g_observerMask) || !tags)
         return;
-    static const bool sampleNativeD3D12 = g_shared &&
-        _wcsicmp(PathFileName(g_shared->targetPath), L"DeadzoneSteam-Win64-Shipping.exe") == 0;
     const uint32_t limit = count < kFgTagDetailLimit ? count : kFgTagDetailLimit;
     for (uint32_t i = 0; i < limit; ++i) {
         auto& out = d.details[i];
@@ -378,11 +319,8 @@ void InspectTagDetails(ReflexProbeProtocol::FgInputData& d,
             out.nativePresent = 0;
             continue;
         }
-        ReadDeadzoneResourceDetails(out, tag.resource);
-        if (!IsFgInputTraceEnabled()) continue;
-        if (sampleNativeD3D12)
-            SampleDeadzoneNativeDesc(out, tag.resource);
-        else if (ExplicitD3D12SamplingEnabled())
+        ReadResourceDetails(out, tag.resource);
+        if (IsFgInputTraceEnabled() && ExplicitD3D12SamplingEnabled())
             SampleExplicitD3D12Desc(d.viewport, out, tag.resource);
     }
 }
