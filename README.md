@@ -35,14 +35,14 @@ Full measurements, exceptions, and per-game evidence: **[Test findings](docs/Tes
 | Capability | Behavior |
 | --- | --- |
 | **Select probes** | Reflex starts enabled; DLSS FG and DXGI Presentation start disabled. Select any combination before acquisition; probe selection is fixed for that target. |
-| **Acquisition** | **Launch + Inject**, exact-path **Watch + Inject** for launcher-driven games, and **Attach**. |
+| **Acquisition** | **Launch + Inject**, exact-path **Watch + Inject** for launcher-driven games, with **Attach** planned (not currently exposed). |
 | **Capture modes** | **State changes** uses `+ new state` and `- repeated calls for preceding state` markers and numbered-call references. **Raw debug** retains the last **131,072** raw events in RAM. Reflex, FG SetOptions, FG GetState and DXGI histories remain distinct. |
 | **Diagnostics** | Original **requested → forwarded** values, results, module/backend information, repeated-call and Sleep-count references, build timestamps, protocol tag, and EXE/DLL SHA-256 hashes. |
 | **Live override controls** | Reflex frame-limit/Boost, FG Auto/Off/multiplier/menu/retention, and DXGI SyncInterval/ALLOW_TEARING policies can change live; selected interception options are acquisition-time only. |
 
 ### Hotkeys
 
-**Enable Hotkeys** (below Attach) starts unchecked every launch. Checking it registers Ctrl+Alt+1 through Ctrl+Alt+6 (number row) as global Windows hotkeys for this controller session. Unchecking it or closing ReflexProbe unregisters them; no keyboard polling or keyboard hooks are used. If any registration fails, all registrations are rolled back and the checkbox is cleared.
+**Enable Hotkeys** (top right, above the arguments field) starts unchecked every launch. Checking it registers Ctrl+Alt+1 through Ctrl+Alt+6 (number row) as global Windows hotkeys for this controller session. Unchecking it or closing ReflexProbe unregisters them; no keyboard polling or keyboard hooks are used. If any registration fails, all registrations are rolled back and the checkbox is cleared.
 
 Ctrl+Alt+1 disables the FG multiplier override (it does not force native FG Off). Ctrl+Alt+2 through Ctrl+Alt+6 check Override FG Multiplier and select the corresponding multiplier. If the GUI policy controls cannot be edited, the shortcut does nothing. The same GUI notifications and policy update path are used as manual edits; live changes apply on the next game SetOptions call. The shortcuts are global while enabled, including outside the target window.
 
@@ -113,7 +113,7 @@ For a release, update the three product-version components in `Common/Version.h`
 
 1. Start `ReflexProbe.exe` and select the **actual x64 game executable**, not a launcher wrapper.
 2. Enable **Reflex probing**, **DLSS Frame Generation probing**, **DXGI Presentation probing**, or any selected combination. Configure the desired overrides and optional Sleep counting / FG GetState interception. Reflex probing, its explicit limit and Force Boost start enabled. FG and DXGI probing start disabled; enabling FG probing activates the selected default policies (Auto to On, Off override **After success**, menu detection Off and resource retention On). FG multiplier and DXGI overrides start unchecked.
-3. Use **Launch + Inject**, **Watch + Inject**, or **Attach**. Watch is usually best for launcher-driven games or startup-only setters; Attach cannot recover calls already made or function pointers already cached. Probe selection, Sleep counting, and FG GetState interception are locked for the acquisition; applicable override policies can change live and affect the next game SetOptions call.
+3. Use **Launch + Inject** or **Watch + Inject**. Watch is usually best for launcher-driven games or startup-only setters. Probe selection, Sleep counting, and FG GetState interception are locked for the acquisition; applicable override policies can change live and affect the next game SetOptions call.
 4. Observe the **requested → forwarded** values and API result codes. **State changes** is the compact default; **Raw debug** records each event in a bounded RAM ring. **Clear**, available while idle, resets the visible history, frees raw capture, and reprints startup diagnostics without disk logging.
 
 Refresh-rate presets use the empirically observed NVIDIA under-refresh formula `frameLimitUs = round(1,000,000 / Hz + 1,000,000 / 3600)` (240 Hz → 4444 µs). The initial preset is the current configured refresh rate of the controller's monitor (165 Hz fallback); detection runs once at startup. The FPS field displays the effective target and is editable only in **Custom** mode, which preserves the last custom entry. Custom targets retain `frameLimitUs = round(1,000,000 / FPS)` (165 FPS → 6061 µs); custom **0** forces zero. A successful setter does not necessarily govern presentation.
@@ -152,7 +152,7 @@ The project uses API-boundary pointer substitution rather than an active generic
 
 ReflexProbe is **x64-only**. It makes no distinction between offline and online games, DRM-free and DRM-protected releases, or targets with and without anti-cheat. Whether injection and API interception work depends on the particular game's integration and protections; DRM and anti-cheat implementations vary, may interfere with these techniques, and may impose restrictions or consequences for using injected software. ReflexProbe is provided **as-is**, without any compatibility guarantee. Users decide where and how to use it.
 
-Native Vulkan `VK_NV_low_latency2` interception and Streamline 1.x Sleep counting are **not yet implemented**. The visible Win32 log is bounded, Attach can miss already-cached pointers, and successful Reflex settings interception does not prove an effective presentation cap.
+Native Vulkan `VK_NV_low_latency2` interception and Streamline 1.x Sleep counting are **not yet implemented**. **Attach (in progress)** is not available in the current interface; its existing late-acquisition implementation is retained for future work and cannot recover previously issued calls or already-cached pointers. The visible Win32 log is bounded, and successful Reflex settings interception does not prove an effective presentation cap.
 
 Modern Streamline FG probing uses the existing module-wide resolver and can be selected without Reflex probing. State changes uses separate Reflex, FG SetOptions and FG GetState histories, keyed by viewport for FG. GetState comparisons use persistent returned fields and omit transient per-call presentation counts; Raw debug retains those values.
 

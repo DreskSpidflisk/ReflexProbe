@@ -478,8 +478,6 @@ void UpdateAcquisitionControls()
 
     if (g_app.launch)
         EnableWindow(g_app.launch, validTarget && anyProbe && !targetActive && !watching);
-    if (g_app.attach)
-        EnableWindow(g_app.attach, validTarget && anyProbe && !targetActive && !watching);
     if (g_app.watch) {
         EnableWindow(g_app.watch, watching || (validTarget && anyProbe && !targetActive));
         SetWindowTextW(g_app.watch, watching ? L"Cancel Watch" : L"Watch + Inject");
@@ -1055,13 +1053,21 @@ void LayoutControls(int clientWidth, int clientHeight)
 
     const int usableWidth = clientWidth - (kMargin * 2);
 
-    // Share one acquisition-input row. Keep Browse beside its executable
-    // and distribute only the editable width, preserving both edit capacities.
+    // Reduce the former 35% arguments allocation by 15%, transferring the
+    // saved width to the executable. At narrow widths reserve both captions.
     constexpr int inputGap = 10;
     const int availableEditWidth = usableWidth - kBrowseWidth - 2 * inputGap;
     const int editWidth = availableEditWidth > 100 ? availableEditWidth : 100;
-    const int gameWidth = editWidth * 65 / 100;
-    const int argumentsWidth = editWidth - gameWidth;
+    const int hotkeyWidth = g_app.enableHotkeys ? MeasureInlineCheckboxWidth(g_app.enableHotkeys) : 0;
+    const int argumentsLabelWidth = MeasurePlainLabelWidth(g_app.argumentsLabel);
+    const int minimumArgumentsWidth = argumentsLabelWidth + inputGap + hotkeyWidth;
+    int argumentsWidth = editWidth * 35 / 100;
+    argumentsWidth = argumentsWidth * 85 / 100;
+    if (argumentsWidth < minimumArgumentsWidth)
+        argumentsWidth = minimumArgumentsWidth;
+    if (argumentsWidth > editWidth - 50)
+        argumentsWidth = editWidth - 50;
+    const int gameWidth = editWidth - argumentsWidth;
     const int browseX = kMargin + gameWidth + inputGap;
     const int argumentsX = browseX + kBrowseWidth + inputGap;
     if (g_app.gameLabel)
@@ -1071,7 +1077,10 @@ void LayoutControls(int clientWidth, int clientHeight)
     if (g_app.browse)
         MoveWindow(g_app.browse, browseX, 33, kBrowseWidth, 26, TRUE);
     if (g_app.argumentsLabel)
-        MoveWindow(g_app.argumentsLabel, argumentsX, 12, argumentsWidth, 20, TRUE);
+        MoveWindow(g_app.argumentsLabel, argumentsX, 12, argumentsLabelWidth, 20, TRUE);
+    if (g_app.enableHotkeys)
+        MoveWindow(g_app.enableHotkeys, argumentsX + argumentsWidth - hotkeyWidth,
+            11, hotkeyWidth, 22, TRUE);
     if (g_app.arguments)
         MoveWindow(g_app.arguments, argumentsX, 34, argumentsWidth, 24, TRUE);
 
@@ -1243,24 +1252,15 @@ void LayoutControls(int clientWidth, int clientHeight)
     const int rightColumnWidth = clientWidth - kMargin - captureLabelX;
     const int acquisitionWidth = rightColumnWidth >= minAcquisitionWidth
         ? rightColumnWidth : minAcquisitionWidth;
-    const int launchX = clientWidth - kMargin - acquisitionWidth;
-    const int buttonWidth = (acquisitionWidth - kAcquisitionGap) / 2;
-    const int attachX = launchX + buttonWidth + kAcquisitionGap;
-    const int attachWidth = clientWidth - kMargin - attachX;
+    const int leftButtonWidth = (acquisitionWidth - kAcquisitionGap) / 2;
+    const int launchX = clientWidth - kMargin - acquisitionWidth + leftButtonWidth + kAcquisitionGap;
+    const int buttonWidth = clientWidth - kMargin - launchX;
     const int runtimeY = kRuntimeTop + reflexExtraHeight;
     const int secondButtonY = runtimeY + kAcquisitionButtonHeight + kAcquisitionGap;
     if (g_app.launch)
         MoveWindow(g_app.launch, launchX, runtimeY, buttonWidth, kAcquisitionButtonHeight, TRUE);
     if (g_app.watch)
         MoveWindow(g_app.watch, launchX, secondButtonY, buttonWidth, kAcquisitionButtonHeight, TRUE);
-    if (g_app.attach)
-        MoveWindow(g_app.attach, attachX, runtimeY, attachWidth, kAcquisitionButtonHeight, TRUE);
-    if (g_app.enableHotkeys) {
-        constexpr int hotkeyHeight = 22;
-        MoveWindow(g_app.enableHotkeys, attachX,
-            secondButtonY + (kAcquisitionButtonHeight - hotkeyHeight) / 2,
-            MeasureInlineCheckboxWidth(g_app.enableHotkeys), hotkeyHeight, TRUE);
-    }
 
     // Measure representative active captions; narrow windows use three rows.
     const int stateWidth = launchX - kMargin - kAcquisitionStatusGap;
@@ -1587,11 +1587,6 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_WATCH), g_app.instance, nullptr);
         SetChildFont(g_app.watch, font);
 
-        g_app.attach = CreateWindowExW(0, L"BUTTON", L"Attach",
-            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_ATTACH), g_app.instance, nullptr);
-        SetChildFont(g_app.attach, font);
-
         g_app.enableHotkeys = CreateWindowExW(0, L"BUTTON", L"Enable Hotkeys",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_ENABLE_HOTKEYS),
@@ -1680,7 +1675,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 
         g_app.capturingStartupDiagnostics = true;
         AppendStatusLine(L"ReflexProbe v" REFLEXPROBE_VERSION_WIDE
-            L" bootstrap: Launch, Watch or Attach selected API probes.");
+            L" bootstrap: Launch or Watch selected API probes.");
         AppendStatusLine(L"State values: game request -> forwarded value. State-change markers: + new state; - repeated calls for the preceding state.");
         AppendStatusLine(L"Reflex probing is ON by default; DLSS FG and Presentation probing are OFF. Presentation DXGI overrides are opt-in.");
         AppendStatusLine(L"Capture mode defaults to State changes. Raw debug retains at most 131072 calls in RAM. ReflexProbe never writes capture data to disk.");
@@ -1827,9 +1822,6 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case IDC_ENABLE_HOTKEYS:
             if (HIWORD(wParam) == BN_CLICKED)
                 SetFgHotkeysEnabled(window, Button_GetCheck(g_app.enableHotkeys) == BST_CHECKED);
-            return 0;
-        case IDC_ATTACH:
-            AttachToRunningTarget();
             return 0;
         case IDC_CAPTURE_STATE:
             if (HIWORD(wParam) == BN_CLICKED && Button_GetCheck(g_app.captureState) == BST_CHECKED)

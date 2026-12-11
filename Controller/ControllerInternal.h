@@ -38,7 +38,7 @@ enum ControlId : int {
     IDC_CAPTURE_STATE,
     IDC_CAPTURE_RAW,
     IDC_WATCH,
-    IDC_ATTACH,
+    IDC_ATTACH, // Reserved for future Attach UI.
     IDC_FORCE_BOOST,
     IDC_COUNT_REFLEX_SLEEP,
     IDC_CLEAR_HISTORY,
@@ -214,7 +214,6 @@ struct AppState {
     HWND countReflexSleep = nullptr;
     HWND launch = nullptr;
     HWND watch = nullptr;
-    HWND attach = nullptr;
     HWND enableHotkeys = nullptr;
     HWND currentState = nullptr;
     HWND fgState = nullptr;

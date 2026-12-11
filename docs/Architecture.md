@@ -7,7 +7,7 @@
 - `README.md`: user-visible features, defaults and build instructions. `docs/TestFindings.md`: empirical, per-game observations that must **not be retroactively rewritten** when instrumentation changes.
 - `Common/Protocol.h`: versioned POD shared-memory policy/events, build tag and 4,096-event transport ring. Change protocol version whenever the layout changes; rebuild controller and DLL together.
 - `Controller/ReflexProbe.cpp` and `Controller/ControllerInternal.h`: native Win32 user interface (BUTTON/CHECKBOX/RADIOBUTTON/COMBOBOX, standard font, measured widths, `MoveWindow`, `WM_COMMAND`). This is **not** a browser or custom graphics toolkit.
-- `Controller/Process.cpp`: Launch / exact-path Watch / Attach, initial policy, injection and startup diagnostics.
+- `Controller/Process.cpp`: Launch / exact-path Watch / Attach (in progress; retained internally, no current UI entry point), initial policy, injection and startup diagnostics.
 - `Controller/Capture.cpp`: Reflex and FG events, state-change compression, optional Sleep accounting, Raw debug. `Controller/PresentationCapture.cpp`: DXGI formatting and per-swap-chain Present comparisons. `Controller/Status.cpp`: bounded Win32 EDIT display.
 - `Injected/ReflexProbe64.cpp`: module discovery, Reflex/Streamline/NVAPI/FG function-pointer substitution, overrides and event publication. `Injected/PresentationDxgi.cpp`: independently enabled DXGI factory/swap-chain observation and Present overrides.
 
