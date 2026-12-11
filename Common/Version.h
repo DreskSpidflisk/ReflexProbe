@@ -4,7 +4,7 @@
 // Product release version; independent of the shared-memory protocol version.
 // Update only these three numbers when preparing a new release.
 #define REFLEXPROBE_VERSION_MAJOR 1
-#define REFLEXPROBE_VERSION_MINOR 0
+#define REFLEXPROBE_VERSION_MINOR 1
 #define REFLEXPROBE_VERSION_PATCH 0
 
 #define REFLEXPROBE_VERSION_TUPLE REFLEXPROBE_VERSION_MAJOR, REFLEXPROBE_VERSION_MINOR, REFLEXPROBE_VERSION_PATCH, 0
