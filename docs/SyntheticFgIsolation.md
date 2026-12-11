@@ -249,6 +249,14 @@ Validation (.98, 2026-12-11, State changes logs):
   where the game asks FG Off but, apparently, keeps its own inputs.
 - Deadzone startup: the game applies neither its saved FG nor its Reflex
   setting (both Off) until a graphics setting changes; left as is.
+- The Witcher 3 Enhanced (GOG, Watch, Always): sequential path selected;
+  private pair 1114x626. Every paused-menu interval went Active and every
+  return to Ready; 4X/2X switched live. Tester: menus smooth in the
+  expected interpolated way. A stutter on opening the Esc menu grows with
+  the multiplier but also occurs with FG off: game behavior.
+
+All four reference titles (Death Stranding 2, Cyberpunk 2077, Deadzone:
+Rogue, The Witcher 3 Enhanced) are validated on .98.
 
 Keep commits granular. Do not merge to main without separate approval.
 Source review is not compilation, and compilation is not runtime validation.
