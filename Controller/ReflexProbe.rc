@@ -1,5 +1,9 @@
 #include <windows.h>
 #include "../Common/Version.h"
+#include "ResourceIds.h"
+
+IDR_STATUS_FONT RCDATA "Fonts\\Go-Mono.ttf"
+IDR_STATUS_FONT_LICENSE RCDATA "Fonts\\Go-Mono-LICENSE.txt"
 
 1 VERSIONINFO
     FILEVERSION REFLEXPROBE_VERSION_TUPLE

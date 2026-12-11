@@ -185,9 +185,115 @@ void UpdateWrappedInventoryLabel()
         ? L"Status / API Requests [Limit!]" : L"Status / API Requests");
 }
 
+namespace {
+const wchar_t* ContinuityTransitionText(LONG status)
+{
+    using namespace ReflexProbeProtocol;
+    switch (status) {
+    case ContinuitySequential: return L"Sequential Submission Pattern Selected";
+    case ContinuityBatched: return L"Batched Submission Pattern Selected";
+    case ContinuityLegacyTags: return L"Legacy Tag Pattern Selected (tags only)";
+    case ContinuityLegacyTokens: return L"Legacy Tag Pattern Selected (token, constants and tags)";
+    case ContinuityPrepared: return L"Private Texture Prepared";
+    case ContinuityActive: return L"Intervention Active";
+    case ContinuityWaiting: return L"Waiting for Native Baseline";
+    case ContinuityNative: return L"Native Baseline Validated";
+    case ContinuityRejected: return L"Resource Preparation / Compatibility Rejected";
+    case ContinuitySuspended: return L"Intervention Suspended";
+    case ContinuityFaulted: return L"Intervention Faulted";
+    case ContinuityUnloaded: return L"Feature Unloaded; Intervention Disabled";
+    default: return L"Unknown";
+    }
+}
+
+// Operational transitions only, from the existing 50 ms poll. The DLL
+// publishes a state change at most once per transition, never per frame.
+void LogSyntheticTransitions()
+{
+    using namespace ReflexProbeProtocol;
+    if (!g_app.shared || !g_app.shared->syntheticFgInputs || !g_app.loggedInjectedBuild)
+        return;
+    const LONG path = InterlockedCompareExchange(&g_app.shared->continuityPath, 0, 0);
+    if (path && path != g_app.loggedContinuityPath) {
+        g_app.loggedContinuityPath = path;
+        wchar_t line[160]{};
+        swprintf_s(line, L"Synthetic FG Inputs: %s", ContinuityTransitionText(path));
+        AppendDisplayLineAtQpc(line, 0);
+    }
+    const LONG status = InterlockedCompareExchange(&g_app.shared->continuityStatus, 0, 0);
+    if (status == g_app.loggedContinuityStatus)
+        return;
+    g_app.loggedContinuityStatus = status;
+    if (status == ContinuityUnavailable) {
+        AppendStatusLine(L"Synthetic FG Inputs: not built into the injected DLL; no intervention.");
+        return;
+    }
+    wchar_t line[256]{};
+    swprintf_s(line, L"Synthetic FG Inputs: %s", ContinuityTransitionText(status));
+    const LONG hr = InterlockedCompareExchange(&g_app.shared->continuityHr, 0, 0);
+    const LONG width = InterlockedCompareExchange(&g_app.shared->continuityWidth, 0, 0);
+    const LONG height = InterlockedCompareExchange(&g_app.shared->continuityHeight, 0, 0);
+    if (hr || width || height) {
+        const size_t used = wcslen(line);
+        swprintf_s(line + used, _countof(line) - used, L" code=0x%08X size=%ldx%ld",
+            static_cast<uint32_t>(hr), width, height);
+    }
+    AppendDisplayLineAtQpc(line, 0);
+}
+} // namespace
+
+void UpdateSyntheticStatusLabel()
+{
+    using namespace ReflexProbeProtocol;
+    const bool enabled = g_app.fgProbing && g_app.fgSyntheticInputs &&
+        Button_GetCheck(g_app.fgProbing) == BST_CHECKED &&
+        Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
+    LONG status = enabled ? ContinuityWaiting : -1;
+    if (enabled && g_app.shared) {
+        status = InterlockedCompareExchange(&g_app.shared->continuityStatus, 0, 0);
+        // Until the DLL has initialized, the controller's initial value
+        // means pending rather than absent.
+        if (status == ContinuityUnavailable && !g_app.loggedInjectedBuild)
+            status = ContinuityWaiting;
+        if (status == ContinuityActive) {
+            // No new timer: use the existing 50 ms shared-state poll.
+            // Avoid indefinitely claiming activity after submissions stop.
+            const LONG64 count = InterlockedCompareExchange64(
+                &g_app.shared->continuitySuccessCount, 0, 0);
+            const ULONGLONG now = GetTickCount64();
+            if (count != g_app.observedContinuitySuccessCount) {
+                g_app.observedContinuitySuccessCount = count;
+                g_app.observedContinuitySuccessTick = now;
+            }
+            if (!count || now - g_app.observedContinuitySuccessTick > 500)
+                status = ContinuitySuspended;
+        }
+    }
+    if (g_app.displayedContinuityStatus == status) return;
+    g_app.displayedContinuityStatus = status;
+    const wchar_t* label = L"Synthetic FG Inputs: Waiting";
+    switch (status) {
+    case -1: label = L"Synthetic FG Inputs: Disabled"; break;
+    case ContinuityPrepared: label = L"Synthetic FG Inputs: Learning"; break;
+    case ContinuityNative: label = L"Synthetic FG Inputs: Ready"; break;
+    case ContinuityActive: label = L"Synthetic FG Inputs: Active"; break;
+    case ContinuityRejected: label = L"Synthetic FG Inputs: Incompatible"; break;
+    case ContinuitySuspended: label = L"Synthetic FG Inputs: Suspended"; break;
+    case ContinuityFaulted: label = L"Synthetic FG Inputs: Faulted"; break;
+    case ContinuityUnloaded: label = L"Synthetic FG Inputs: Unloaded"; break;
+    case ContinuityUnavailable: label = L"Synthetic FG Inputs: Not in DLL"; break;
+    }
+    SetWindowTextIfChanged(g_app.syntheticState, label);
+}
 
 void ResetCurrentEffectiveState()
 {
+    g_app.displayedContinuityStatus = -2;
+    g_app.observedContinuitySuccessCount = 0;
+    g_app.observedContinuitySuccessTick = 0;
+    g_app.loggedContinuityStatus = -1;
+    g_app.loggedContinuityPath = 0;
+    UpdateSyntheticStatusLabel();
     g_app.haveEffectiveState = false;
     g_app.currentEffectiveMode = 0;
     g_app.currentEffectiveUs = 0;
@@ -1192,6 +1298,8 @@ void PollSharedState()
         AppendStatusLine(line);
         g_app.loggedInjectedBuild = true;
     }
+    LogSyntheticTransitions();
+    UpdateSyntheticStatusLabel();
 
     const LONG backend = InterlockedCompareExchange(&g_app.shared->backend, 0, 0);
     const LONG hookState = InterlockedCompareExchange(&g_app.shared->hookState, 0, 0);
@@ -1261,7 +1369,7 @@ void PollSharedState()
             const LONG bit = ReflexProbeProtocol::kFgInputFirstHookBit << api;
             if (newFgHooks & bit) {
                 wchar_t line[192]{};
-                swprintf_s(line, L"EXPERIMENT: FG input hook armed: %s", FgInputApiName(api));
+                swprintf_s(line, L"FG input hook armed: %s", FgInputApiName(api));
                 AppendStatusLine(line);
             }
         }
@@ -1297,7 +1405,7 @@ void PollSharedState()
             if (!(notes & item.bit))
                 continue;
             wchar_t line[256]{};
-            swprintf_s(line, L"EXPERIMENT: FG discovery: %s: %s", FgInputApiName(api), item.label);
+            swprintf_s(line, L"FG discovery: %s: %s", FgInputApiName(api), item.label);
             AppendStatusLine(line);
         }
     }

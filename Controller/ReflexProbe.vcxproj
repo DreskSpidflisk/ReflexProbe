@@ -43,9 +43,12 @@
     <ClInclude Include="..\Common\Protocol.h" />
     <ClInclude Include="..\Common\Version.h" />
     <ClInclude Include="ControllerInternal.h" />
+    <ClInclude Include="ResourceIds.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="ReflexProbe.rc" />
+    <None Include="Fonts\Go-Mono.ttf" />
+    <None Include="Fonts\Go-Mono-LICENSE.txt" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

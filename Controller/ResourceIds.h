@@ -1,0 +1,5 @@
+#pragma once
+
+#define IDR_STATUS_FONT 101
+#define IDR_STATUS_FONT_LICENSE 102
+#define IDM_STATUS_FONT_LICENSE 0x1F00

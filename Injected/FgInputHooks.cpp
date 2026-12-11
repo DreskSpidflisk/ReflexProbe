@@ -13,6 +13,10 @@ namespace FgInputHooks {
 namespace {
 ReflexProbeProtocol::SharedState* g_shared = nullptr;
 void (*g_reportError)(const wchar_t*) = nullptr;
+// Constant-initialized: registration may run from another translation
+// unit's static initializer. Written once, before any hook is installed.
+const InputObserver* g_observer = nullptr;
+uint32_t g_observerMask = 0;
 
 bool IsFgInputTraceEnabled()
 {
@@ -23,30 +27,46 @@ void SetSharedError(const wchar_t* message)
     if (g_reportError)
         g_reportError(message);
 }
-const wchar_t* PathFileName(const wchar_t* path)
-{
-    if (!path)
-        return L"";
-
-    const wchar_t* slash = wcsrchr(path, L'\\');
-    const wchar_t* slash2 = wcsrchr(path, L'/');
-    if (!slash || (slash2 && slash2 > slash))
-        slash = slash2;
-    return slash ? slash + 1 : path;
-}
 } // namespace
+
+bool RegisterInputObserver(const InputObserver* observer)
+{
+    if (!observer || g_observer)
+        return false;
+    g_observer = observer;
+    return true;
+}
+
+uint32_t ObserverApiMask()
+{
+    return g_observerMask;
+}
 
 void Initialize(ReflexProbeProtocol::SharedState* shared, void (*reportError)(const wchar_t*))
 {
     g_shared = shared;
     g_reportError = reportError;
+    constexpr uint32_t validMask = (1u << ReflexProbeProtocol::FgInputApiCount) - 1;
+    g_observerMask = g_observer && g_observer->initialize
+        ? g_observer->initialize(shared) & validMask : 0;
+}
+
+void NotifySetOptions(const ReflexProbeProtocol::FgEventData& data, sl::Result result)
+{
+    if (g_observerMask && g_observer->setOptions)
+        g_observer->setOptions(data, result);
+}
+
+void NotifyGetState(uint32_t viewport, sl::Result result)
+{
+    if (g_observerMask && g_observer->getState)
+        g_observer->getState(viewport, result);
 }
 
 // Core SL2 exports. Explicit legacy signature avoids deprecated alias warnings.
 using FgInputTagFn = sl::Result(const sl::ViewportHandle&, const sl::ResourceTag*,
     uint32_t, sl::CommandBuffer*);
-using FgInputTagForFrameFn = sl::Result(const sl::FrameToken&, const sl::ViewportHandle&,
-    const sl::ResourceTag*, uint32_t, sl::CommandBuffer*);
+using FgInputTagForFrameFn = TagForFrameFn;
 // Recursion here is an invalid forwarding chain, not a successful FG call.
 // Never call the same predecessor again on this thread. Report the fault
 // explicitly instead of exhausting the stack or fabricating success.
@@ -61,7 +81,7 @@ struct FgInputCallScope {
         if (entered)
             g_fgInputActiveMask |= bit;
         else if (InterlockedCompareExchange(&g_fgInputRecursionReported, 1, 0) == 0)
-            SetSharedError(L"Experimental FG input forwarding recursed; nested call rejected.");
+            SetSharedError(L"FG input forwarding recursed; nested call rejected.");
     }
     ~FgInputCallScope()
     {
@@ -123,15 +143,6 @@ uint32_t FgTagBit(sl::BufferType type)
     }
 }
 
-// Deadzone .61 provided plausible candidate native pointers and states.
- // Probe only the first eligible object per known tag type, not every frame.
- // No native object is retained or written, and no GPU work is submitted.
-struct DeadzoneNativeSample {
-    SRWLOCK lock = SRWLOCK_INIT;
-    ReflexProbeProtocol::FgNativeDesc desc{};
-};
-DeadzoneNativeSample g_deadzoneNativeSamples[5]{};
-
 void ReleaseD3D12SampleResource(ID3D12Resource* resource)
 {
     __try {
@@ -172,47 +183,10 @@ void QueryD3D12NativeDesc(ReflexProbeProtocol::FgNativeDesc& out, void* native)
     ReleaseD3D12SampleResource(resource);
 }
 
-void SampleDeadzoneNativeDesc(ReflexProbeProtocol::FgTagDetail& out,
-                              const sl::Resource* resource)
-{
-    using namespace ReflexProbeProtocol;
-    if (out.nativePresent != 1)
-        return;
-    unsigned index;
-    switch (out.type) {
-    case 0: index = 0; break;
-    case 1: index = 1; break;
-    case 2: index = 2; break;
-    case 53: index = 3; break;
-    case 23: index = 4; break;
-    default: return;
-    }
-    auto& slot = g_deadzoneNativeSamples[index];
-    if (!TryAcquireSRWLockExclusive(&slot.lock))
-        return;
-    if (slot.desc.status == FgNativeDescNone) {
-        // This is the known D3D12 game, and the descriptor header and
-        // scalar reads have already passed the preceding checks.
-        // Reject Vulkan-style descriptors and nontexture resource types.
-        __try {
-            if (resource->type == sl::ResourceType::eTex2d &&
-                !resource->memory && !resource->view && resource->native)
-                QueryD3D12NativeDesc(slot.desc, resource->native);
-            else
-                slot.desc.status = FgNativeDescRejected;
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            slot.desc = {};
-            slot.desc.status = FgNativeDescException;
-        }
-    }
-    out.firstNativeDesc = slot.desc;
-    ReleaseSRWLockExclusive(&slot.lock);
-}
-
 // Explicit D3D12-only diagnostic, independent of executable identity. The
 // operator must know the target rendering API. Never probe arbitrary
 // Vulkan handles merely because scalar Resource fields look plausible.
-// Keep a bounded first-sample cache separate from Deadzone readiness.
+// Keep a bounded first-sample cache per viewport, type, extent and state.
 struct NativeDescSample {
     bool used = false;
     uint32_t viewport = 0, type = 0, width = 0, height = 0, state = 0;
@@ -223,6 +197,7 @@ NativeDescSample g_nativeDescSamples[32]{};
 
 bool ExplicitD3D12SamplingEnabled()
 {
+    if (g_observerMask) return true;
     static const bool enabled = [] {
         wchar_t value[2]{};
         return GetEnvironmentVariableW(L"REFLEXPROBE_EXPERIMENT_D3D12_DESCRIPTORS",
@@ -281,11 +256,11 @@ void SampleExplicitD3D12Desc(uint32_t viewport,
     ReleaseSRWLockExclusive(&g_nativeDescLock);
 }
 
-// The public v1 Resource layout is a candidate for the zero-header
-// descriptors seen in Deadzone. Keep scalar reads separate from the
-// bounded native-interface probe; neither authorizes substitution.
-void ReadDeadzoneResourceDetails(ReflexProbeProtocol::FgTagDetail& out,
-                                 const sl::Resource* resource)
+// Accept the public v1 Resource layout and the zero-header descriptors
+// some titles submit. Keep scalar reads separate from the bounded
+// native-interface probe; neither authorizes substitution.
+void ReadResourceDetails(ReflexProbeProtocol::FgTagDetail& out,
+                         const sl::Resource* resource)
 {
     __try {
         out.resourceVersion = static_cast<uint32_t>(resource->structVersion);
@@ -312,16 +287,16 @@ void ReadDeadzoneResourceDetails(ReflexProbeProtocol::FgTagDetail& out,
 }
 
 // Generic scalar observation. Never guess array stride from an unknown
-// tag version. Native COM sampling remains restricted to the demonstrated
-// D3D12 reference; scalar observation does not imply a rendering API.
+// tag version. Native COM sampling requires explicit D3D12 opt-in;
+// scalar observation does not imply a rendering API.
 void InspectTagDetails(ReflexProbeProtocol::FgInputData& d,
                                const sl::ResourceTag* tags, uint32_t count)
 {
     using namespace ReflexProbeProtocol;
-    if (!IsFgInputTraceEnabled() || !tags)
+    // An observer receives the same scalar details as tracing. Native
+    // descriptor sampling below remains trace-only.
+    if ((!IsFgInputTraceEnabled() && !g_observerMask) || !tags)
         return;
-    static const bool sampleNativeD3D12 = g_shared &&
-        _wcsicmp(PathFileName(g_shared->targetPath), L"DeadzoneSteam-Win64-Shipping.exe") == 0;
     const uint32_t limit = count < kFgTagDetailLimit ? count : kFgTagDetailLimit;
     for (uint32_t i = 0; i < limit; ++i) {
         auto& out = d.details[i];
@@ -344,11 +319,8 @@ void InspectTagDetails(ReflexProbeProtocol::FgInputData& d,
             out.nativePresent = 0;
             continue;
         }
-        ReadDeadzoneResourceDetails(out, tag.resource);
-        if (!IsFgInputTraceEnabled()) continue;
-        if (sampleNativeD3D12)
-            SampleDeadzoneNativeDesc(out, tag.resource);
-        else if (ExplicitD3D12SamplingEnabled())
+        ReadResourceDetails(out, tag.resource);
+        if (IsFgInputTraceEnabled() && ExplicitD3D12SamplingEnabled())
             SampleExplicitD3D12Desc(d.viewport, out, tag.resource);
     }
 }
@@ -409,6 +381,9 @@ sl::Result HookFgInputConstants(const sl::Constants& values, const sl::FrameToke
         d.depthInverted = static_cast<uint32_t>(values.depthInverted);
     }
     const auto result = real(values, frame, viewport);
+    if ((g_observerMask & (1u << ReflexProbeProtocol::FgInputConstants)) &&
+        g_observer->constants)
+        g_observer->constants(values, d.viewport, d.frame, result);
     PublishFgInput(d, result);
     return result;
 }
@@ -427,6 +402,8 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
     InspectFgTags(d, tags, count);
     const auto result = real(viewport, tags, count, cmd);
     PublishFgInput(d, result);
+    if ((g_observerMask & (1u << ReflexProbeProtocol::FgInputTag)) && g_observer->tag)
+        g_observer->tag(viewport, tags, count, d, result);
     return result;
 }
 
@@ -445,6 +422,9 @@ sl::Result HookFgInputTagForFrame(const sl::FrameToken& frame, const sl::Viewpor
     InspectFgTags(d, tags, count);
     const auto result = real(frame, viewport, tags, count, cmd);
     PublishFgInput(d, result);
+    if ((g_observerMask & (1u << ReflexProbeProtocol::FgInputTagForFrame)) &&
+        g_observer->tagForFrame)
+        g_observer->tagForFrame(real, frame, viewport, tags, count, d, result);
     return result;
 }
 
@@ -457,14 +437,19 @@ sl::Result HookFgInputFrameToken(sl::FrameToken*& token, const uint32_t* frameIn
     if (!real)
         return sl::Result::eErrorInvalidState;
     auto d = NewFgInput(ReflexProbeProtocol::FgInputFrameToken);
+    const uint32_t requested = frameIndex ? *frameIndex : 0u;
     if (IsFgInputTraceEnabled()) {
         d.explicitFrameIndex = frameIndex ? 1u : 0u;
-        d.requestedFrame = frameIndex ? *frameIndex : 0u;
+        d.requestedFrame = requested;
     }
     const auto result = real(token, frameIndex);
     if (result == sl::Result::eOk && token)
         d.frame = static_cast<uint32_t>(*token);
     PublishFgInput(d, result);
+    if ((g_observerMask & (1u << ReflexProbeProtocol::FgInputFrameToken)) &&
+        g_observer->frameToken)
+        g_observer->frameToken(frameIndex != nullptr, requested,
+            result == sl::Result::eOk ? token : nullptr, result);
     return result;
 }
 
@@ -478,11 +463,41 @@ sl::Result HookFgInputFeatureLoaded(sl::Feature feature, bool loaded)
         return sl::Result::eErrorInvalidState;
     const auto result = real(feature, loaded);
     if (feature == sl::kFeatureDLSS_G) {
+        if (!loaded && result == sl::Result::eOk &&
+            (g_observerMask & (1u << ReflexProbeProtocol::FgInputFeatureLoaded)) &&
+            g_observer->featureUnloaded)
+            g_observer->featureUnloaded();
         auto d = NewFgInput(ReflexProbeProtocol::FgInputFeatureLoaded);
         d.loaded = loaded ? 1u : 0u;
         PublishFgInput(d, result);
     }
     return result;
+}
+
+sl::Result CallOriginalTag(const sl::ViewportHandle& viewport, const sl::ResourceTag* tags,
+                           uint32_t count, sl::CommandBuffer* cmd)
+{
+    const FgInputCallScope scope(ReflexProbeProtocol::FgInputTag);
+    auto* real = g_realInputTag.load();
+    return scope.entered && real ? real(viewport, tags, count, cmd)
+                                 : sl::Result::eErrorInvalidState;
+}
+
+sl::Result CallOriginalConstants(const sl::Constants& values, const sl::FrameToken& frame,
+                                 const sl::ViewportHandle& viewport)
+{
+    const FgInputCallScope scope(ReflexProbeProtocol::FgInputConstants);
+    auto* real = g_realInputConstants.load();
+    return scope.entered && real ? real(values, frame, viewport)
+                                 : sl::Result::eErrorInvalidState;
+}
+
+sl::Result CallOriginalFrameToken(sl::FrameToken*& token, const uint32_t* frameIndex)
+{
+    const FgInputCallScope scope(ReflexProbeProtocol::FgInputFrameToken);
+    auto* real = g_realInputFrameToken.load();
+    return scope.entered && real ? real(token, frameIndex)
+                                 : sl::Result::eErrorInvalidState;
 }
 
 template<typename T>

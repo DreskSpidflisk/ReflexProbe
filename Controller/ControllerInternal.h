@@ -66,7 +66,9 @@ enum ControlId : int {
     IDC_OVERRIDE_REFRESH_CHOICE,
     IDC_FG_INPUT_TRACE,
     IDC_WRAPPED_INVENTORY,
-    IDC_ENABLE_HOTKEYS
+    IDC_ENABLE_HOTKEYS,
+    IDC_FG_SYNTHETIC_INPUTS,
+    IDC_STATUS_ZOOM
 };
 
 struct FgPolicy {
@@ -81,6 +83,8 @@ struct FgPolicy {
     bool retainResourcesWhenOff = true; // when checked, default radio is On
     bool wrapGetState = false;
     bool traceInputs = false;
+    bool syntheticInputs = false;
+    bool keepReflexOn = false; // selected with Synthetic FG
 };
 
 inline LONG PackFgPolicy(const FgPolicy& p)
@@ -95,6 +99,7 @@ inline LONG PackFgPolicy(const FgPolicy& p)
     if (p.menuDetectionOn) bits |= FgMenuOn;
     if (p.overrideRetention) bits |= FgOverrideRetention;
     if (p.retainResourcesWhenOff) bits |= FgRetentionOn;
+    if (p.keepReflexOn) bits |= FgKeepReflexOn;
     return static_cast<LONG>(bits);
 }
 
@@ -203,6 +208,9 @@ struct AppState {
     HWND fgForceAutoOn = nullptr;
     HWND fgGetState = nullptr;
     HWND fgInputTrace = nullptr;
+    HWND fgSyntheticInputs = nullptr;
+    bool syntheticOffOverrideLocked = false;
+    bool savedStandaloneOffOverride = false;
     HWND fgDetailedDiagnosticsControl = nullptr;
     HWND overrideEnable = nullptr;
     HWND overrideRefreshChoice = nullptr;
@@ -217,6 +225,7 @@ struct AppState {
     HWND enableHotkeys = nullptr;
     HWND currentState = nullptr;
     HWND fgState = nullptr;
+    HWND syntheticState = nullptr;
     HWND stateDivider = nullptr;
     HWND presentState = nullptr;
     HWND statusLabel = nullptr;
@@ -226,8 +235,13 @@ struct AppState {
     HWND captureRaw = nullptr;
     HWND clearHistory = nullptr;
     HWND wordWrap = nullptr;
+    HWND statusZoom = nullptr;
     HWND status = nullptr;
     WNDPROC statusOriginalProc = nullptr;
+    HFONT statusZoomFont = nullptr; // Owned whenever a custom font is selected.
+    HANDLE statusFontResource = nullptr;
+    int statusZoomPercent = 100;
+    int statusWheelRemainder = 0;
 
     HANDLE process = nullptr;
     DWORD processId = 0;
@@ -237,6 +251,11 @@ struct AppState {
     LONG lastHookState = -1;
     LONG lastFgHookBits = 0;
     LONG wrappedFunctionBits = 0;
+    LONG displayedContinuityStatus = -1;
+    LONG64 observedContinuitySuccessCount = 0;
+    ULONGLONG observedContinuitySuccessTick = 0;
+    LONG loggedContinuityStatus = -1;
+    LONG loggedContinuityPath = 0;
     LONG lastPresentationHookBits = 0;
     LONG lastEventSerial = 0;
     bool loggedInjectedBuild = false;
@@ -314,6 +333,11 @@ void AppendDisplayLineAtQpc(const wchar_t* text, LONGLONG eventQpc);
 void AppendStatusLineAtQpc(const wchar_t* text, LONGLONG eventQpc);
 void AppendStatusLine(const wchar_t* text);
 void RecreateStatusControl(bool wordWrap);
+bool HandleStatusZoomWheel(WPARAM wParam, LPARAM lParam);
+void ResetStatusZoom();
+void InitializeStatusFont();
+void ReleaseStatusFont();
+void ShowStatusFontLicense();
 
 const wchar_t* PathFileName(const wchar_t* path);
 void PathDirectory(const wchar_t* path, wchar_t* out, size_t outCount);
@@ -353,6 +377,7 @@ bool SetCaptureMode(CaptureMode mode);
 void SetFgDetailedDiagnostics(bool detailed);
 void ResetCurrentEffectiveState();
 void UpdateWrappedInventoryLabel();
+void UpdateSyntheticStatusLabel();
 void PollSharedState();
 
 } // namespace ReflexProbeController

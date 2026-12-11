@@ -1,4 +1,5 @@
 #include "ControllerInternal.h"
+#include "ResourceIds.h"
 #include "../Common/Version.h"
 
 #include <windowsx.h>
@@ -28,6 +29,8 @@ constexpr uint32_t kDefaultRefreshHz = 165;
 constexpr uint32_t kRefreshPresets[] = { 60, 120, 144, 165, 180, 240, 360, 480, 500 };
 constexpr int kClearWidth = 58;
 constexpr int kCaptureGap = 7;
+constexpr int kInventoryWidth = 152;
+constexpr int kMinStatusZoomWidth = 46;
 // Preserve the established minimum window width; control spacing is tightened
 // independently rather than letting the narrower Reflex row shrink the window.
 constexpr int kMinimumClientWidth = 743;
@@ -61,14 +64,18 @@ bool IsSelectedGameExecutableValid()
            (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 
+int MinimumStatusHeaderWidth();
+
 int MinimumWindowTrackWidth(HWND window)
 {
-    RECT frame{ 0, 0, kMinimumClientWidth, 1 };
+    const int statusWidth = MinimumStatusHeaderWidth();
+    const int clientWidth = statusWidth > kMinimumClientWidth ? statusWidth : kMinimumClientWidth;
+    RECT frame{ 0, 0, clientWidth, 1 };
     const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE));
     const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE));
     if (AdjustWindowRectEx(&frame, style, FALSE, exStyle))
         return frame.right - frame.left;
-    return kMinimumClientWidth;
+    return clientWidth;
 }
 
 LRESULT CALLBACK GamePathEditProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
@@ -314,6 +321,12 @@ FgPolicy ReadFgPolicyFromUi()
         policy.overrideRetention = Button_GetCheck(g_app.fgRetentionOverride) == BST_CHECKED;
         policy.retainResourcesWhenOff = Button_GetCheck(g_app.fgRetentionOn) == BST_CHECKED;
         policy.wrapGetState = Button_GetCheck(g_app.fgGetState) == BST_CHECKED;
+        policy.syntheticInputs = ReflexProbingSelected() &&
+            Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
+        // FG requires Reflex: Synthetic FG also keeps the game's own Reflex
+        // activation when the game later requests Off.
+        if (policy.syntheticInputs)
+            policy.overrideOffAfterSuccessfulOn = policy.keepReflexOn = true;
         policy.traceInputs = Button_GetCheck(g_app.fgInputTrace) == BST_CHECKED;
     }
     return policy;
@@ -330,10 +343,10 @@ void ApplyFgPolicyToShared()
         ? L"FG policy: Force Auto to On enabled; applies to next SetOptions call."
         : L"FG policy: Force Auto to On disabled.");
     AppendStatusLine(!policy.overrideOffAfterSuccessfulOn
-        ? L"FG policy: experimental Off override disabled."
+        ? L"FG policy: Off override disabled."
         : policy.offOverrideAlways
-            ? L"FG policy: experimental Off override Always; forward On using submitted frame count unless multiplier override is enabled."
-            : L"FG policy: experimental Off override After success; reuse last successful On/Auto request for the same viewport.");
+            ? L"FG policy: Off override Always; forward On using submitted frame count unless multiplier override is enabled."
+            : L"FG policy: Off override After success; reuse last successful On/Auto request for the same viewport.");
     if (policy.overrideMultiplier) {
         wchar_t multiplierLine[128]{};
         swprintf_s(multiplierLine,
@@ -514,8 +527,26 @@ void UpdateAcquisitionControls()
         EnableWindow(g_app.fgForceAutoOn, fgEnabled && !watching);
     if (g_app.fgMultiplierOverride)
         EnableWindow(g_app.fgMultiplierOverride, fgEnabled && !watching);
-    if (g_app.fgOverrideOffAfterOn)
-        EnableWindow(g_app.fgOverrideOffAfterOn, fgEnabled && !watching);
+    // Synthetic continuity requires both probes and an active FG policy.
+    // Preserve the user's standalone Off override choice when leaving it.
+    if (g_app.fgSyntheticInputs && (!reflexEnabled || !fgEnabled))
+        Button_SetCheck(g_app.fgSyntheticInputs, BST_UNCHECKED);
+    const bool syntheticSelected = reflexEnabled && fgEnabled &&
+        g_app.fgSyntheticInputs &&
+        Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
+    if (g_app.fgOverrideOffAfterOn) {
+        if (syntheticSelected && !g_app.syntheticOffOverrideLocked) {
+            g_app.savedStandaloneOffOverride =
+                Button_GetCheck(g_app.fgOverrideOffAfterOn) == BST_CHECKED;
+        } else if (!syntheticSelected && g_app.syntheticOffOverrideLocked) {
+            Button_SetCheck(g_app.fgOverrideOffAfterOn,
+                g_app.savedStandaloneOffOverride ? BST_CHECKED : BST_UNCHECKED);
+        }
+        if (syntheticSelected)
+            Button_SetCheck(g_app.fgOverrideOffAfterOn, BST_CHECKED);
+        g_app.syntheticOffOverrideLocked = syntheticSelected;
+        EnableWindow(g_app.fgOverrideOffAfterOn, fgEnabled && !watching && !syntheticSelected);
+    }
     const bool offOverrideChecked = g_app.fgOverrideOffAfterOn &&
         Button_GetCheck(g_app.fgOverrideOffAfterOn) == BST_CHECKED;
     if (g_app.fgOffModeChoice)
@@ -543,6 +574,8 @@ void UpdateAcquisitionControls()
         EnableWindow(g_app.fgRetentionOn, fgEnabled && !watching && retentionChecked);
     if (g_app.fgGetState)
         EnableWindow(g_app.fgGetState, fgEnabled && !probeSelectionLocked);
+    if (g_app.fgSyntheticInputs)
+        EnableWindow(g_app.fgSyntheticInputs, reflexEnabled && fgEnabled && !probeSelectionLocked);
     if (g_app.fgInputTrace)
         EnableWindow(g_app.fgInputTrace, fgEnabled && !probeSelectionLocked);
     if (g_app.fgDetailedDiagnosticsControl)
@@ -769,16 +802,21 @@ bool LaunchAndInject()
     if (probeDlssFg) {
         if (fgPolicy.traceInputs)
             AppendStatusLine(L"FG Input Tracing: enabled; Raw Debug shows individual calls, State Changes groups metadata.");
+        else if (fgPolicy.syntheticInputs)
+            AppendStatusLine(L"FG Input Tracing: disabled; only Synthetic FG Inputs operational transitions are reported.");
         else
             AppendStatusLine(L"FG Input Tracing: disabled.");
+        AppendStatusLine(fgPolicy.syntheticInputs
+            ? L"Synthetic FG Inputs: enabled (D3D12 frame-based and legacy-tag continuity; Reflex kept On after native activation; native activation required)."
+            : L"Synthetic FG Inputs: disabled.");
         AppendStatusLine(fgPolicy.forceOnWhenAuto
             ? L"Initial FG Auto-to-On override: enabled."
             : L"Initial FG Auto-to-On override: disabled.");
         AppendStatusLine(!fgPolicy.overrideOffAfterSuccessfulOn
-            ? L"Initial experimental FG Off override: disabled."
+            ? L"Initial FG Off override: disabled."
             : fgPolicy.offOverrideAlways
-                ? L"Initial experimental FG Off override: Always (Off -> On, submitted frames unless separately overridden)."
-                : L"Initial experimental FG Off override: After success (last accepted On/Auto request per viewport).");
+                ? L"Initial FG Off override: Always (Off -> On, submitted frames unless separately overridden)."
+                : L"Initial FG Off override: After success (last accepted On/Auto request per viewport).");
         if (fgPolicy.overrideMultiplier) {
             wchar_t multiplierLine[128]{};
             swprintf_s(multiplierLine,
@@ -1046,6 +1084,24 @@ int MeasurePlainLabelWidth(HWND label, const wchar_t* sample = nullptr)
     return measured ? extent.cx + 2 : 80;
 }
 
+int StatusZoomWidth()
+{
+    const int measured = MeasurePlainLabelWidth(g_app.statusZoom, L"200%") + 14;
+    return measured > kMinStatusZoomWidth ? measured : kMinStatusZoomWidth;
+}
+
+int MinimumStatusHeaderWidth()
+{
+    if (!g_app.statusZoom || !g_app.wordWrap)
+        return 0;
+    return 2 * kMargin + MeasurePlainLabelWidth(g_app.statusLabel) +
+        kPolicyGap + kInventoryWidth + kCaptureGap + StatusZoomWidth() +
+        kCaptureGap + MeasurePlainLabelWidth(g_app.captureModeLabel) + 2 +
+        MeasureCompactRadioWidth(g_app.captureState) + 1 +
+        MeasureCompactRadioWidth(g_app.captureRaw) + kCaptureGap +
+        kClearWidth + kCaptureGap + MeasureInlineCheckboxWidth(g_app.wordWrap);
+}
+
 void LayoutControls(int clientWidth, int clientHeight)
 {
     if (clientWidth <= 0 || clientHeight <= 0)
@@ -1198,6 +1254,9 @@ void LayoutControls(int clientWidth, int clientHeight)
             fgOffModeComboWidth, 90, TRUE);
         fgLowerX += fgOffModeComboWidth + fgLowerGap;
     }
+    if (g_app.fgSyntheticInputs)
+        MoveWindow(g_app.fgSyntheticInputs, fgLowerX, fgLowerY,
+            MeasureInlineCheckboxWidth(g_app.fgSyntheticInputs), fgControlHeight, TRUE);
 
     // Keep intervention on the upper rows and observation on the third row.
     int fgThirdX = kMargin + 18;
@@ -1262,7 +1321,7 @@ void LayoutControls(int clientWidth, int clientHeight)
     if (g_app.watch)
         MoveWindow(g_app.watch, launchX, secondButtonY, buttonWidth, kAcquisitionButtonHeight, TRUE);
 
-    // Measure representative active captions; narrow windows use three rows.
+    // Measure representative active captions; narrow windows use four rows.
     const int stateWidth = launchX - kMargin - kAcquisitionStatusGap;
     const int reflexWidth = MeasurePlainLabelWidth(g_app.currentState,
         L"Reflex: On + Boost | Limit: 1000000.000 FPS");
@@ -1270,8 +1329,10 @@ void LayoutControls(int clientWidth, int clientHeight)
         L"DLSS FG: Dynamic | 6X | Menu detection: Off");
     const int presentWidth = MeasurePlainLabelWidth(g_app.presentState,
         L"Present: SyncInterval 4 | Allow Tearing: Off");
+    const int syntheticWidth = MeasurePlainLabelWidth(g_app.syntheticState,
+        L"Synthetic FG Inputs: Incompatible");
     const int leftMin = reflexWidth > fgWidth ? reflexWidth : fgWidth;
-    const int rightMin = presentWidth;
+    const int rightMin = presentWidth > syntheticWidth ? presentWidth : syntheticWidth;
     constexpr int dividerGap = kPolicyGap;
     constexpr int dividerWidth = 2;
     const bool twoColumns = stateWidth >= leftMin + rightMin + 2 * dividerGap + dividerWidth;
@@ -1287,13 +1348,15 @@ void LayoutControls(int clientWidth, int clientHeight)
         MoveWindow(g_app.currentState, kMargin, firstY, leftWidth, 16, TRUE);
         MoveWindow(g_app.fgState, kMargin, secondY, leftWidth, 16, TRUE);
         MoveWindow(g_app.presentState, rightX, firstY, rightWidth, 16, TRUE);
+        MoveWindow(g_app.syntheticState, rightX, secondY, rightWidth, 16, TRUE);
         MoveWindow(g_app.stateDivider, kMargin + leftWidth + dividerGap,
             firstY, dividerWidth, 2 * statusRowHeight, TRUE);
         ShowWindow(g_app.stateDivider, SW_SHOWNA);
     } else {
         MoveWindow(g_app.currentState, kMargin, runtimeY, stateWidth, 16, TRUE);
         MoveWindow(g_app.fgState, kMargin, runtimeY + 16, stateWidth, 16, TRUE);
-        MoveWindow(g_app.presentState, kMargin, runtimeY + 32, stateWidth, 16, TRUE);
+        MoveWindow(g_app.syntheticState, kMargin, runtimeY + 32, stateWidth, 16, TRUE);
+        MoveWindow(g_app.presentState, kMargin, runtimeY + 48, stateWidth, 16, TRUE);
         ShowWindow(g_app.stateDivider, SW_HIDE);
     }
 
@@ -1302,12 +1365,16 @@ void LayoutControls(int clientWidth, int clientHeight)
     const int headingY = kStatusHeadingTop + reflexExtraHeight;
     const int headingWidth = MeasurePlainLabelWidth(g_app.statusLabel);
     const int inventoryX = kMargin + headingWidth + kPolicyGap;
-    const int inventoryWidth = 152;
+    const int inventoryWidth = kInventoryWidth;
+    const int zoomWidth = StatusZoomWidth();
+    const int zoomX = inventoryX + inventoryWidth + kCaptureGap;
     if (g_app.statusLabel)
         MoveWindow(g_app.statusLabel, kMargin, headingY - 3, headingWidth, 24, TRUE);
     if (g_app.wrappedInventory)
         MoveWindow(g_app.wrappedInventory, inventoryX, headingY - 3,
             inventoryWidth, 24, TRUE);
+    if (g_app.statusZoom)
+        MoveWindow(g_app.statusZoom, zoomX, headingY - 3, zoomWidth, 24, TRUE);
     if (g_app.captureModeLabel)
         MoveWindow(g_app.captureModeLabel, captureLabelX, kStatusHeadingTop + reflexExtraHeight, labelWidth, 20, TRUE);
     if (g_app.captureState)
@@ -1388,6 +1455,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_INPUT_TRACE), g_app.instance, nullptr);
         SetChildFont(g_app.fgInputTrace, font);
+        g_app.fgSyntheticInputs = CreateWindowExW(0, L"BUTTON", L"Synthetic FG Inputs",
+            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_SYNTHETIC_INPUTS),
+            g_app.instance, nullptr);
+        SetChildFont(g_app.fgSyntheticInputs, font);
 
         g_app.presentationGroup = CreateWindowExW(0, L"BUTTON", L"",
             WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
@@ -1606,6 +1678,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
         SetChildFont(g_app.fgState, font);
 
+        g_app.syntheticState = CreateWindowExW(0, L"STATIC", L"Synthetic FG Inputs: Disabled",
+            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
+        SetChildFont(g_app.syntheticState, font);
+
 
         g_app.presentState = CreateWindowExW(0, L"STATIC",
             L"Present: Probing disabled",
@@ -1624,6 +1700,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_WRAPPED_INVENTORY), g_app.instance, nullptr);
         SetChildFont(g_app.wrappedInventory, font);
+
+        g_app.statusZoom = CreateWindowExW(0, L"BUTTON", L"100%",
+            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_STATUS_ZOOM), g_app.instance, nullptr);
+        SetChildFont(g_app.statusZoom, font);
 
         g_app.captureModeLabel = CreateWindowExW(0, L"STATIC", L"Capture Mode:",
             WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
@@ -1665,6 +1746,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             WS_CHILD | WS_VISIBLE | WS_DISABLED | SS_ETCHEDFRAME,
             0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
 
+        InitializeStatusFont();
+        if (HMENU menu = GetSystemMenu(window, FALSE)) {
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(menu, MF_STRING, IDM_STATUS_FONT_LICENSE, L"Go Mono license...");
+        }
         RecreateStatusControl(true);
         ResetCurrentEffectiveState();
 
@@ -1723,6 +1809,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 UpdateAcquisitionControls();
                 if (!g_app.process && !g_app.watchArmed && !g_app.haveEffectiveState)
                     ResetCurrentEffectiveState();
+                else
+                    UpdateSyntheticStatusLabel();
             }
             return 0;
         case IDC_OVERRIDE_ENABLE:
@@ -1751,6 +1839,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case IDC_COUNT_REFLEX_SLEEP:
         case IDC_FG_WRAP_GET_STATE:
         case IDC_FG_INPUT_TRACE:
+            return 0;
+        case IDC_FG_SYNTHETIC_INPUTS:
+            if (HIWORD(wParam) == BN_CLICKED) {
+                UpdateAcquisitionControls();
+                UpdateSyntheticStatusLabel();
+            }
             return 0;
         case IDC_WRAPPED_INVENTORY:
             if (HIWORD(wParam) == BN_CLICKED) {
@@ -1835,6 +1929,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (HIWORD(wParam) == BN_CLICKED)
                 ClearCaptureHistory();
             return 0;
+        case IDC_STATUS_ZOOM:
+            if (HIWORD(wParam) == BN_CLICKED)
+                ResetStatusZoom();
+            return 0;
         case IDC_WORD_WRAP:
             if (HIWORD(wParam) == BN_CLICKED) {
                 const bool wordWrap = Button_GetCheck(g_app.wordWrap) == BST_CHECKED;
@@ -1862,6 +1960,13 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         break;
 
+    case WM_SYSCOMMAND:
+        if ((wParam & 0xFFF0u) == IDM_STATUS_FONT_LICENSE) {
+            ShowStatusFontLicense();
+            return 0;
+        }
+        break;
+
     case WM_CLOSE:
         DestroyWindow(window);
         return 0;
@@ -1881,6 +1986,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         FreeTextBuffer(g_app.displayScratch);
         PostQuitMessage(0);
         return 0;
+
+    case WM_NCDESTROY:
+        // The child EDIT has been destroyed; it no longer references this font.
+        ReleaseStatusFont();
+        break;
     }
 
     return DefWindowProcW(window, message, wParam, lParam);
@@ -1993,6 +2103,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
 
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        if (message.message == WM_MOUSEWHEEL &&
+            HandleStatusZoomWheel(message.wParam, message.lParam))
+            continue;
         if (ShouldCloseOnEscape(window, message)) {
             SendMessageW(window, WM_CLOSE, 0, 0);
             continue;

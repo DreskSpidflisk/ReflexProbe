@@ -1,7 +1,10 @@
 #include "ControllerInternal.h"
+#include "ResourceIds.h"
 
+#include <windowsx.h>
 #include <wchar.h>
 #include <stdio.h>
+#include <string>
 
 namespace ReflexProbeController {
 
@@ -302,6 +305,182 @@ void AppendStatusLine(const wchar_t* text)
     AppendStatusLineAtQpc(text, 0);
 }
 
+namespace {
+
+HFONT DefaultStatusFont()
+{
+    return static_cast<HFONT>(GetStockObject(ANSI_FIXED_FONT));
+}
+
+constexpr int kMinStatusZoom = 70;
+constexpr int kMaxStatusZoom = 200;
+constexpr int kStatusZoomStep = 10;
+
+HFONT CreateStatusFont(int percent)
+{
+    LOGFONTW description{};
+    if (GetObjectW(DefaultStatusFont(), static_cast<int>(sizeof(description)),
+            &description) != static_cast<int>(sizeof(description)))
+        return nullptr;
+
+    if (g_app.statusFontResource) {
+        // A 13-pixel em at 100%, with normal proportional scaling of the
+        // fixed-pitch glyphs. Do not inherit the raster font's explicit width.
+        description.lfHeight = -MulDiv(13, percent, 100);
+        description.lfWidth = 0;
+        description.lfWeight = FW_NORMAL;
+        description.lfCharSet = DEFAULT_CHARSET;
+        description.lfOutPrecision = OUT_TT_ONLY_PRECIS;
+        description.lfQuality = DEFAULT_QUALITY;
+        description.lfPitchAndFamily = FIXED_PITCH | FF_MODERN;
+        wcscpy_s(description.lfFaceName, L"Go Mono");
+    } else {
+        description.lfHeight = MulDiv(description.lfHeight, percent, 100);
+        description.lfWidth = MulDiv(description.lfWidth, percent, 100);
+    }
+    return CreateFontIndirectW(&description);
+}
+
+void SetStatusZoom(int percent)
+{
+    if (!g_app.status || percent == g_app.statusZoomPercent)
+        return;
+
+    HFONT newFont = nullptr;
+    if (g_app.statusFontResource || percent != 100) {
+        newFont = CreateStatusFont(percent);
+        if (!newFont)
+            return;
+    }
+
+    // Anchor the view to the first visible character, not a wrapped line number.
+    const LRESULT firstLine = SendMessageW(g_app.status, EM_GETFIRSTVISIBLELINE, 0, 0);
+    const LRESULT anchor = SendMessageW(g_app.status, EM_LINEINDEX,
+        static_cast<WPARAM>(firstLine), 0);
+    const HFONT previous = g_app.statusZoomFont;
+    SetChildFont(g_app.status, newFont ? newFont : DefaultStatusFont());
+    g_app.statusZoomFont = newFont;
+    g_app.statusZoomPercent = percent;
+    if (previous)
+        DeleteObject(previous);
+
+    if (anchor >= 0) {
+        const LRESULT newLine = SendMessageW(g_app.status, EM_LINEFROMCHAR,
+            static_cast<WPARAM>(anchor), 0);
+        const LRESULT visibleLine = SendMessageW(g_app.status, EM_GETFIRSTVISIBLELINE, 0, 0);
+        if (newLine >= 0 && newLine != visibleLine)
+            SendMessageW(g_app.status, EM_LINESCROLL, 0, newLine - visibleLine);
+    }
+
+    wchar_t caption[16]{};
+    swprintf_s(caption, L"%d%%", percent);
+    if (g_app.statusZoom)
+        SetWindowTextW(g_app.statusZoom, caption);
+}
+
+} // namespace
+
+void InitializeStatusFont()
+{
+    const HRSRC resource = FindResourceW(g_app.instance,
+        MAKEINTRESOURCEW(IDR_STATUS_FONT), RT_RCDATA);
+    if (!resource)
+        return;
+    const DWORD size = SizeofResource(g_app.instance, resource);
+    const HGLOBAL loaded = LoadResource(g_app.instance, resource);
+    void* bytes = loaded ? LockResource(loaded) : nullptr;
+    if (!bytes || !size)
+        return;
+
+    DWORD count = 0;
+    g_app.statusFontResource = AddFontMemResourceEx(bytes, size, nullptr, &count);
+    if (!g_app.statusFontResource)
+        return;
+
+    g_app.statusZoomFont = CreateStatusFont(100);
+    // CreateFontIndirect can silently substitute another family. Verify the
+    // selected face once before adopting the embedded font.
+    bool correctFace = false;
+    HDC dc = GetDC(g_app.window);
+    if (dc) {
+        if (g_app.statusZoomFont) {
+            HGDIOBJ previous = SelectObject(dc, g_app.statusZoomFont);
+            if (previous && previous != HGDI_ERROR) {
+                wchar_t face[LF_FACESIZE]{};
+                correctFace = GetTextFaceW(dc, LF_FACESIZE, face) > 0 &&
+                    _wcsicmp(face, L"Go Mono") == 0;
+                SelectObject(dc, previous);
+            }
+        }
+        ReleaseDC(g_app.window, dc);
+    }
+    if (!correctFace)
+        ReleaseStatusFont();
+}
+
+void ReleaseStatusFont()
+{
+    if (g_app.statusZoomFont) {
+        DeleteObject(g_app.statusZoomFont);
+        g_app.statusZoomFont = nullptr;
+    }
+    if (g_app.statusFontResource) {
+        RemoveFontMemResourceEx(g_app.statusFontResource);
+        g_app.statusFontResource = nullptr;
+    }
+}
+
+void ShowStatusFontLicense()
+{
+    const HRSRC resource = FindResourceW(g_app.instance,
+        MAKEINTRESOURCEW(IDR_STATUS_FONT_LICENSE), RT_RCDATA);
+    if (!resource)
+        return;
+    const DWORD size = SizeofResource(g_app.instance, resource);
+    const HGLOBAL loaded = LoadResource(g_app.instance, resource);
+    const char* bytes = loaded ? static_cast<const char*>(LockResource(loaded)) : nullptr;
+    if (!bytes || !size)
+        return;
+    // The upstream notice is ASCII. RCDATA need not be null-terminated.
+    const std::string notice(bytes, size);
+    MessageBoxA(g_app.window, notice.c_str(), "Go Mono - License", MB_OK);
+}
+
+bool HandleStatusZoomWheel(WPARAM wParam, LPARAM lParam)
+{
+    // The wheel may be delivered to a focused sibling instead of the hovered
+    // EDIT. Only consume Ctrl+wheel over the actual, unobscured status control.
+    const POINT point{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+    if (!(GET_KEYSTATE_WPARAM(wParam) & MK_CONTROL) || !g_app.status ||
+        !IsWindowEnabled(g_app.window) || WindowFromPoint(point) != g_app.status) {
+        g_app.statusWheelRemainder = 0;
+        return false;
+    }
+
+    g_app.statusWheelRemainder += GET_WHEEL_DELTA_WPARAM(wParam);
+    const int steps = g_app.statusWheelRemainder / WHEEL_DELTA;
+    g_app.statusWheelRemainder %= WHEEL_DELTA;
+    if (steps) {
+        int percent = g_app.statusZoomPercent + steps * kStatusZoomStep;
+        if (percent < kMinStatusZoom)
+            percent = kMinStatusZoom;
+        if (percent > kMaxStatusZoom)
+            percent = kMaxStatusZoom;
+        SetStatusZoom(percent);
+    }
+    if (g_app.statusZoomPercent == kMinStatusZoom && g_app.statusWheelRemainder < 0)
+        g_app.statusWheelRemainder = 0;
+    if (g_app.statusZoomPercent == kMaxStatusZoom && g_app.statusWheelRemainder > 0)
+        g_app.statusWheelRemainder = 0;
+    return true;
+}
+
+void ResetStatusZoom()
+{
+    g_app.statusWheelRemainder = 0;
+    SetStatusZoom(100);
+}
+
 LRESULT CALLBACK StatusEditProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 {
     if (message == WM_KEYDOWN && wParam == static_cast<WPARAM>('A') &&
@@ -361,7 +540,7 @@ void RecreateStatusControl(bool wordWrap)
         return;
     }
 
-    SetChildFont(g_app.status, static_cast<HFONT>(GetStockObject(ANSI_FIXED_FONT)));
+    SetChildFont(g_app.status, g_app.statusZoomFont ? g_app.statusZoomFont : DefaultStatusFont());
     SendMessageW(g_app.status, EM_SETLIMITTEXT, kStatusTextLimit, 0);
     g_app.statusOriginalProc = reinterpret_cast<WNDPROC>(
         SetWindowLongPtrW(g_app.status, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&StatusEditProc)));
