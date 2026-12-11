@@ -1367,7 +1367,7 @@ void LayoutControls(int clientWidth, int clientHeight)
     const int inventoryX = kMargin + headingWidth + kPolicyGap;
     const int inventoryWidth = kInventoryWidth;
     const int zoomWidth = StatusZoomWidth();
-    const int zoomX = captureLabelX - kCaptureGap - zoomWidth;
+    const int zoomX = inventoryX + inventoryWidth + kCaptureGap;
     if (g_app.statusLabel)
         MoveWindow(g_app.statusLabel, kMargin, headingY - 3, headingWidth, 24, TRUE);
     if (g_app.wrappedInventory)
