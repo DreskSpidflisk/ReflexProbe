@@ -13,6 +13,10 @@ namespace FgInputHooks {
 namespace {
 ReflexProbeProtocol::SharedState* g_shared = nullptr;
 void (*g_reportError)(const wchar_t*) = nullptr;
+// Constant-initialized: registration may run from another translation
+// unit's static initializer. Written once, before any hook is installed.
+const InputObserver* g_observer = nullptr;
+uint32_t g_observerMask = 0;
 
 bool IsFgInputTraceEnabled()
 {
@@ -36,17 +40,38 @@ const wchar_t* PathFileName(const wchar_t* path)
 }
 } // namespace
 
+bool RegisterInputObserver(const InputObserver* observer)
+{
+    if (!observer || g_observer)
+        return false;
+    g_observer = observer;
+    return true;
+}
+
+uint32_t ObserverApiMask()
+{
+    return g_observerMask;
+}
+
 void Initialize(ReflexProbeProtocol::SharedState* shared, void (*reportError)(const wchar_t*))
 {
     g_shared = shared;
     g_reportError = reportError;
+    constexpr uint32_t validMask = (1u << ReflexProbeProtocol::FgInputApiCount) - 1;
+    g_observerMask = g_observer && g_observer->initialize
+        ? g_observer->initialize(shared) & validMask : 0;
+}
+
+void NotifySetOptions(const ReflexProbeProtocol::FgEventData& data, sl::Result result)
+{
+    if (g_observerMask && g_observer->setOptions)
+        g_observer->setOptions(data, result);
 }
 
 // Core SL2 exports. Explicit legacy signature avoids deprecated alias warnings.
 using FgInputTagFn = sl::Result(const sl::ViewportHandle&, const sl::ResourceTag*,
     uint32_t, sl::CommandBuffer*);
-using FgInputTagForFrameFn = sl::Result(const sl::FrameToken&, const sl::ViewportHandle&,
-    const sl::ResourceTag*, uint32_t, sl::CommandBuffer*);
+using FgInputTagForFrameFn = TagForFrameFn;
 // Recursion here is an invalid forwarding chain, not a successful FG call.
 // Never call the same predecessor again on this thread. Report the fault
 // explicitly instead of exhausting the stack or fabricating success.
@@ -223,6 +248,7 @@ NativeDescSample g_nativeDescSamples[32]{};
 
 bool ExplicitD3D12SamplingEnabled()
 {
+    if (g_observerMask) return true;
     static const bool enabled = [] {
         wchar_t value[2]{};
         return GetEnvironmentVariableW(L"REFLEXPROBE_EXPERIMENT_D3D12_DESCRIPTORS",
@@ -318,7 +344,9 @@ void InspectTagDetails(ReflexProbeProtocol::FgInputData& d,
                                const sl::ResourceTag* tags, uint32_t count)
 {
     using namespace ReflexProbeProtocol;
-    if (!IsFgInputTraceEnabled() || !tags)
+    // An observer receives the same scalar details as tracing. Native
+    // descriptor sampling below remains trace-only.
+    if ((!IsFgInputTraceEnabled() && !g_observerMask) || !tags)
         return;
     static const bool sampleNativeD3D12 = g_shared &&
         _wcsicmp(PathFileName(g_shared->targetPath), L"DeadzoneSteam-Win64-Shipping.exe") == 0;
@@ -409,6 +437,9 @@ sl::Result HookFgInputConstants(const sl::Constants& values, const sl::FrameToke
         d.depthInverted = static_cast<uint32_t>(values.depthInverted);
     }
     const auto result = real(values, frame, viewport);
+    if ((g_observerMask & (1u << ReflexProbeProtocol::FgInputConstants)) &&
+        g_observer->constants)
+        g_observer->constants(values, d.viewport, d.frame, result);
     PublishFgInput(d, result);
     return result;
 }
@@ -445,6 +476,9 @@ sl::Result HookFgInputTagForFrame(const sl::FrameToken& frame, const sl::Viewpor
     InspectFgTags(d, tags, count);
     const auto result = real(frame, viewport, tags, count, cmd);
     PublishFgInput(d, result);
+    if ((g_observerMask & (1u << ReflexProbeProtocol::FgInputTagForFrame)) &&
+        g_observer->tagForFrame)
+        g_observer->tagForFrame(real, frame, viewport, tags, count, d, result);
     return result;
 }
 
@@ -478,6 +512,10 @@ sl::Result HookFgInputFeatureLoaded(sl::Feature feature, bool loaded)
         return sl::Result::eErrorInvalidState;
     const auto result = real(feature, loaded);
     if (feature == sl::kFeatureDLSS_G) {
+        if (!loaded && result == sl::Result::eOk &&
+            (g_observerMask & (1u << ReflexProbeProtocol::FgInputFeatureLoaded)) &&
+            g_observer->featureUnloaded)
+            g_observer->featureUnloaded();
         auto d = NewFgInput(ReflexProbeProtocol::FgInputFeatureLoaded);
         d.loaded = loaded ? 1u : 0u;
         PublishFgInput(d, result);

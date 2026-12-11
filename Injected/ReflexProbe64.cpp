@@ -188,16 +188,19 @@ bool IsFgInputTraceEnabled()
     return IsFgProbingEnabled() && g_shared->traceFgInputs != 0;
 }
 
+// Tracing intercepts every input API; an optional registered observer
+// (see FgInputHooks.h) adds only the APIs it requested for this session.
 bool IsFgInputInterceptionEnabled()
 {
-    return IsFgInputTraceEnabled();
+    return IsFgInputTraceEnabled() ||
+        (IsFgProbingEnabled() && FgInputHooks::ObserverApiMask() != 0);
 }
 
 bool IsFgInputApiSelected(uint32_t api)
 {
     using namespace ReflexProbeProtocol;
     if (api >= FgInputApiCount || !IsFgInputInterceptionEnabled()) return false;
-    return IsFgInputTraceEnabled();
+    return IsFgInputTraceEnabled() || (FgInputHooks::ObserverApiMask() & (1u << api)) != 0;
 }
 
 std::atomic<PFun_slGetFeatureFunction*> g_realGetFeatureFunction{nullptr};
@@ -746,6 +749,7 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
         const sl::Result result = real(viewport, options);
         RememberVerifiedFgRequest(data.viewport, data, result, allowOffBootstrap);
         PublishFgEvent(ReflexProbeProtocol::FgEventSetOptions, data, static_cast<LONG>(result));
+        FgInputHooks::NotifySetOptions(data, result);
         return result;
     }
 
@@ -783,6 +787,7 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
     const sl::Result result = real(viewport, forwarded);
     RememberVerifiedFgRequest(data.viewport, data, result, allowOffBootstrap);
     PublishFgEvent(ReflexProbeProtocol::FgEventSetOptions, data, static_cast<LONG>(result));
+    FgInputHooks::NotifySetOptions(data, result);
     return result;
 }
 
