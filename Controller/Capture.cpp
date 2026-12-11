@@ -1369,7 +1369,7 @@ void PollSharedState()
             const LONG bit = ReflexProbeProtocol::kFgInputFirstHookBit << api;
             if (newFgHooks & bit) {
                 wchar_t line[192]{};
-                swprintf_s(line, L"EXPERIMENT: FG input hook armed: %s", FgInputApiName(api));
+                swprintf_s(line, L"FG input hook armed: %s", FgInputApiName(api));
                 AppendStatusLine(line);
             }
         }
@@ -1405,7 +1405,7 @@ void PollSharedState()
             if (!(notes & item.bit))
                 continue;
             wchar_t line[256]{};
-            swprintf_s(line, L"EXPERIMENT: FG discovery: %s: %s", FgInputApiName(api), item.label);
+            swprintf_s(line, L"FG discovery: %s: %s", FgInputApiName(api), item.label);
             AppendStatusLine(line);
         }
     }

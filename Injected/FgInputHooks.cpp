@@ -92,7 +92,7 @@ struct FgInputCallScope {
         if (entered)
             g_fgInputActiveMask |= bit;
         else if (InterlockedCompareExchange(&g_fgInputRecursionReported, 1, 0) == 0)
-            SetSharedError(L"Experimental FG input forwarding recursed; nested call rejected.");
+            SetSharedError(L"FG input forwarding recursed; nested call rejected.");
     }
     ~FgInputCallScope()
     {

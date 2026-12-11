@@ -336,10 +336,10 @@ void ApplyFgPolicyToShared()
         ? L"FG policy: Force Auto to On enabled; applies to next SetOptions call."
         : L"FG policy: Force Auto to On disabled.");
     AppendStatusLine(!policy.overrideOffAfterSuccessfulOn
-        ? L"FG policy: experimental Off override disabled."
+        ? L"FG policy: Off override disabled."
         : policy.offOverrideAlways
-            ? L"FG policy: experimental Off override Always; forward On using submitted frame count unless multiplier override is enabled."
-            : L"FG policy: experimental Off override After success; reuse last successful On/Auto request for the same viewport.");
+            ? L"FG policy: Off override Always; forward On using submitted frame count unless multiplier override is enabled."
+            : L"FG policy: Off override After success; reuse last successful On/Auto request for the same viewport.");
     if (policy.overrideMultiplier) {
         wchar_t multiplierLine[128]{};
         swprintf_s(multiplierLine,
@@ -800,16 +800,16 @@ bool LaunchAndInject()
         else
             AppendStatusLine(L"FG Input Tracing: disabled.");
         AppendStatusLine(fgPolicy.syntheticInputs
-            ? L"EXPERIMENT: Synthetic FG Inputs enabled (D3D12 frame-based and legacy-tag continuity; Reflex kept On after native activation; native activation required)."
+            ? L"Synthetic FG Inputs: enabled (D3D12 frame-based and legacy-tag continuity; Reflex kept On after native activation; native activation required)."
             : L"Synthetic FG Inputs: disabled.");
         AppendStatusLine(fgPolicy.forceOnWhenAuto
             ? L"Initial FG Auto-to-On override: enabled."
             : L"Initial FG Auto-to-On override: disabled.");
         AppendStatusLine(!fgPolicy.overrideOffAfterSuccessfulOn
-            ? L"Initial experimental FG Off override: disabled."
+            ? L"Initial FG Off override: disabled."
             : fgPolicy.offOverrideAlways
-                ? L"Initial experimental FG Off override: Always (Off -> On, submitted frames unless separately overridden)."
-                : L"Initial experimental FG Off override: After success (last accepted On/Auto request per viewport).");
+                ? L"Initial FG Off override: Always (Off -> On, submitted frames unless separately overridden)."
+                : L"Initial FG Off override: After success (last accepted On/Auto request per viewport).");
         if (fgPolicy.overrideMultiplier) {
             wchar_t multiplierLine[128]{};
             swprintf_s(multiplierLine,

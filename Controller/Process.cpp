@@ -548,16 +548,16 @@ void LogInitialTargetPolicy(bool overrideEnabled, uint32_t overrideUs, bool forc
         else
             AppendStatusLine(L"FG Input Tracing: disabled.");
         AppendStatusLine(fgPolicy.syntheticInputs
-            ? L"EXPERIMENT: Synthetic FG Inputs enabled (D3D12 frame-based and legacy-tag continuity; Reflex kept On after native activation; native activation required)."
+            ? L"Synthetic FG Inputs: enabled (D3D12 frame-based and legacy-tag continuity; Reflex kept On after native activation; native activation required)."
             : L"Synthetic FG Inputs: disabled.");
         AppendStatusLine(fgPolicy.forceOnWhenAuto
             ? L"Initial FG Auto-to-On override: enabled."
             : L"Initial FG Auto-to-On override: disabled.");
         AppendStatusLine(!fgPolicy.overrideOffAfterSuccessfulOn
-            ? L"Initial experimental FG Off override: disabled."
+            ? L"Initial FG Off override: disabled."
             : fgPolicy.offOverrideAlways
-                ? L"Initial experimental FG Off override: Always (Off -> On, submitted frames unless separately overridden)."
-                : L"Initial experimental FG Off override: After success (last accepted On/Auto request per viewport).");
+                ? L"Initial FG Off override: Always (Off -> On, submitted frames unless separately overridden)."
+                : L"Initial FG Off override: After success (last accepted On/Auto request per viewport).");
         if (fgPolicy.overrideMultiplier) {
             wchar_t multiplierLine[128]{};
             swprintf_s(multiplierLine, L"Initial FG multiplier override: %uX (applies on game SetOptions).",
