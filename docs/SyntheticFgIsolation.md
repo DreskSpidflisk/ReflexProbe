@@ -4,6 +4,19 @@ Status: initial standalone D3D12 input-storage validation passed on WARP and RTX
 Baseline: main at `5a4197b` (.96, protocol 30).
 Branch: `experiment/synthetic-fg-d3d12`.
 
+## Purpose and current implementation
+
+Synthetic FG is an experimental graphics feature intended to investigate
+continuity of DLSS Frame Generation during transitions where a game
+normally stops providing its FG inputs. The ordinary probes remain useful
+without it. Historical game results and current implementation status are
+separate: the new branch contains a validated standalone D3D12 resource
+component, not a working in-game Synthetic FG implementation.
+
+The standalone tests establish resource behavior in isolation. They are
+not a substitute for feature-level validation and are not an additional
+product requirement. The initial standalone test phase is complete.
+
 ## Golden rule
 
 Synthetic FG may depend on the ordinary probes; the ordinary probes must never
@@ -13,7 +26,7 @@ is runtime, opt-in, and disabled by default. No build-time switch or
 command-line parser is required now.
 
 The core remains the owner of its existing acquisition, API observations,
-native configuration policies, capture and UI. The experiment is not another
+native configuration policies, capture and UI. The graphics-resource component has no independent
 acquisition or interception system. Removing its implementation must not
 change the behavior of Reflex, DLSS FG, DXGI, native input tracing, or hotkeys.
 
@@ -30,9 +43,9 @@ change the behavior of Reflex, DLSS FG, DXGI, native input tracing, or hotkeys.
   private depth/motion-vector allocations, compatibility, resource lifetime,
   and bounded experimental state. It does not own process acquisition,
   arbitrary memory access, resolver discovery or protection circumvention.
-- No expansion of process access or interception coverage is part of this
-  initial design. Graphics work can be evaluated independently in a
-  controlled application using documented graphics interfaces.
+- The current standalone component does not expand process access or
+  interception coverage. Its validation uses an application-owned D3D12
+  device and documented graphics interfaces.
 
 ## Dependency and feature boundaries
 
@@ -47,7 +60,7 @@ change the behavior of Reflex, DLSS FG, DXGI, native input tracing, or hotkeys.
    of its log output.
 3. Ordinary probe policies remain independently usable. Synthetic FG has
    explicit prerequisites supplied by the existing probes; it cannot operate
-   independently or authorize additional interception. Native input tracing
+   independently. Native input tracing
    and Raw debug remain optional. The controller may enforce the explicit
    checkbox relationships below, but the graphics module may not change
    ordinary probe policies itself.
@@ -78,17 +91,18 @@ The intended relationships are those of the historical .91 controller design:
 - Ordinary FG Off override remains usable without Synthetic FG. Removing
   the optional feature must leave its ordinary behavior unchanged.
 
-These are UI and dependency requirements, not a prescription for third-party
-interception. Existing probes retain ownership of their interfaces. D3D12 is
+Existing probes retain ownership of their interfaces. D3D12 is
 an explicit scope restriction, so universal backend discovery and additional
 initialization observation are not initial requirements. No ordinary probe
 interfaces should be removed merely because the experiment is D3D12-only.
 
 ## Graphics acceptance criteria
 
-In a controlled D3D12 application, establish native FG operation first.
-Evaluate resource compatibility and lifetime using resources owned or
-explicitly provided by that application. Native rendering remains authoritative;
+For any future feature-level validation, distinguish native FG operation
+from experimental behavior. Resource-level tests on an application-owned
+D3D12 device have already passed; those results do not establish FG operation
+or resource lifetime in another application's rendering pipeline.
+Native rendering remains authoritative;
 uncertain resource identity, dimensions, formats, lifetime or feature state
 must cause the experiment to remain inactive or suspend safely. Never report
 accepted API calls as proof of generated output.
@@ -111,23 +125,26 @@ and six quarantined files remain preserved. See
 [experimental findings](ExperimentalFgInputs.md), and
 [quarantine](../Quarantine/SyntheticFgInputs/README.md).
 
-Do not rewrite historical findings or delete the archive. No restoration
-of quarantined runtime code, new probe implementation, new transport
-fields or changes to current defaults are authorized by this design alone.
-Assess individual implementation steps separately; third-party integration
-remains unresolved and is not promised by this document.
+Preserve the historical findings and archive. The archived runtime code
+is not active in the current build. No new runtime integration or transport
+fields have been implemented on this branch. The integration boundary,
+resource lifetime across actual game transitions, and feature-level
+validation remain unresolved. These are implementation status facts, not
+claims that the historical feature failed or that standalone validation
+has established its replacement.
 
 ## Development sequence
 
-1. Record this contract and preserve the baseline.
-2. Define and test independent graphics-resource behavior in a controlled
-   D3D12 application, retaining simple C++ and documented interfaces.
-3. Review the optional module boundary and prove disabled/excluded
-   non-regression before considering integration.
-4. Evaluate DS2 separately against its historical results, without claiming
-   a new successful test until actual runtime evidence exists.
-5. Consider Deadzone and other D3D12 requirements only after the initial
-   scope has been validated. Do not generalize unsupported behavior.
+1. Preserve the baseline and record the isolation requirements (complete).
+2. Validate independent D3D12 graphics-resource behavior (complete on WARP
+   and RTX 5090; see the standalone experiment README).
+3. Assess the unresolved dependency boundary, including disabled/excluded
+   behavior. Do not confuse a proposed interface with an implemented one.
+4. Feature-level validation remains outstanding; compare any future results
+   with the historical DS2 evidence, without treating standalone results as
+   game compatibility.
+5. Deadzone and other D3D12 compatibility remain separate, unvalidated
+   questions for the current implementation.
 
 Keep commits granular. Do not merge to main without separate approval.
 Source review is not compilation, and compilation is not runtime validation.
