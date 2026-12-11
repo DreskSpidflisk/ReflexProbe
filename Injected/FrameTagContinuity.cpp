@@ -33,6 +33,17 @@ thread_local Observation g_observation;
 // thread. Any conflicting setter/tag on that viewport fails closed.
 std::atomic<uint64_t> g_owner{0};
 std::atomic<bool> g_faulted{false};
+// Select exactly one input topology for the process. The setter owner
+// is independent of the batched input owner; no texture access on setters.
+enum class Path : uint32_t { Unknown, Sequential, Batched };
+std::atomic<Path> g_path{Path::Unknown};
+std::atomic<uint64_t> g_batchOwner{0};
+std::atomic<Mode> g_setterMode{Mode::None};
+struct BatchObservation {
+    uint32_t scalingFrame = kFgInputUnknown, lastFrame = kFgInputUnknown;
+    bool scalingValid = false, armed = false, pending = false;
+};
+thread_local BatchObservation g_batch;
 // Only the selected owner accesses these slots. One attempt per texture,
 // fence-complete immutable allocations retained until process exit.
 FgPrivateTextures::TextureSlot g_depth, g_motion;
@@ -52,6 +63,19 @@ bool IsOwner(uint32_t viewport)
     if (static_cast<uint32_t>(owner) == viewport)
         g_faulted.store(true, std::memory_order_release);
     return false;
+}
+
+bool SelectPath(Path path)
+{
+    Path expected = Path::Unknown;
+    g_path.compare_exchange_strong(expected, path, std::memory_order_acq_rel);
+    return g_path.load(std::memory_order_acquire) == path;
+}
+
+bool BatchOwner(uint32_t viewport)
+{
+    return !g_faulted.load(std::memory_order_acquire) &&
+        g_batchOwner.load(std::memory_order_acquire) == OwnerKey(viewport);
 }
 
 void Invalidate(Observation& f)
@@ -159,6 +183,122 @@ sl::Resource PrivateResource(const FgPrivateTextures::TextureSlot& slot, bool de
     r.flags = depth ? D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL : D3D12_RESOURCE_FLAG_NONE;
     return r;
 }
+// Recognize the captured FG batch by all five tag IDs, including the
+// backbuffer (53), rather than relying on the four diagnostic details.
+bool BatchShape(const sl::ResourceTag* tags, uint32_t count, bool clear)
+{
+    constexpr uint32_t ids[] = {1, 0, 2, 23, 53};
+    if (!tags || count != _countof(ids)) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        const auto& t = tags[i];
+        if (t.structType != sl::ResourceTag::s_structType ||
+            t.structVersion != sl::kStructVersion1 || t.next ||
+            t.type != ids[i] ||
+            t.lifecycle != sl::ResourceLifecycle::eValidUntilPresent)
+            return false;
+        if (clear || i == 4) {
+            if (t.resource) return false;
+        } else if (!t.resource || t.resource->structType != sl::Resource::s_structType ||
+                   t.resource->structVersion != sl::kStructVersion1 ||
+                   t.resource->next || !t.resource->native) return false;
+    }
+    return true;
+}
+
+bool BatchConstants(uint32_t vp, uint32_t frame)
+{
+    const auto& f = g_observation;
+    return frame != kFgInputUnknown && f.constantsValid &&
+        f.constantsFrame == frame && f.constantsViewport == vp;
+}
+
+bool ObserveBatch(const sl::ResourceTag* tags, uint32_t count,
+                  FgInputData& data, sl::Result result)
+{
+    const auto owner = g_owner.load(std::memory_order_acquire);
+    if (!owner || static_cast<uint32_t>(owner) != data.viewport ||
+        g_faulted.load(std::memory_order_acquire)) return false;
+    auto& b = g_batch;
+    const auto mode = g_setterMode.load(std::memory_order_acquire);
+    // No exact setter/frame association is exposed. A fully populated
+    // batch is the native input evidence; latest setter is a policy gate.
+    const bool live = result == sl::Result::eOk && data.tagMask == 0x4F &&
+        data.nonNullMask == 0x0F && data.nullMask == 0x40 &&
+        BatchShape(tags, count, false);
+    if (live && mode == Mode::NativeOn && BatchConstants(data.viewport, data.frame)) {
+        if (!SelectPath(Path::Batched)) return false;
+        uint64_t expected = 0;
+        g_batchOwner.compare_exchange_strong(expected, OwnerKey(data.viewport),
+            std::memory_order_acq_rel);
+    }
+    if (g_path.load(std::memory_order_acquire) != Path::Batched) return false;
+    if (!BatchOwner(data.viewport)) {
+        g_faulted.store(true, std::memory_order_release);
+        return false;
+    }
+    b.pending = false;
+    if (result != sl::Result::eOk || mode == Mode::None) {
+        b.armed = b.scalingValid = false;
+        return false;
+    }
+    if (count == 6) {
+        b.scalingValid = false;
+        b.scalingFrame = data.frame;
+        if (!b.armed || !BatchConstants(data.viewport, data.frame) || !tags ||
+            data.tagMask != 0x03 || data.nonNullMask != 0x03 ||
+            tags[2].type != 0 || tags[3].type != 1) return false;
+        for (uint32_t i = 2; i < 4; ++i) {
+            if (tags[i].structType != sl::ResourceTag::s_structType ||
+                tags[i].structVersion != sl::kStructVersion1 || tags[i].next ||
+                tags[i].lifecycle != sl::ResourceLifecycle::eValidUntilPresent)
+                return false;
+            const HRESULT hr = PrepareOrValidate(tags[i], i == 2, false, data);
+            if (FAILED(hr)) {
+                data.zeroMotionStatus = ZeroMotionFrameTagRejected;
+                data.zeroMotionHr = static_cast<uint32_t>(hr);
+                b.armed = false;
+                return false;
+            }
+        }
+        b.scalingValid = true;
+        return false;
+    }
+    if (data.frame == kFgInputUnknown ||
+        (b.lastFrame != kFgInputUnknown && data.frame <= b.lastFrame)) {
+        b.armed = b.scalingValid = false;
+        return false;
+    }
+    b.lastFrame = data.frame;
+    const bool scaling = b.scalingValid && b.scalingFrame == data.frame;
+    b.scalingValid = false;
+    if (!BatchConstants(data.viewport, data.frame)) {
+        b.armed = false;
+        return false;
+    }
+    if (live) {
+        if (mode != Mode::NativeOn) return false;
+        // A startup depth/MV-only batch cannot allocate the private pair.
+        // Native On with the full FG batch is required.
+        for (uint32_t i = 0; i < 2; ++i) {
+            const HRESULT hr = PrepareOrValidate(tags[i], i == 1, true, data);
+            if (FAILED(hr)) {
+                data.zeroMotionStatus = ZeroMotionFrameTagRejected;
+                data.zeroMotionHr = static_cast<uint32_t>(hr);
+                b.armed = false;
+                return false;
+            }
+        }
+        b.armed = g_depth.texture && g_motion.texture;
+        return false;
+    }
+    const bool clear = data.tagMask == 0x4F && data.nullMask == 0x4F &&
+        data.nonNullMask == 0 && BatchShape(tags, count, true);
+    // Require live same-frame scaling resources as a dimension/device
+    // witness. No borrowed native resource survives this callback.
+    b.pending = clear && scaling && b.armed && mode == Mode::ForcedOff;
+    if (!clear || !scaling) b.armed = false;
+    return b.pending;
+}
 } // namespace
 
 bool Enabled()
@@ -189,6 +329,13 @@ void ObserveOptions(const FgEventData& data, sl::Result result)
     }
     if (!IsOwner(data.viewport))
         return;
+    g_setterMode.store(!accepted ? Mode::None : nativeOn ? Mode::NativeOn :
+        data.mode == static_cast<uint32_t>(sl::DLSSGMode::eOff) ? Mode::ForcedOff :
+        Mode::None, std::memory_order_release);
+    if (g_path.load(std::memory_order_acquire) == Path::Batched) {
+        if (result != sl::Result::eOk) g_faulted.store(true, std::memory_order_release);
+        return;
+    }
     auto& f = g_observation;
     f.index = 0;
     f.frame = kFgInputUnknown;
@@ -232,7 +379,11 @@ void ObserveConstants(const sl::Constants& values, uint32_t viewport,
 bool ObserveTag(const sl::ResourceTag* tags, uint32_t count,
                 FgInputData& data, sl::Result result)
 {
-    if (!Enabled() || !IsOwner(data.viewport))
+    if (!Enabled()) return false;
+    const auto path = g_path.load(std::memory_order_acquire);
+    if (path == Path::Batched || (path == Path::Unknown && count > 1))
+        return ObserveBatch(tags, count, data, result);
+    if (!IsOwner(data.viewport) || !SelectPath(Path::Sequential))
         return false;
     auto& f = g_observation;
     if (f.mode == Mode::None)
@@ -331,9 +482,19 @@ bool Submit(TagFn* real, const sl::FrameToken& frame,
 {
     auto& f = g_observation;
     const uint32_t vp = static_cast<uint32_t>(viewport);
-    if (!f.pending || !real || !IsOwner(vp) || static_cast<uint32_t>(frame) != f.frame)
-        return false;
-    f.pending = false;
+    const bool batched = g_path.load(std::memory_order_acquire) == Path::Batched;
+    if (batched) {
+        auto& b = g_batch;
+        if (!b.pending) return false;
+        b.pending = false;
+        if (!real || !BatchOwner(vp) || static_cast<uint32_t>(frame) != b.lastFrame ||
+            g_setterMode.load(std::memory_order_acquire) != Mode::ForcedOff)
+            return false;
+    } else {
+        if (!f.pending || !real || !IsOwner(vp) || static_cast<uint32_t>(frame) != f.frame)
+            return false;
+        f.pending = false;
+    }
     auto depth = PrivateResource(g_depth, true);
     auto motion = PrivateResource(g_motion, false);
     sl::ResourceTag tags[] = {
@@ -349,10 +510,10 @@ bool Submit(TagFn* real, const sl::FrameToken& frame,
     data = {};
     data.api = FgInputTagForFrame;
     data.viewport = vp;
-    data.frame = f.frame;
+    data.frame = batched ? g_batch.lastFrame : f.frame;
     data.count = static_cast<uint32_t>(_countof(tags));
     data.tagMask = data.nonNullMask = data.presentMask = 0x03;
-    data.zeroMotionStatus = f.clearOnly ? ZeroMotionFrameTagSyntheticClearOnly
+    data.zeroMotionStatus = !batched && f.clearOnly ? ZeroMotionFrameTagSyntheticClearOnly
                                         : ZeroMotionFrameTagSynthetic;
     if (result != sl::Result::eOk)
         g_faulted.store(true, std::memory_order_release);
@@ -361,7 +522,8 @@ bool Submit(TagFn* real, const sl::FrameToken& frame,
 
 void OnUnload()
 {
-    if (Enabled())
+    // Initial unload/reload before any native On is normal in some games.
+    if (Enabled() && g_owner.load(std::memory_order_acquire))
         g_faulted.store(true, std::memory_order_release);
 }
 } // namespace FrameTagContinuity
