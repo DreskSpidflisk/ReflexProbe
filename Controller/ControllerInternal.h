@@ -65,7 +65,6 @@ enum ControlId : int {
     IDC_PRESENTATION_TEARING_ON,
     IDC_OVERRIDE_REFRESH_CHOICE,
     IDC_FG_INPUT_TRACE,
-    IDC_FG_SYNTHETIC_INPUTS,
     IDC_WRAPPED_INVENTORY
 };
 
@@ -81,7 +80,6 @@ struct FgPolicy {
     bool retainResourcesWhenOff = true; // when checked, default radio is On
     bool wrapGetState = false;
     bool traceInputs = false;
-    bool syntheticInputs = false;
 };
 
 inline LONG PackFgPolicy(const FgPolicy& p)
@@ -204,9 +202,6 @@ struct AppState {
     HWND fgForceAutoOn = nullptr;
     HWND fgGetState = nullptr;
     HWND fgInputTrace = nullptr;
-    HWND fgSyntheticInputs = nullptr;
-    bool syntheticOffOverrideLocked = false;
-    bool savedStandaloneOffOverride = false;
     HWND fgDetailedDiagnosticsControl = nullptr;
     HWND overrideEnable = nullptr;
     HWND overrideRefreshChoice = nullptr;
@@ -221,7 +216,6 @@ struct AppState {
     HWND attach = nullptr;
     HWND currentState = nullptr;
     HWND fgState = nullptr;
-    HWND syntheticState = nullptr;
     HWND stateDivider = nullptr;
     HWND presentState = nullptr;
     HWND statusLabel = nullptr;
@@ -242,9 +236,6 @@ struct AppState {
     LONG lastHookState = -1;
     LONG lastFgHookBits = 0;
     LONG wrappedFunctionBits = 0;
-    LONG displayedContinuityStatus = -1;
-    LONG64 observedContinuitySuccessCount = 0;
-    ULONGLONG observedContinuitySuccessTick = 0;
     LONG lastPresentationHookBits = 0;
     LONG lastEventSerial = 0;
     bool loggedInjectedBuild = false;
@@ -361,7 +352,6 @@ bool SetCaptureMode(CaptureMode mode);
 void SetFgDetailedDiagnostics(bool detailed);
 void ResetCurrentEffectiveState();
 void UpdateWrappedInventoryLabel();
-void UpdateSyntheticStatusLabel();
 void PollSharedState();
 
 } // namespace ReflexProbeController

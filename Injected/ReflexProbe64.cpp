@@ -22,7 +22,6 @@
 #include "../Common/Protocol.h"
 #include "PresentationDxgi.h"
 #include "FgInputHooks.h"
-#include "FrameTagContinuity.h"
 
 #pragma comment(lib, "version.lib")
 
@@ -191,16 +190,14 @@ bool IsFgInputTraceEnabled()
 
 bool IsFgInputInterceptionEnabled()
 {
-    return IsFgProbingEnabled() &&
-        (g_shared->traceFgInputs || g_shared->syntheticFgInputs);
+    return IsFgInputTraceEnabled();
 }
 
 bool IsFgInputApiSelected(uint32_t api)
 {
     using namespace ReflexProbeProtocol;
     if (api >= FgInputApiCount || !IsFgInputInterceptionEnabled()) return false;
-    return IsFgInputTraceEnabled() || api == FgInputConstants ||
-        api == FgInputTagForFrame || api == FgInputFeatureLoaded;
+    return IsFgInputTraceEnabled();
 }
 
 std::atomic<PFun_slGetFeatureFunction*> g_realGetFeatureFunction{nullptr};
@@ -748,11 +745,7 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
         // The ordinary observational path remains a direct pass-through.
         const sl::Result result = real(viewport, options);
         RememberVerifiedFgRequest(data.viewport, data, result, allowOffBootstrap);
-        if (IsFgInputTraceEnabled())
-            FgInputHooks::UpdateZeroMotionGate(data, result);
         PublishFgEvent(ReflexProbeProtocol::FgEventSetOptions, data, static_cast<LONG>(result));
-        if (IsFgInputInterceptionEnabled())
-            FgInputHooks::OnSetOptions(viewport, data, result);
         return result;
     }
 
@@ -789,11 +782,7 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
 
     const sl::Result result = real(viewport, forwarded);
     RememberVerifiedFgRequest(data.viewport, data, result, allowOffBootstrap);
-    if (IsFgInputTraceEnabled())
-        FgInputHooks::UpdateZeroMotionGate(data, result);
     PublishFgEvent(ReflexProbeProtocol::FgEventSetOptions, data, static_cast<LONG>(result));
-    if (IsFgInputInterceptionEnabled())
-        FgInputHooks::OnSetOptions(viewport, data, result);
     return result;
 }
 
@@ -824,8 +813,6 @@ sl::Result HookFgGetState(const sl::ViewportHandle& viewport, sl::DLSSGState& st
         if (data.stateVersion >= 4)
             data.dynamicMfgAvailable = static_cast<uint32_t>(state.bIsDynamicMFGSupported);
     }
-    if (IsFgInputTraceEnabled())
-        FgInputHooks::OnGetState(data.viewport);
     PublishFgEvent(ReflexProbeProtocol::FgEventGetState, data, static_cast<LONG>(result));
     return result;
 }
@@ -1001,16 +988,12 @@ sl::Result HookReflexSetOptions(const sl::ReflexOptions& options)
 
     sl::ReflexOptions forwarded = options;
     const LONG requestedMode = static_cast<LONG>(options.mode);
-    const LONG retainedMode = IsFgInputTraceEnabled()
-        ? FgInputHooks::RetainedReflexMode(requestedMode) : requestedMode;
-    const LONG effectiveMode = ApplyConfiguredModeOverride(retainedMode);
+    const LONG effectiveMode = ApplyConfiguredModeOverride(requestedMode);
     const uint32_t effectiveUs = ApplyConfiguredOverride(options.frameLimitUs);
     forwarded.mode = static_cast<sl::ReflexMode>(effectiveMode);
     forwarded.frameLimitUs = effectiveUs;
 
     const sl::Result result = real(forwarded);
-    if (IsFgInputTraceEnabled())
-        FgInputHooks::ObserveReflexResult(requestedMode, result);
     PublishSettingsEvent(ReflexProbeProtocol::ReflexBackendModernSetOptions,
         requestedMode, effectiveMode, options.frameLimitUs, effectiveUs,
         static_cast<LONG>(result));

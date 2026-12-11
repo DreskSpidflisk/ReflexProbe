@@ -426,7 +426,6 @@ bool CreateSharedState(DWORD processId, const wchar_t* targetPath,
     g_app.shared->presentationTearingOverrideOn = presentationPolicy.allowTearing ? 1 : 0;
     g_app.shared->wrapFgGetState = probeDlssFg && fgPolicy.wrapGetState ? 1 : 0;
     g_app.shared->traceFgInputs = probeDlssFg && fgPolicy.traceInputs ? 1 : 0;
-    g_app.shared->syntheticFgInputs = probeReflex && probeDlssFg && fgPolicy.syntheticInputs ? 1 : 0;
     g_app.shared->fgPolicyBits = probeDlssFg ? PackFgPolicy(fgPolicy) : 0;
     wcsncpy_s(g_app.shared->targetPath, _countof(g_app.shared->targetPath), targetPath, _TRUNCATE);
     return true;
@@ -541,11 +540,8 @@ void LogInitialTargetPolicy(bool overrideEnabled, uint32_t overrideUs, bool forc
     if (probeDlssFg) {
         if (fgPolicy.traceInputs)
             AppendStatusLine(L"FG Input Tracing: enabled; Raw Debug shows individual calls, State Changes groups metadata.");
-        else if (fgPolicy.syntheticInputs)
-            AppendStatusLine(L"FG Input Tracing: disabled; only Synthetic FG Inputs operational transitions are reported.");
-        AppendStatusLine(fgPolicy.syntheticInputs
-            ? L"EXPERIMENT: Synthetic FG Inputs enabled (D3D12 frame-based continuity; native activation required)."
-            : L"Synthetic FG Inputs: disabled.");
+        else
+            AppendStatusLine(L"FG Input Tracing: disabled.");
         AppendStatusLine(fgPolicy.forceOnWhenAuto
             ? L"Initial FG Auto-to-On override: enabled."
             : L"Initial FG Auto-to-On override: disabled.");

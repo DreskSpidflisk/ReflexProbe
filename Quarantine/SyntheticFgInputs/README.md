@@ -1,0 +1,3 @@
+# Synthetic FG Inputs — archived source
+
+These six original experiment-only files are preserved byte-for-byte, outside both active Visual Studio projects. They are not a standalone compilable module. The complete historical source, including the former integration points and controller/protocol code, is preserved in commit [`fc226fd`](https://github.com/DreskSpidflisk/ReflexProbe/tree/fc226fd774d3689320249c4cee0eed6aeeac83b0) (.92, protocol 29). No runtime switch activates the archived intervention in .93. Historical findings remain in `docs/ExperimentalFgInputs.md` and `docs/TestFindings.md`. This archive is historical, not a statement of current runtime compatibility.

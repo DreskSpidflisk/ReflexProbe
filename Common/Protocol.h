@@ -10,7 +10,7 @@
 namespace ReflexProbeProtocol {
 
 constexpr uint32_t kMagic = 0x31505246; // "FRP1" little-endian.
-constexpr uint32_t kVersion = 29;
+constexpr uint32_t kVersion = 30;
 constexpr uint32_t kEventCapacity = 4096;
 constexpr uint32_t kPathChars = 1024;
 constexpr uint32_t kVersionChars = 64;
@@ -18,7 +18,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-10.92-synthetic-readiness";
+constexpr wchar_t kBuildTag[] = L"2026-12-11.93-quarantine-synthetic-inputs";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -207,21 +207,6 @@ enum FgInputDiscovery : LONG {
     FgDiscoveryEarlyExportVerified = 1 << 15,
     FgDiscoveryEarlyExportRejected = 1 << 16
 };
-enum ZeroMotionStatus : uint32_t {
-    ZeroMotionDisabled, ZeroMotionApplied, ZeroMotionUnsupported,
-    ZeroMotionInitFailed, ZeroMotionMismatch, ZeroMotionBusy, ZeroMotionSynthetic, ZeroMotionPrepared,
-    ZeroMotionDeadzonePrepared, ZeroMotionDeadzoneSourceFailed,
-    ZeroMotionDeadzoneDepthFailed, ZeroMotionDeadzoneMotionFailed,
-    ZeroMotionFrameTagPrepared, ZeroMotionFrameTagRejected, ZeroMotionFrameTagSynthetic,
-    ZeroMotionFrameTagSyntheticClearOnly,
-    ZeroMotionContinuityOperational
-};
-// Operational status uses the existing input payload; not an API export.
-enum ContinuityStatus : uint32_t {
-    ContinuityWaiting, ContinuitySequential, ContinuityBatched,
-    ContinuityPrepared, ContinuityActive, ContinuityNative,
-    ContinuityRejected, ContinuitySuspended, ContinuityFaulted, ContinuityUnloaded
-};
 constexpr uint32_t kFgTagDetailLimit = 4;
 // Descriptor metadata only; no native pointer or resource contents leave the target.
 enum FgNativeDescStatus : uint32_t {
@@ -249,7 +234,6 @@ struct FgInputData {
     uint32_t nowMask, evaluateMask, presentMask, uninspected;
     uint32_t reset, cameraMotion, depthInverted;
     union { uint32_t loaded; uint32_t explicitFrameIndex; }; // feature loaded / frame token
-    uint32_t zeroMotionStatus, zeroMotionHr, zeroMotionFormat, zeroMotionWidth, zeroMotionHeight;
     uint32_t detailCount;
     FgTagDetail details[kFgTagDetailLimit];
 };
@@ -312,7 +296,6 @@ struct SharedState {
     LONG probePresentationEnabled;
     LONG wrapFgGetState; // acquisition-time, original pointer when false
     LONG traceFgInputs; // experimental, acquisition-time
-    LONG syntheticFgInputs; // explicit frame-based continuity authorization, acquisition-time
     volatile LONG fgPolicyBits;
     volatile LONG presentationSyncOverrideEnabled;
     volatile LONG presentationSyncInterval; // 0-4
@@ -320,8 +303,6 @@ struct SharedState {
     volatile LONG presentationTearingOverrideOn;
 
     volatile LONG wrappedFunctionBits; // monotonic successful installations/substitutions
-    volatile LONG continuityStatus; // current operational state, independent of capture ring
-    alignas(8) volatile LONG64 continuitySuccessCount; // accepted synthetic submissions
     volatile LONG hookState;
     volatile LONG backend;
     volatile LONG eventSerial;

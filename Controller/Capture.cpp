@@ -185,51 +185,9 @@ void UpdateWrappedInventoryLabel()
         ? L"Status / API Requests [Limit!]" : L"Status / API Requests");
 }
 
-void UpdateSyntheticStatusLabel()
-{
-    using namespace ReflexProbeProtocol;
-    const bool enabled = g_app.fgProbing && g_app.fgSyntheticInputs &&
-        Button_GetCheck(g_app.fgProbing) == BST_CHECKED &&
-        Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
-    LONG status = enabled ? ContinuityWaiting : -1;
-    if (enabled && g_app.shared) {
-        status = InterlockedCompareExchange(&g_app.shared->continuityStatus, 0, 0);
-        if (status == ContinuityActive) {
-            // No new timer: use the existing 50 ms shared-state poll.
-            // Avoid indefinitely claiming activity after submissions stop.
-            const LONG64 count = InterlockedCompareExchange64(
-                &g_app.shared->continuitySuccessCount, 0, 0);
-            const ULONGLONG now = GetTickCount64();
-            if (count != g_app.observedContinuitySuccessCount) {
-                g_app.observedContinuitySuccessCount = count;
-                g_app.observedContinuitySuccessTick = now;
-            }
-            if (!count || now - g_app.observedContinuitySuccessTick > 500)
-                status = ContinuitySuspended;
-        }
-    }
-    if (g_app.displayedContinuityStatus == status) return;
-    g_app.displayedContinuityStatus = status;
-    const wchar_t* label = L"Synthetic FG Inputs: Waiting";
-    switch (status) {
-    case -1: label = L"Synthetic FG Inputs: Disabled"; break;
-    case ContinuityPrepared: label = L"Synthetic FG Inputs: Learning"; break;
-    case ContinuityNative: label = L"Synthetic FG Inputs: Ready"; break;
-    case ContinuityActive: label = L"Synthetic FG Inputs: Active"; break;
-    case ContinuityRejected: label = L"Synthetic FG Inputs: Incompatible"; break;
-    case ContinuitySuspended: label = L"Synthetic FG Inputs: Suspended"; break;
-    case ContinuityFaulted: label = L"Synthetic FG Inputs: Faulted"; break;
-    case ContinuityUnloaded: label = L"Synthetic FG Inputs: Unloaded"; break;
-    }
-    SetWindowTextIfChanged(g_app.syntheticState, label);
-}
 
 void ResetCurrentEffectiveState()
 {
-    g_app.displayedContinuityStatus = -2;
-    g_app.observedContinuitySuccessCount = 0;
-    g_app.observedContinuitySuccessTick = 0;
-    UpdateSyntheticStatusLabel();
     g_app.haveEffectiveState = false;
     g_app.currentEffectiveMode = 0;
     g_app.currentEffectiveUs = 0;
@@ -824,36 +782,11 @@ void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t 
         swprintf_s(viewport, L"%u", d.viewport);
     if (d.frame != kFgInputUnknown)
         swprintf_s(frame, L"%u", d.frame);
-    if (d.zeroMotionStatus == ZeroMotionContinuityOperational) {
-        const wchar_t* status = L"Unknown";
-        switch (d.version) {
-        case ContinuitySequential: status = L"Sequential Submission Pattern Selected"; break;
-        case ContinuityBatched: status = L"Batched Submission Pattern Selected"; break;
-        case ContinuityPrepared: status = L"Private Texture Prepared"; break;
-        case ContinuityActive: status = L"Intervention Active"; break;
-        case ContinuityWaiting: status = L"Waiting for Native Baseline"; break;
-        case ContinuityNative: status = L"Native Baseline Validated"; break;
-        case ContinuityRejected: status = L"Resource Preparation / Compatibility Rejected"; break;
-        case ContinuitySuspended: status = L"Intervention Suspended"; break;
-        case ContinuityFaulted: status = L"Intervention Faulted"; break;
-        case ContinuityUnloaded: status = L"Feature Unloaded; Intervention Disabled"; break;
-        }
-        swprintf_s(line, count, L"Synthetic FG Inputs: %s (vp=%s frame=%s)", status, viewport, frame);
-        if (d.zeroMotionHr || d.zeroMotionWidth || d.zeroMotionHeight) {
-            const size_t used = wcslen(line);
-            if (used < count)
-                swprintf_s(line + used, count - used, L" code=0x%08X size=%ux%u",
-                    d.zeroMotionHr, d.zeroMotionWidth, d.zeroMotionHeight);
-        }
-        return;
-    }
     if (d.api == FgInputConstants) {
         swprintf_s(line, count,
             L"FG input #%ld %s: vp=%s frame=%s v=%u reset=%u cameraMotion=%u depthInverted=%u result=%ld",
             event.sequence, FgInputApiName(d.api), viewport, frame, d.version,
             d.reset, d.cameraMotion, d.depthInverted, event.result);
-        if (d.zeroMotionStatus == ZeroMotionSynthetic)
-            wcscat_s(line, count, L" syntheticConstants=forwarded");
     } else if (d.api == FgInputTag || d.api == FgInputTagForFrame) {
         swprintf_s(line, count,
             L"FG input #%ld %s: vp=%s frame=%s count=%u tags=0x%02X nonNull=0x%02X null=0x%02X now=0x%02X eval=0x%02X present=0x%02X uninspected=%u result=%ld",
@@ -894,65 +827,12 @@ void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t 
                         L" firstNativeDesc=%s hr=%08X", status, n.hr);
             }
         }
-        if (d.zeroMotionStatus != ZeroMotionDisabled) {
-            const wchar_t* status = L"unknown";
-            switch (d.zeroMotionStatus) {
-            case ZeroMotionApplied: status = L"applied"; break;
-            case ZeroMotionPrepared: status = L"prepared"; break;
-            case ZeroMotionUnsupported: status = L"unsupported"; break;
-            case ZeroMotionInitFailed: status = L"init-failed"; break;
-            case ZeroMotionMismatch: status = L"mismatch"; break;
-            case ZeroMotionBusy: status = L"busy"; break;
-            case ZeroMotionDeadzonePrepared: status = L"prepared"; break;
-            case ZeroMotionDeadzoneSourceFailed: status = L"source-failed"; break;
-            case ZeroMotionDeadzoneDepthFailed: status = L"depth-failed"; break;
-            case ZeroMotionDeadzoneMotionFailed: status = L"motion-failed"; break;
-            default: break;
-            }
-            const size_t used = wcslen(line);
-            if (used < count) {
-                if (d.zeroMotionStatus >= ZeroMotionDeadzonePrepared &&
-                    d.zeroMotionStatus <= ZeroMotionDeadzoneMotionFailed)
-                    swprintf_s(line + used, count - used, L" deadzonePrepare=%s hr=0x%08X",
-                        status, d.zeroMotionHr);
-                else if (d.zeroMotionStatus == ZeroMotionSynthetic)
-                    swprintf_s(line + used, count - used, L" syntheticInputs=forwarded");
-                else if (d.zeroMotionStatus == ZeroMotionFrameTagPrepared)
-                    swprintf_s(line + used, count - used, L" frameTagPrepare=ready fmt=%u size=%ux%u",
-                        d.zeroMotionFormat, d.zeroMotionWidth, d.zeroMotionHeight);
-                else if (d.zeroMotionStatus == ZeroMotionFrameTagRejected) {
-                    if (d.zeroMotionWidth && d.zeroMotionHeight && d.detailCount)
-                        swprintf_s(line + used, count - used,
-                            L" frameTagPrepare=rejected hr=0x%08X retainedSize=%ux%u requestedExtent=%ux%u",
-                            d.zeroMotionHr, d.zeroMotionWidth, d.zeroMotionHeight,
-                            d.details[0].extentWidth, d.details[0].extentHeight);
-                    else
-                        swprintf_s(line + used, count - used, L" frameTagPrepare=rejected hr=0x%08X",
-                            d.zeroMotionHr);
-                }
-                else if (d.zeroMotionStatus == ZeroMotionFrameTagSynthetic)
-                    swprintf_s(line + used, count - used, L" syntheticInputs=frame-tag-forwarded");
-                else if (d.zeroMotionStatus == ZeroMotionFrameTagSyntheticClearOnly)
-                    swprintf_s(line + used, count - used, L" syntheticInputs=frame-tag-clear-only");
-                else if (d.tagMask == 0x04u)
-                    swprintf_s(line + used, count - used, L" hudless=%s",
-                        d.zeroMotionStatus == ZeroMotionApplied ? L"clear-forwarded" :
-                        d.zeroMotionStatus == ZeroMotionPrepared ? L"observed" : status);
-                else
-                    swprintf_s(line + used, count - used, L" %s=%s fmt=%u size=%ux%u hr=0x%08X",
-                        d.tagMask == 0x01u ? L"flatDepth" : L"zeroMV",
-                        status, d.zeroMotionFormat, d.zeroMotionWidth, d.zeroMotionHeight, d.zeroMotionHr);
-            }
-        }
     } else if (d.api == FgInputFeatureLoaded) {
         swprintf_s(line, count, L"FG input #%ld %s: requestedLoaded=%u result=%ld",
             event.sequence, FgInputApiName(d.api), d.loaded, event.result);
     } else {
         swprintf_s(line, count, L"FG input #%ld %s: returnedFrame=%s result=%ld",
             event.sequence, FgInputApiName(d.api), frame, event.result);
-        if (d.zeroMotionStatus == ZeroMotionSynthetic)
-            wcscat_s(line, count, d.count ? L" syntheticToken=lookup source=other-thread-next"
-                                         : L" syntheticToken=lookup");
     }
 }
 
@@ -974,12 +854,6 @@ void HandleFgInputEvent(const CapturedReflexEvent& event)
         return;
     }
     const auto& d = event.fgInput;
-    if (d.zeroMotionStatus == ReflexProbeProtocol::ZeroMotionContinuityOperational) {
-        wchar_t line[2048]{};
-        FormatFgInputEvent(event, line, _countof(line));
-        AppendDisplayLineAtQpc(line, event.qpc);
-        return;
-    }
     FgInputRun* available = nullptr;
     for (auto& run : g_app.fgInputRuns) {
         if (!run.used) {
@@ -991,26 +865,9 @@ void HandleFgInputEvent(const CapturedReflexEvent& event)
         if (previous.api != d.api || previous.viewport != d.viewport ||
             previous.tagMask != d.tagMask || previous.count != d.count)
             continue;
-        // Native token requests and our explicit synthetic lookups interleave
-        // every frame during continuity. They are independent streams, not
-        // changing states of the same stream. count already distinguishes
-        // the same-thread and other-thread synthetic sources.
         if (d.api == ReflexProbeProtocol::FgInputFrameToken &&
-            (previous.zeroMotionStatus != d.zeroMotionStatus ||
-             previous.explicitFrameIndex != d.explicitFrameIndex))
+            previous.explicitFrameIndex != d.explicitFrameIndex)
             continue;
-        // Preparation annotations are independent of the ordinary native tag
-        // stream. A rejected preparation must not alternate with unannotated
-        // tags every frame. Keep prepared/rejected together so recovery can
-        // replace the previous diagnostic state; retain all native calls.
-        if (d.api == ReflexProbeProtocol::FgInputTagForFrame && d.count == 1) {
-            const auto isPreparation = [](uint32_t status) {
-                return status == ReflexProbeProtocol::ZeroMotionFrameTagPrepared ||
-                       status == ReflexProbeProtocol::ZeroMotionFrameTagRejected;
-            };
-            if (isPreparation(previous.zeroMotionStatus) != isPreparation(d.zeroMotionStatus))
-                continue;
-        }
         // Single frame-based resource tags can represent several independent
         // roles within every rendered frame. The coarse mask aliases unknown
         // IDs (including scaling input/output), and even known IDs may be
@@ -1324,7 +1181,6 @@ void PollSharedState()
         g_app.wrappedFunctionBits = wrapped;
         UpdateWrappedInventoryLabel();
     }
-    UpdateSyntheticStatusLabel();
     const bool targetExited = WaitForSingleObject(g_app.process, 0) == WAIT_OBJECT_0;
     const bool rawDebug = CurrentCaptureMode() == CaptureModeRawDebug;
     TextBuffer rawBatch{};
