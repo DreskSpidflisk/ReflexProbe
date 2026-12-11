@@ -4,7 +4,9 @@ ReflexProbe is a Windows x64 tool for **observing and overriding NVIDIA Reflex a
 
 **Reflex probing** supports modern Streamline (2.x+), legacy Streamline 1.x, and native NVAPI D3D. It can override an explicit frame limit, force Reflex Boost, and optionally count application-level Reflex Sleep calls.
 
-**DLSS Frame Generation probing** supports modern Streamline, including Multi Frame Generation (MFG). It can inspect FG configuration and optional state queries, override fixed 2X–6X multipliers and selected flags, and experimentally **force FG On when a game requests Off**. The Off override can wait for an established successful active configuration or try immediately. **Accepted calls are not proof of generated output:** Pragmata, Hogwarts Legacy, and Resident Evil Requiem continued FG when Off was overridden, but several other games did not.
+**DLSS Frame Generation probing** supports modern Streamline, including Multi Frame Generation (MFG). It can inspect FG configuration and optional state queries, override fixed 2X–6X multipliers and selected flags, and **force FG On when a game requests Off**. The Off override can wait for an established successful active configuration or try immediately. **Accepted calls are not proof of generated output:** Pragmata, Hogwarts Legacy, and Resident Evil Requiem continued FG with the ordinary Off override, but several other games did not.
+
+**Synthetic FG Inputs** is an optional, supported D3D12 feature for maintaining frame generation through certain transitions where the game stops providing its native FG inputs. It is included in the normal build, disabled by default, and remains under development. Four reference games have been validated; compatibility and image quality are game-dependent.
 
 **Experimental DXGI Presentation probing** observes swap-chain creation and Present/Present1 requests, with independent opt-in live SyncInterval and ALLOW_TEARING overrides. This is not Vulkan presentation interception or proof of physical tearing.
 
@@ -68,20 +70,31 @@ Ctrl+Alt+1 disables the FG multiplier override (it does not force native FG Off)
 | **FG SetOptions** | Observe `slDLSSGSetOptions` original/forwarded mode, frame count, multiplier, flags, and result. Independent of Reflex probing. |
 | **FG GetState** | Optional acquisition-time interception of `slDLSSGGetState` for capability/status and frame-presentation telemetry. Off by default; when off the genuine function pointer is preserved. |
 | **Force Auto to On** | Checked by default; forward an `Auto` request as `On` when FG probing is enabled. |
-| **Override FG Off** | Experimental game-requested **Off → active** override: **After success** (default) or **Always**. The checkbox starts checked; FG probing itself is off by default. [History rules below](#experimental-fg-off-override). |
+| **Override FG Off** | Game-requested **Off → active** override: **After success** (default) or **Always**. The checkbox starts checked; FG probing itself is off by default. [History rules below](#fg-off-override). |
 | **Override FG multiplier** | Fixed **2X–6X** (generated count 1–5); the override takes precedence over the game's or stored count. Checkbox off and choice **2X** by default. Does not independently enable FG or change Dynamic mode. |
 | **Override menu detection** | Force fullscreen-menu-detection flag **0x10**; the checkbox starts checked with **Off** selected (applies only with FG probing enabled). |
 | **Override FG resource retention** | Force flag **0x08**; the checkbox starts checked with **On** selected (applies only with FG probing enabled). Other flag bits are preserved. |
-| **FG Input Tracing** | Opt-in acquisition-time native input metadata and read-only DLSS SR SetOptions observation; observational only; no synthetic input submission. |
+| **Synthetic FG Inputs** | Optional acquisition-time D3D12 continuity feature; unchecked by default. Requires Reflex and FG probing, with FG Off override enabled. |
+| **FG Input Tracing** | Independent opt-in native input metadata and read-only DLSS SR observation; tracing itself does not submit synthetic inputs. |
 | **Detailed FG Diagnostics** | Compact or full SetOptions presentation in State changes mode; Raw debug is always detailed. GetState comparison excludes transient presentation counts. |
 | **FG status label** | Displays last **forwarded** FG mode, multiplier and menu flag; GetState calls do not change it. |
 | **Wrapped function inventory** | Click the Functions Wrapped button beside Status / API Requests to list distinct API identities successfully wrapped during this target session (including resolvers). Not a count of calls or individual patch sites. |
 
 FG probing starts disabled; its preselected overrides apply only when the probe is enabled. Unknown future options structure versions pass through unchanged. Setter `result=0` indicates the forwarded API request was accepted, **not** that frames were actually generated.
 
-### Archived Synthetic FG Inputs experiment
+### Synthetic FG Inputs
 
-As of .93 (protocol 30), Synthetic FG Inputs and the earlier input intervention experiments are excluded from the active build. The six experiment-only files are preserved in [Quarantine/SyntheticFgInputs](Quarantine/SyntheticFgInputs/README.md), and the complete .92 revision remains in Git history. Native FG Input Tracing and read-only SR observation remain available. Previous experimental results are retained as historical observations, not current feature claims. See [experimental history](docs/ExperimentalFgInputs.md) and [test findings](docs/TestFindings.md).
+Included in the normal build and available directly from the controller, without additional files, environment-variable configuration or a separate experimental build. Synthetic FG Inputs is opt-in, not a requirement for ordinary Reflex or DLSS FG probing.
+
+- Enable both Reflex and DLSS FG probing before selecting Synthetic FG Inputs. Selection is locked for the acquisition. The FG Off override is automatically checked and locked while Synthetic FG is selected; its After success / Always choice remains independent. Deselecting Synthetic FG restores the prior standalone Off override choice.
+- Native FG and Reflex activation must first be established. The feature also retains the game's own successfully established Reflex mode during subsequent Off requests. It does not independently activate a game that has never enabled FG or Reflex.
+- FG Input Tracing and GetState observation are optional, not prerequisites. Operational status is reported independently of native input tracing.
+- Current scope is D3D12 modern Streamline integrations. Stable input dimensions and formats are expected; dynamic resolution or live DLSS quality changes can make the feature incompatible. Initial menus before native activation, loading and unload transitions are not guaranteed.
+- Synthetic inputs intentionally do not reproduce the game's true scene motion and depth. Smearing, interpolation artifacts, heavier mouse response and other quality compromises may occur; using the feature is the user's choice.
+
+The status label distinguishes Disabled, Waiting, Learning, Ready, Active, Incompatible, Suspended, Faulted, Unloaded and Not in DLL. Waiting means a native baseline has not been established; Ready indicates native operation has established the baseline; Active reports intervention, not independently measured generated output.
+
+**Validated on .98 (protocol 32), December 11, 2026:** Cyberpunk 2077, The Witcher 3 Enhanced, Deadzone: Rogue and Death Stranding 2. See [current test findings](docs/TestFindings.md#synthetic-fg-inputs-validation-december-11-2026) for outcomes and limitations, and [isolation architecture](docs/SyntheticFgIsolation.md) for the optional subsystem boundary. Earlier experiments and their failures remain preserved in [historical findings](docs/ExperimentalFgInputs.md) and the [source archive](Quarantine/SyntheticFgInputs/README.md).
 
 ### Experimental DXGI Presentation probing
 
@@ -89,13 +102,13 @@ An acquisition-time checkbox enables DXGI factory/swap-chain, Present/Present1 a
 
 DXGI's ALLOW_TEARING (0x200) needs an eligible swap chain created with flag 0x800, cannot be used in exclusive fullscreen, and **does not prove actual tearing** or override driver synchronization. The presentation status label shows the last successful *forwarded* `SyncInterval` and human-readable **Allow Tearing: On/Off**, with numeric caching to avoid redundant GUI updates. The window title is static and includes the product version (for example, **ReflexProbe - v1.0.0**); prior live Reflex/FPS title updates and their buffers remain removed. Vulkan presentation is separate and not implemented. See [architecture invariants](docs/Architecture.md#feature-gates-and-non-regression-invariants).
 
-### Experimental FG Off override
+### FG Off override
 
 **After success** waits for a successful active SetOptions call on the same viewport. **Always** can also force the **first** eligible Off request to On using the game's current frame count (even zero), subject to the independent multiplier override. A successful first forced Off → On can establish history.
 
-Once history exists, **both modes reuse the last successful active configuration** for subsequent Off requests. Successful native Auto/On calls refresh it; later Off calls and failed calls do not. History remembers the **game's original mode and `numFramesToGenerate`**, including zero, rather than the override's selected multiplier. Other enabled overrides take precedence on forwarding; there is **no fallback multiplier, synthetic call, or retry**.
+Once history exists, **both modes reuse the last successful active configuration** for subsequent Off requests. Successful native Auto/On calls refresh it; later Off calls and failed calls do not. History remembers the **game's original mode and `numFramesToGenerate`**, including zero, rather than the override's selected multiplier. Other enabled overrides take precedence on forwarding; the ordinary Off override has **no fallback multiplier or retry**. Synthetic FG Inputs is a separate optional feature.
 
-This is an experimental interception technique, **not a universal menu workaround**: [Pragmata](docs/TestFindings.md#pragmata-steam--d3d12--re-engine), [Hogwarts Legacy](docs/TestFindings.md#hogwarts-legacy-steam--d3d12--ue4), and [Resident Evil Requiem](docs/TestFindings.md#resident-evil-requiem-steam--d3d12--re-engine) kept FG running with Off overridden in the tested transitions, whereas [other games did not](docs/TestFindings.md#fg-off-override-cross-title-outcomes). NVIDIA [documents](https://github.com/NVIDIA-RTX/Streamline/blob/main/docs/ProgrammingGuideDLSS_G.md#64-disabling-frame-generation) that disabling FG can release resources; ReflexProbe does **not** intercept `slFreeResources()`. See [resource-retention and memory caveats](docs/TestFindings.md#fg-resource-retention-and-its-limits).
+The ordinary Off override is **not a universal menu workaround**: [Pragmata](docs/TestFindings.md#pragmata-steam--d3d12--re-engine), [Hogwarts Legacy](docs/TestFindings.md#hogwarts-legacy-steam--d3d12--ue4), and [Resident Evil Requiem](docs/TestFindings.md#resident-evil-requiem-steam--d3d12--re-engine) kept FG running with Off overridden in the tested transitions, whereas [other games did not](docs/TestFindings.md#fg-off-override-cross-title-outcomes). NVIDIA [documents](https://github.com/NVIDIA-RTX/Streamline/blob/main/docs/ProgrammingGuideDLSS_G.md#64-disabling-frame-generation) that disabling FG can release resources; ReflexProbe does **not** intercept `slFreeResources()`. See [resource-retention and memory caveats](docs/TestFindings.md#fg-resource-retention-and-its-limits).
 
 ## Requirements and building
 
@@ -111,6 +124,8 @@ For a release, update the three product-version components in `Common/Version.h`
 | --- | --- |
 | `Controller/` | Win32 UI, process acquisition/injection, capture, and status reporting |
 | `Injected/ReflexProbe64.cpp` | In-process Reflex and DLSS FG interception |
+| `Injected/SyntheticFg/` | Optional Synthetic FG module included in the normal DLL build |
+| `Experiments/SyntheticFgD3D12/` | Independent historical D3D12 resource test; excluded from default build |
 | `Common/Protocol.h` | Shared-memory event and policy protocol |
 | `Common/Version.h` | Manually maintained product version, shared by the controller and DLL version resources |
 | `ThirdParty/MinHook` | Pinned historical submodule; **not currently built or used** |
@@ -118,8 +133,8 @@ For a release, update the three product-version components in `Common/Version.h`
 ## Usage
 
 1. Start `ReflexProbe.exe` and select the **actual x64 game executable**, not a launcher wrapper.
-2. Enable **Reflex probing**, **DLSS Frame Generation probing**, **DXGI Presentation probing**, or any selected combination. Configure the desired overrides and optional Sleep counting / FG GetState interception. Reflex probing, its explicit limit and Force Boost start enabled. FG and DXGI probing start disabled; enabling FG probing activates the selected default policies (Auto to On, Off override **After success**, menu detection Off and resource retention On). FG multiplier and DXGI overrides start unchecked.
-3. Use **Launch + Inject** or **Watch + Inject**. Watch is usually best for launcher-driven games or startup-only setters. Probe selection, Sleep counting, and FG GetState interception are locked for the acquisition; applicable override policies can change live and affect the next game SetOptions call.
+2. Enable **Reflex probing**, **DLSS Frame Generation probing**, **DXGI Presentation probing**, or any selected combination. Configure the desired overrides and optional Sleep counting / FG GetState interception. Reflex probing, its explicit limit and Force Boost start enabled. FG and DXGI probing start disabled; enabling FG probing activates the selected default policies (Auto to On, Off override **After success**, menu detection Off and resource retention On). FG multiplier, Synthetic FG Inputs and DXGI overrides start unchecked. Synthetic FG is optional and requires both Reflex and FG probing.
+3. Use **Launch + Inject** or **Watch + Inject**. Watch is usually best for launcher-driven games or startup-only setters. Probe selection, Sleep counting, FG GetState, FG Input Tracing and Synthetic FG Inputs are locked for the acquisition; applicable override policies can change live and affect the next game SetOptions call.
 4. Observe the **requested → forwarded** values and API result codes. **State changes** is the compact default; **Raw debug** records each event in a bounded RAM ring. **Clear**, available while idle, resets the visible history, frees raw capture, and reprints startup diagnostics without disk logging.
 
 Refresh-rate presets use the empirically observed NVIDIA under-refresh formula `frameLimitUs = round(1,000,000 / Hz + 1,000,000 / 3600)` (240 Hz → 4444 µs). The initial preset is the current configured refresh rate of the controller's monitor (165 Hz fallback); detection runs once at startup. The FPS field displays the effective target and is editable only in **Custom** mode, which preserves the last custom entry. Custom targets retain `frameLimitUs = round(1,000,000 / FPS)` (165 FPS → 6061 µs); custom **0** forces zero. A successful setter does not necessarily govern presentation.
@@ -129,6 +144,7 @@ Refresh-rate presets use the empirically observed NVIDIA under-refresh formula `
 - **Explicit Reflex limits and VSync-associated caps are different:** God of War, Shadow Warrior 3, and Hogwarts Legacy honored explicit limits even with Reflex Off and no observed Sleep calls. Separately, Reflex + G-SYNC + effective VSync repeatedly produced an automatic ~225 FPS ceiling at 240 Hz; disabling VSync permitted output above refresh. Satisfactory also submitted a hidden 16,666 µs (~60 FPS) menu limit.
 - **DXGI overrides expose the application/driver distinction:** Hogwarts Legacy, Dawnwalker, Satisfactory, and The Talos Principle 2 responded to forced `SyncInterval=1` with ~225 FPS, even where FG GetState reported `VSyncAvailable=No` on its queried viewport. Talos 2 and The Witcher 3 Remastered independently expose working *in-game* VSync with FG. Driver-forced VSync need not appear as `SyncInterval=1` at the application-facing interception.
 - **FG continuation depends on the title and the transition:** Pragmata, Hogwarts Legacy, Resident Evil Requiem, and No Man's Sky kept generation working when requested Off was forwarded as On in their tested scenarios. Other titles did not; an accepted setter alone proves neither generation nor scanout.
+- **Synthetic FG is separate from the ordinary Off override:** all four reference D3D12 titles were validated on .98, with limitations on native activation, transitions and image quality. See [Synthetic FG validation](docs/TestFindings.md#synthetic-fg-inputs-validation-december-11-2026).
 - **Native FG-On policies are distinct from successful overrides:** Dawnwalker, Spider-Man 2, and Hellraiser: Revival provided sessions without menu-related Off requests. Earlier Talos 2 menu runs likewise kept FG active natively, but a later override-enabled session captured Off requests; its precise native stopping behavior in those intervals was **not measured**.
 - **Presentation probing is observational unless independently enabled overrides are selected:** compatible Reflex+DXGI tests succeeded on native NVAPI D3D11 (God of War and Shadow Warrior 3), SL1 Requiem D3D12, and modern Streamline D3D12. No general GPU queue or physical-tearing claim follows from successful Present interception.
 
@@ -164,4 +180,4 @@ Modern Streamline FG probing uses the existing module-wide resolver and can be s
 
 **FG presentation filtering:** Compact State changes mode still compares the complete captured FG state, suppressing changes only to fields hidden from the compact view. Repetition summaries reference the previous displayed API call number (plus viewport for FG), not necessarily identical full states throughout. Changing detailed FG display while running flushes pending counts and prints a snapshot without issuing another Streamline call.
 
-Further experiments concern why FG Off → On succeeds in Pragmata, Hogwarts Legacy, and Resident Evil Requiem but fails in other integrations. **The Last of Us Part II Remastered is scene-dependent:** it works in paused gameplay menus but does not keep FG running during loading. Spider-Man 2, Dawnwalker, and The Talos Principle 2 keep FG enabled without menu-related Off requests; the resource-lifecycle and presentation interactions beyond accepted API calls remain open. See [Test Findings](docs/TestFindings.md).
+Why the ordinary FG Off override succeeds in Pragmata, Hogwarts Legacy, and Resident Evil Requiem but fails in other integrations remains an open question. The supported Synthetic FG feature addresses selected continuity failures, without establishing universal compatibility or explaining NVIDIA's internal behavior. **The Last of Us Part II Remastered is scene-dependent:** it works in paused gameplay menus but does not keep FG running during loading. Spider-Man 2, Dawnwalker, and The Talos Principle 2 keep FG enabled without menu-related Off requests; the resource-lifecycle and presentation interactions beyond accepted API calls remain open. See [Test Findings](docs/TestFindings.md).
