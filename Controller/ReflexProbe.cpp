@@ -33,19 +33,19 @@ constexpr int kCaptureGap = 7;
 // independently rather than letting the narrower Reflex row shrink the window.
 constexpr int kMinimumClientWidth = 743;
 
-constexpr int kReflexGroupTop = 127;
+constexpr int kReflexGroupTop = 71;
 constexpr int kReflexGroupHeight = 56;
-constexpr int kFgGroupTop = 198;
+constexpr int kFgGroupTop = 142;
 constexpr int kFgGroupHeight = 122;
-constexpr int kPresentationGroupTop = 333;
+constexpr int kPresentationGroupTop = 277;
 constexpr int kPresentationGroupHeight = 56;
-constexpr int kAcquisitionTop = 405;
+constexpr int kAcquisitionTop = 349;
 // Three compact, non-overlapping status lines sit to the left of the
 // acquisition buttons; the third remains above the Status heading.
 constexpr int kReflexStateTop = kAcquisitionTop - 12;
 constexpr int kFgStateTop = kReflexStateTop + 16;
 constexpr int kPresentStateTop = kFgStateTop + 16;
-constexpr int kStatusHeadingTop = 448;
+constexpr int kStatusHeadingTop = 392;
 constexpr int kAcquisitionStatusGap = 8;
 
 bool IsSelectedGameExecutableValid()
@@ -1001,19 +1001,25 @@ void LayoutControls(int clientWidth, int clientHeight)
 
     const int usableWidth = clientWidth - (kMargin * 2);
 
+    // Share one acquisition-input row. Keep Browse beside its executable
+    // and distribute only the editable width, preserving both edit capacities.
+    constexpr int inputGap = 10;
+    const int availableEditWidth = usableWidth - kBrowseWidth - 2 * inputGap;
+    const int editWidth = availableEditWidth > 100 ? availableEditWidth : 100;
+    const int gameWidth = editWidth * 65 / 100;
+    const int argumentsWidth = editWidth - gameWidth;
+    const int browseX = kMargin + gameWidth + inputGap;
+    const int argumentsX = browseX + kBrowseWidth + inputGap;
     if (g_app.gameLabel)
-        MoveWindow(g_app.gameLabel, kMargin, 12, 150, 20, TRUE);
+        MoveWindow(g_app.gameLabel, kMargin, 12, gameWidth, 20, TRUE);
+    if (g_app.gamePath)
+        MoveWindow(g_app.gamePath, kMargin, 34, gameWidth, 24, TRUE);
     if (g_app.browse)
-        MoveWindow(g_app.browse, clientWidth - kMargin - kBrowseWidth, 33, kBrowseWidth, 26, TRUE);
-    if (g_app.gamePath) {
-        const int gameWidth = usableWidth - kBrowseWidth - 10;
-        MoveWindow(g_app.gamePath, kMargin, 34, gameWidth > 50 ? gameWidth : 50, 24, TRUE);
-    }
-
+        MoveWindow(g_app.browse, browseX, 33, kBrowseWidth, 26, TRUE);
     if (g_app.argumentsLabel)
-        MoveWindow(g_app.argumentsLabel, kMargin, 68, 150, 20, TRUE);
+        MoveWindow(g_app.argumentsLabel, argumentsX, 12, argumentsWidth, 20, TRUE);
     if (g_app.arguments)
-        MoveWindow(g_app.arguments, kMargin, 90, usableWidth > 50 ? usableWidth : 50, 24, TRUE);
+        MoveWindow(g_app.arguments, argumentsX, 34, argumentsWidth, 24, TRUE);
 
     // Pack the Reflex row using the same measured captions as the FG rows.
     // If a larger font leaves insufficient room, wrap the two policy checkboxes
@@ -1039,23 +1045,23 @@ void LayoutControls(int clientWidth, int clientHeight)
 
     int reflexX = reflexStartX;
     if (g_app.overrideEnable) {
-        MoveWindow(g_app.overrideEnable, reflexX, 149, overrideWidth, 22, TRUE);
+        MoveWindow(g_app.overrideEnable, reflexX, kReflexGroupTop + 22, overrideWidth, 22, TRUE);
         reflexX += overrideWidth + kInlineGap;
     }
     if (g_app.overrideRefreshChoice) {
-        MoveWindow(g_app.overrideRefreshChoice, reflexX, 147,
+        MoveWindow(g_app.overrideRefreshChoice, reflexX, kReflexGroupTop + 20,
             kOverrideRefreshWidth, 220, TRUE);
         reflexX += kOverrideRefreshWidth + kInlineGap;
     }
     if (g_app.overrideFps) {
-        MoveWindow(g_app.overrideFps, reflexX, 148, kOverrideFpsWidth, 24, TRUE);
+        MoveWindow(g_app.overrideFps, reflexX, kReflexGroupTop + 21, kOverrideFpsWidth, 24, TRUE);
         reflexX += kOverrideFpsWidth + kInlineGap;
     }
     if (g_app.fpsLabel) {
-        MoveWindow(g_app.fpsLabel, reflexX, 151, fpsLabelWidth, 20, TRUE);
+        MoveWindow(g_app.fpsLabel, reflexX, kReflexGroupTop + 24, fpsLabelWidth, 20, TRUE);
         reflexX += fpsLabelWidth + kPolicyGap;
     }
-    const int reflexPolicyY = 149 + reflexExtraHeight;
+    const int reflexPolicyY = kReflexGroupTop + 22 + reflexExtraHeight;
     if (wrapReflexPolicies)
         reflexX = reflexStartX;
     if (g_app.forceBoost) {
@@ -1076,7 +1082,7 @@ void LayoutControls(int clientWidth, int clientHeight)
     // radio groups. Text-derived widths reclaim the blank areas of fixed slots
     // at the minimum window size while still using the actual UI font.
     int fgX = kMargin + 18;
-    const int fgRowY = 220 + reflexExtraHeight;
+    const int fgRowY = kFgGroupTop + 22 + reflexExtraHeight;
     const int fgControlHeight = 22;
     const int fgGroupGap = 5;
     const int fgRadioGap = 1;
@@ -1103,7 +1109,7 @@ void LayoutControls(int clientWidth, int clientHeight)
     // The multiplier combo only contains 2X-6X; do not reserve room for
     // longer placeholder labels or stretch the row to align with the one above.
     int fgLowerX = kMargin + 18;
-    const int fgLowerY = 250 + reflexExtraHeight;
+    const int fgLowerY = kFgGroupTop + 52 + reflexExtraHeight;
     const int fgMultiplierComboWidth = 56;
     const int fgOffModeComboWidth = 112;
     const int fgLowerGap = 3;
@@ -1135,7 +1141,7 @@ void LayoutControls(int clientWidth, int clientHeight)
 
     // Intervention and diagnostic controls belong inside the FG group.
     int fgThirdX = kMargin + 18;
-    const int fgThirdY = 280 + reflexExtraHeight;
+    const int fgThirdY = kFgGroupTop + 82 + reflexExtraHeight;
     const HWND thirdRow[] = {g_app.fgSyntheticInputs, g_app.fgInputTrace,
         g_app.fgDetailedDiagnosticsControl};
     for (HWND control : thirdRow) {
@@ -1848,7 +1854,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
 
     HWND window = CreateWindowExW(0, kWindowClass, L"ReflexProbe - v" REFLEXPROBE_VERSION_WIDE,
         WS_OVERLAPPEDWINDOW,
-        CW_USEDEFAULT, CW_USEDEFAULT, 1100, 790,
+        CW_USEDEFAULT, CW_USEDEFAULT, 1100, 734,
         nullptr, nullptr, instance, nullptr);
     if (!window)
         return 1;
