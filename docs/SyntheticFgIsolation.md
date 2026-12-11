@@ -1,9 +1,9 @@
 # Synthetic FG — D3D12 isolation contract
 
 Status: the .92 continuity logic is restored as an optional DLL module on
-`experiment/synthetic-fg-ds2-core` (.97, protocol 31). Source-checked only:
-Windows build and DS2 runtime validation are outstanding. See
-[Implementation](#implementation-97).
+`experiment/synthetic-fg-ds2-core` (.97, protocol 31). Built on Windows
+and runtime-validated on Death Stranding 2 (2026-12-11). Other titles are
+not yet retested on .97. See [Implementation](#implementation-97).
 Baseline: main at `5a4197b` (.96, protocol 30); standalone resource
 validation on `experiment/synthetic-fg-d3d12`
 ([standalone experiment](../Experiments/SyntheticFgD3D12/README.md)).
@@ -135,8 +135,8 @@ byte-for-byte; the active copies live in `Injected/SyntheticFg/`.
 2. Validate independent D3D12 graphics-resource behavior (complete on WARP
    and RTX 5090; see the standalone experiment README).
 3. Implement the dependency boundary and restore the module and checkbox
-   (.97, source-checked; Windows build outstanding).
-4. DS2 runtime validation against the .81 evidence (outstanding).
+   (.97, complete).
+4. DS2 runtime validation against the .81 evidence (complete, .97).
 5. Other D3D12 titles, Deadzone's legacy path, Vulkan and dynamic
    resolution later, each as separately removable work.
 
@@ -170,10 +170,11 @@ Differences from .92: synthetic submissions no longer appear as FG input
 trace events, and status transitions come from shared state rather than
 capture-ring events. The capture event layout is unchanged (504 bytes).
 
-Validation history: only .81 (environment-variable gated, FG input
-tracing on) has DS2 runtime evidence. The .82-.92 checkbox path was never
-runtime-validated. First test with both FG Input Tracing and Synthetic
-FG Inputs selected (closest to .81), then Synthetic only.
+Validation history: the pre-quarantine Synthetic FG work succeeded, in
+order, on Cyberpunk 2077, The Witcher 3 (Enhanced), Deadzone: Rogue (UE5)
+and Death Stranding 2 (Decima); Deadzone later regressed. .97 is
+validated on Death Stranding 2 (2026-12-11). Cyberpunk 2077, The Witcher 3
+and Deadzone are not yet retested on .97.
 5. Deadzone and other D3D12 compatibility remain separate, unvalidated
    questions for the current implementation.
 
