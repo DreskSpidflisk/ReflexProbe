@@ -38,12 +38,16 @@ const wchar_t* PathFileName(const wchar_t* path)
 }
 } // namespace
 
+void PublishContinuityStatus(uint32_t status, uint32_t viewport, uint32_t frame,
+    uint32_t hr, uint32_t width, uint32_t height);
+
 void Initialize(ReflexProbeProtocol::SharedState* shared, void (*reportError)(const wchar_t*))
 {
     g_shared = shared;
     g_reportError = reportError;
+    FrameTagContinuity::SetStatusSink(&PublishContinuityStatus);
     FrameTagContinuity::Initialize(shared && shared->probeDlssFgEnabled &&
-        shared->traceFgInputs && shared->syntheticFgInputs);
+        shared->syntheticFgInputs);
 }
 
 // Core SL2 exports. Explicit legacy signature avoids deprecated alias warnings.
@@ -106,9 +110,10 @@ ReflexProbeProtocol::FgInputData NewFgInput(uint32_t api)
     return d;
 }
 
-void PublishFgInput(const ReflexProbeProtocol::FgInputData& data, sl::Result result)
+void PublishFgInput(const ReflexProbeProtocol::FgInputData& data, sl::Result result,
+                    bool operational = false)
 {
-    if (!IsFgInputTraceEnabled())
+    if (!IsFgInputTraceEnabled() && !operational)
         return;
     const LONG callSequence = InterlockedIncrement(&g_shared->fgInputCallSerial);
     const LONG serial = InterlockedIncrement(&g_shared->eventSerial);
@@ -127,6 +132,21 @@ void PublishFgInput(const ReflexProbeProtocol::FgInputData& data, sl::Result res
     event.fgInput = data;
     event.fgTraceThreadId = GetCurrentThreadId();
     InterlockedExchange(&event.sequence, serial);
+}
+
+void PublishContinuityStatus(uint32_t status, uint32_t viewport, uint32_t frame,
+    uint32_t hr, uint32_t width, uint32_t height)
+{
+    using namespace ReflexProbeProtocol;
+    auto d = NewFgInput(FgInputTagForFrame);
+    d.viewport = viewport;
+    d.frame = frame;
+    d.zeroMotionStatus = ZeroMotionContinuityOperational;
+    d.version = status;
+    d.zeroMotionHr = hr;
+    d.zeroMotionWidth = width;
+    d.zeroMotionHeight = height;
+    PublishFgInput(d, sl::Result::eOk, true);
 }
 
 uint32_t FgTagBit(sl::BufferType type)
@@ -341,7 +361,7 @@ void InspectTagDetails(ReflexProbeProtocol::FgInputData& d,
                                const sl::ResourceTag* tags, uint32_t count)
 {
     using namespace ReflexProbeProtocol;
-    if (!IsFgInputTraceEnabled() || !tags)
+    if ((!IsFgInputTraceEnabled() && !FrameTagContinuity::Enabled()) || !tags)
         return;
     static const bool sampleNativeD3D12 = g_shared &&
         _wcsicmp(PathFileName(g_shared->targetPath), L"DeadzoneSteam-Win64-Shipping.exe") == 0;
@@ -368,6 +388,7 @@ void InspectTagDetails(ReflexProbeProtocol::FgInputData& d,
             continue;
         }
         ReadDeadzoneResourceDetails(out, tag.resource);
+        if (!IsFgInputTraceEnabled()) continue;
         if (sampleNativeD3D12)
             SampleDeadzoneNativeDesc(out, tag.resource);
         else if (ExplicitD3D12SamplingEnabled())
@@ -696,7 +717,7 @@ sl::Result HookFgInputConstants(const sl::Constants& values, const sl::FrameToke
     const auto result = real(values, frame, viewport);
     if (d.viewport == 1 && IsFgInputTraceEnabled() && ExperimentalDeadzone::ContinueEnabled())
         ExperimentalDeadzone::ObserveConstants(values, d.frame, result == sl::Result::eOk);
-    if (IsFgInputTraceEnabled())
+    if (FrameTagContinuity::Enabled())
         FrameTagContinuity::ObserveConstants(values, d.viewport, d.frame, result);
     PublishFgInput(d, result);
     return result;
@@ -822,14 +843,17 @@ sl::Result HookFgInputTagForFrame(const sl::FrameToken& frame, const sl::Viewpor
     d.frame = static_cast<uint32_t>(frame);
     InspectFgTags(d, tags, count);
     const auto result = real(frame, viewport, tags, count, cmd);
-    const bool complete = IsFgInputTraceEnabled() &&
+    const bool complete = FrameTagContinuity::Enabled() &&
         FrameTagContinuity::ObserveTag(tags, count, d, result);
     PublishFgInput(d, result);
+    FrameTagContinuity::ReportObservation(d, result);
     if (complete) {
         ReflexProbeProtocol::FgInputData synthetic{};
         sl::Result syntheticResult = sl::Result::eErrorInvalidState;
-        if (FrameTagContinuity::Submit(real, frame, viewport, synthetic, syntheticResult))
+        if (FrameTagContinuity::Submit(real, frame, viewport, synthetic, syntheticResult)) {
             PublishFgInput(synthetic, syntheticResult);
+            FrameTagContinuity::ReportObservation(synthetic, syntheticResult);
+        }
     }
     return result;
 }

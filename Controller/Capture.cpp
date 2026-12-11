@@ -765,6 +765,28 @@ void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t 
         swprintf_s(viewport, L"%u", d.viewport);
     if (d.frame != kFgInputUnknown)
         swprintf_s(frame, L"%u", d.frame);
+    if (d.zeroMotionStatus == ZeroMotionContinuityOperational) {
+        const wchar_t* status = L"Unknown";
+        switch (d.version) {
+        case ContinuitySequential: status = L"Sequential Submission Pattern Selected"; break;
+        case ContinuityBatched: status = L"Batched Submission Pattern Selected"; break;
+        case ContinuityPrepared: status = L"Private Texture Prepared"; break;
+        case ContinuityActive: status = L"Intervention Active"; break;
+        case ContinuityNative: status = L"Native FG Configuration Resumed"; break;
+        case ContinuityRejected: status = L"Resource Preparation / Compatibility Rejected"; break;
+        case ContinuitySuspended: status = L"Intervention Suspended"; break;
+        case ContinuityFaulted: status = L"Intervention Faulted"; break;
+        case ContinuityUnloaded: status = L"Feature Unloaded; Intervention Disabled"; break;
+        }
+        swprintf_s(line, count, L"Synthetic FG Inputs: %s (vp=%s frame=%s)", status, viewport, frame);
+        if (d.zeroMotionHr || d.zeroMotionWidth || d.zeroMotionHeight) {
+            const size_t used = wcslen(line);
+            if (used < count)
+                swprintf_s(line + used, count - used, L" code=0x%08X size=%ux%u",
+                    d.zeroMotionHr, d.zeroMotionWidth, d.zeroMotionHeight);
+        }
+        return;
+    }
     if (d.api == FgInputConstants) {
         swprintf_s(line, count,
             L"FG input #%ld %s: vp=%s frame=%s v=%u reset=%u cameraMotion=%u depthInverted=%u result=%ld",
@@ -892,6 +914,12 @@ void HandleFgInputEvent(const CapturedReflexEvent& event)
         return;
     }
     const auto& d = event.fgInput;
+    if (d.zeroMotionStatus == ReflexProbeProtocol::ZeroMotionContinuityOperational) {
+        wchar_t line[2048]{};
+        FormatFgInputEvent(event, line, _countof(line));
+        AppendDisplayLineAtQpc(line, event.qpc);
+        return;
+    }
     FgInputRun* available = nullptr;
     for (auto& run : g_app.fgInputRuns) {
         if (!run.used) {

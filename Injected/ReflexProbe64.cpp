@@ -182,6 +182,20 @@ bool IsFgInputTraceEnabled()
     return IsFgProbingEnabled() && g_shared->traceFgInputs != 0;
 }
 
+bool IsFgInputInterceptionEnabled()
+{
+    return IsFgProbingEnabled() &&
+        (g_shared->traceFgInputs || g_shared->syntheticFgInputs);
+}
+
+bool IsFgInputApiSelected(uint32_t api)
+{
+    using namespace ReflexProbeProtocol;
+    if (api >= FgInputApiCount || !IsFgInputInterceptionEnabled()) return false;
+    return IsFgInputTraceEnabled() || api == FgInputConstants ||
+        api == FgInputTagForFrame || api == FgInputFeatureLoaded;
+}
+
 PFun_slGetFeatureFunction* g_realGetFeatureFunction = nullptr;
 PFun_slReflexSetOptions* g_realReflexSetOptions = nullptr;
 PFun_slReflexSleep* g_realReflexSleep = nullptr;
@@ -516,7 +530,7 @@ volatile LONG g_fgInputDiscoverySeen[ReflexProbeProtocol::FgInputApiCount]{};
 
 void NoteFgInputDiscovery(uint32_t api, LONG bit)
 {
-    if (!IsFgInputTraceEnabled() || api >= ReflexProbeProtocol::FgInputApiCount)
+    if (!IsFgInputApiSelected(api))
         return;
     if (!(InterlockedOr(&g_fgInputDiscoverySeen[api], bit) & bit))
         InterlockedOr(&g_shared->fgInputDiscoveryPending[api], bit);
@@ -524,9 +538,9 @@ void NoteFgInputDiscovery(uint32_t api, LONG bit)
 
 int FindFgInputExport(const char* name)
 {
-    if (IsFgInputTraceEnabled()) {
+    if (IsFgInputInterceptionEnabled()) {
         for (uint32_t i = 0; i < ReflexProbeProtocol::FgInputApiCount; ++i)
-            if (strcmp(name, kFgInputExports[i].name) == 0)
+            if (IsFgInputApiSelected(i) && strcmp(name, kFgInputExports[i].name) == 0)
                 return static_cast<int>(i);
     }
     return -1;
@@ -617,7 +631,7 @@ bool VerifyEarlyFgInput(HMODULE module, const char* name, FARPROC result)
     // Only the explicitly selected input probe may use this path. The
     // caller has already identified sl.interposer.dll by module filename.
     // Check direct modern-family exports without reentrant version APIs.
-    if (!IsFgInputTraceEnabled())
+    if (!IsFgInputInterceptionEnabled())
         return false;
     // Require the modern feature resolver and frame-tag API as additional
     // ABI-family checks, not as a substitute for exact pointer verification.
@@ -736,7 +750,7 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
         if (IsFgInputTraceEnabled())
             FgInputHooks::UpdateZeroMotionGate(data, result);
         PublishFgEvent(ReflexProbeProtocol::FgEventSetOptions, data, static_cast<LONG>(result));
-        if (IsFgInputTraceEnabled())
+        if (IsFgInputInterceptionEnabled())
             FgInputHooks::OnSetOptions(viewport, data, result);
         return result;
     }
@@ -777,7 +791,7 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
     if (IsFgInputTraceEnabled())
         FgInputHooks::UpdateZeroMotionGate(data, result);
     PublishFgEvent(ReflexProbeProtocol::FgEventSetOptions, data, static_cast<LONG>(result));
-    if (IsFgInputTraceEnabled())
+    if (IsFgInputInterceptionEnabled())
         FgInputHooks::OnSetOptions(viewport, data, result);
     return result;
 }
@@ -1661,7 +1675,7 @@ bool PatchStreamlineImportsInModule(HMODULE module, bool& sawTarget,
     void* legacySetConstants = context.legacySetConstants;
     const bool useLegacyPublicPath = IsReflexProbingEnabled() &&
         context.legacy && legacySetConstants != nullptr;
-    const bool traceInputs = IsFgInputTraceEnabled() && !context.legacy &&
+    const bool traceInputs = IsFgInputInterceptionEnabled() && !context.legacy &&
         PresentationDxgi::IsApplicationModule(module);
 
     auto* descriptor = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + imports.VirtualAddress);
@@ -1694,6 +1708,7 @@ bool PatchStreamlineImportsInModule(HMODULE module, bool& sawTarget,
                         const size_t available = imageSize - static_cast<size_t>(nameRva) - 2;
                         // Compare only the small known names, never scan an arbitrary string.
                         for (uint32_t api = 0; api < ReflexProbeProtocol::FgInputApiCount; ++api) {
+                            if (!IsFgInputApiSelected(api)) continue;
                             const size_t bytes = strlen(kFgInputExports[api].name) + 1;
                             if (available < bytes || memcmp(name, kFgInputExports[api].name, bytes))
                                 continue;
@@ -1708,6 +1723,7 @@ bool PatchStreamlineImportsInModule(HMODULE module, bool& sawTarget,
                     }
                 }
                 for (uint32_t api = 0; api < ReflexProbeProtocol::FgInputApiCount; ++api) {
+                    if (!IsFgInputApiSelected(api)) continue;
                     const FARPROC target = context.inputExports[api];
                     if (!target || current != reinterpret_cast<void*>(target))
                         continue;
@@ -1795,13 +1811,14 @@ bool PatchLoadedStreamlineImports(bool& foundAny)
             GetProcAddress(context.interposer, "slGetFeatureFunction"));
         context.legacySetConstants = reinterpret_cast<void*>(
             GetProcAddress(context.interposer, "slSetFeatureConstants"));
-        if (IsReflexProbingEnabled() || IsFgInputTraceEnabled())
+        if (IsReflexProbingEnabled() || IsFgInputInterceptionEnabled())
             context.legacy = IsLegacyStreamlineInterposer(context.interposer);
-        if (IsFgInputTraceEnabled() && !context.legacy && context.modernResolver) {
+        if (IsFgInputInterceptionEnabled() && !context.legacy && context.modernResolver) {
             // An intercepted GetProcAddress can return a third-party thunk.
             // Accept only pointers owned by the actual SL interposer. Never
             // substitute a different address for an existing overlay hook.
             for (uint32_t api = 0; api < ReflexProbeProtocol::FgInputApiCount; ++api) {
+                if (!IsFgInputApiSelected(api)) continue;
                 const FARPROC candidate = GetProcAddress(context.interposer, kFgInputExports[api].name);
                 HMODULE owner = nullptr;
                 if (candidate && GetModuleHandleExW(
@@ -1816,10 +1833,10 @@ bool PatchLoadedStreamlineImports(bool& foundAny)
                 g_fgInputVerifiedExports[api].store(context.inputExports[api], std::memory_order_release);
             }
             g_fgInputModernInterposer.store(context.interposer, std::memory_order_release);
-        } else if (IsFgInputTraceEnabled()) {
+        } else if (IsFgInputInterceptionEnabled()) {
             g_fgInputModernInterposer.store(nullptr, std::memory_order_release);
         }
-    } else if (IsFgInputTraceEnabled()) {
+    } else if (IsFgInputInterceptionEnabled()) {
         g_fgInputModernInterposer.store(nullptr, std::memory_order_release);
     }
 
@@ -1958,7 +1975,7 @@ DWORD WINAPI WorkerThread(void*)
             InterlockedCompareExchange(&g_modernReflexCaptured, 0, 0) == 0;
         // Bounded extra startup discovery; an unused export is not a reason
         // to keep scanning indefinitely. Existing resolver hooks remain active.
-        const bool inputDiscoveryPending = IsFgInputTraceEnabled() && attempt < 300;
+        const bool inputDiscoveryPending = IsFgInputInterceptionEnabled() && attempt < 300;
         if ((fgPending || reflexPending || inputDiscoveryPending) &&
             !PatchLoadedStreamlineImports(foundStreamlineImport))
             return 1;

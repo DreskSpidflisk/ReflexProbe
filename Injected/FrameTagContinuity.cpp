@@ -40,6 +40,26 @@ enum class Path : uint32_t { Unknown, Sequential, Batched };
 std::atomic<Path> g_path{Path::Unknown};
 std::atomic<uint64_t> g_batchOwner{0};
 std::atomic<Mode> g_setterMode{Mode::None};
+StatusSink g_statusSink = nullptr;
+// State, not frame count. Separate topology and preparation announcements
+// from the changing intervention state; all calls are from existing owners.
+std::atomic<uint32_t> g_operationalState{ContinuityWaiting};
+void Report(uint32_t status, uint32_t vp = kFgInputUnknown,
+            uint32_t frame = kFgInputUnknown, uint32_t hr = 0,
+            uint32_t width = 0, uint32_t height = 0)
+{
+    if (!g_statusSink) return;
+    if (status != ContinuitySequential && status != ContinuityBatched &&
+        status != ContinuityPrepared) {
+        uint32_t old = g_operationalState.load(std::memory_order_acquire);
+        do {
+            if (old == status || old == ContinuityFaulted || old == ContinuityUnloaded)
+                return;
+        } while (!g_operationalState.compare_exchange_weak(old, status,
+            std::memory_order_acq_rel));
+    }
+    g_statusSink(status, vp, frame, hr, width, height);
+}
 struct BatchObservation {
     uint32_t scalingFrame = kFgInputUnknown, lastFrame = kFgInputUnknown;
     bool scalingValid = false, armed = false, pending = false;
@@ -69,7 +89,8 @@ bool IsOwner(uint32_t viewport)
 bool SelectPath(Path path)
 {
     Path expected = Path::Unknown;
-    g_path.compare_exchange_strong(expected, path, std::memory_order_acq_rel);
+    if (g_path.compare_exchange_strong(expected, path, std::memory_order_acq_rel))
+        Report(path == Path::Batched ? ContinuityBatched : ContinuitySequential);
     return g_path.load(std::memory_order_acquire) == path;
 }
 
@@ -302,6 +323,11 @@ bool ObserveBatch(const sl::ResourceTag* tags, uint32_t count,
 }
 } // namespace
 
+void SetStatusSink(StatusSink sink)
+{
+    g_statusSink = sink;
+}
+
 void Initialize(bool enabled)
 {
     g_enabled.store(enabled, std::memory_order_release);
@@ -331,6 +357,9 @@ void ObserveOptions(const FgEventData& data, sl::Result result)
     g_setterMode.store(!accepted ? Mode::None : nativeOn ? Mode::NativeOn :
         data.mode == static_cast<uint32_t>(sl::DLSSGMode::eOff) ? Mode::ForcedOff :
         Mode::None, std::memory_order_release);
+    if (g_operationalState.load(std::memory_order_acquire) == ContinuityActive &&
+        (!accepted || nativeOn))
+        Report(accepted ? ContinuityNative : ContinuitySuspended, data.viewport);
     if (g_path.load(std::memory_order_acquire) == Path::Batched) {
         if (result != sl::Result::eOk) g_faulted.store(true, std::memory_order_release);
         return;
@@ -519,10 +548,30 @@ bool Submit(TagFn* real, const sl::FrameToken& frame,
     return true;
 }
 
+void ReportObservation(const FgInputData& data, sl::Result result)
+{
+    if (!Enabled()) return;
+    if (g_faulted.load(std::memory_order_acquire)) {
+        Report(ContinuityFaulted, data.viewport, data.frame, static_cast<uint32_t>(result));
+        return;
+    }
+    if (data.zeroMotionStatus == ZeroMotionFrameTagPrepared)
+        Report(ContinuityPrepared, data.viewport, data.frame, 0,
+            data.zeroMotionWidth, data.zeroMotionHeight);
+    else if (data.zeroMotionStatus == ZeroMotionFrameTagRejected)
+        Report(ContinuityRejected, data.viewport, data.frame, data.zeroMotionHr,
+            data.zeroMotionWidth, data.zeroMotionHeight);
+    else if (data.zeroMotionStatus == ZeroMotionFrameTagSynthetic ||
+             data.zeroMotionStatus == ZeroMotionFrameTagSyntheticClearOnly)
+        Report(ContinuityActive, data.viewport, data.frame);
+}
+
 void OnUnload()
 {
     // Initial unload/reload before any native On is normal in some games.
-    if (Enabled() && g_owner.load(std::memory_order_acquire))
+    if (Enabled() && g_owner.load(std::memory_order_acquire)) {
         g_faulted.store(true, std::memory_order_release);
+        Report(ContinuityUnloaded);
+    }
 }
 } // namespace FrameTagContinuity

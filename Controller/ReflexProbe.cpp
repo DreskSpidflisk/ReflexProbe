@@ -317,8 +317,7 @@ FgPolicy ReadFgPolicyFromUi()
         policy.retainResourcesWhenOff = Button_GetCheck(g_app.fgRetentionOn) == BST_CHECKED;
         policy.wrapGetState = Button_GetCheck(g_app.fgGetState) == BST_CHECKED;
         policy.syntheticInputs = Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
-        policy.traceInputs = policy.syntheticInputs ||
-            Button_GetCheck(g_app.fgInputTrace) == BST_CHECKED;
+        policy.traceInputs = Button_GetCheck(g_app.fgInputTrace) == BST_CHECKED;
     }
     return policy;
 }
@@ -492,12 +491,10 @@ void UpdateAcquisitionControls()
         EnableWindow(g_app.fgRetentionOn, fgEnabled && !watching && retentionChecked);
     if (g_app.fgGetState)
         EnableWindow(g_app.fgGetState, fgEnabled && !probeSelectionLocked);
-    const bool syntheticChecked = g_app.fgSyntheticInputs &&
-        Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
     if (g_app.fgSyntheticInputs)
         EnableWindow(g_app.fgSyntheticInputs, fgEnabled && !probeSelectionLocked);
     if (g_app.fgInputTrace)
-        EnableWindow(g_app.fgInputTrace, fgEnabled && !probeSelectionLocked && !syntheticChecked);
+        EnableWindow(g_app.fgInputTrace, fgEnabled && !probeSelectionLocked);
     if (g_app.fgDetailedDiagnosticsControl)
         EnableWindow(g_app.fgDetailedDiagnosticsControl,
             fgEnabled && g_app.captureMode == CaptureModeStateChanges);
@@ -719,7 +716,12 @@ bool LaunchAndInject()
     LogInitialPresentationPolicy(probePresentation);
     if (probeDlssFg) {
         if (fgPolicy.traceInputs)
-            AppendStatusLine(L"EXPERIMENT: FG input trace enabled; Raw debug shows individual calls, State changes groups metadata. No substitution.");
+            AppendStatusLine(L"FG Input Tracing: enabled; Raw Debug shows individual calls, State Changes groups metadata.");
+        else if (fgPolicy.syntheticInputs)
+            AppendStatusLine(L"FG Input Tracing: disabled; only Synthetic FG Inputs operational transitions are reported.");
+        AppendStatusLine(fgPolicy.syntheticInputs
+            ? L"EXPERIMENT: Synthetic FG Inputs enabled (D3D12 frame-based continuity; native activation required)."
+            : L"Synthetic FG Inputs: disabled.");
         AppendStatusLine(fgPolicy.forceOnWhenAuto
             ? L"Initial FG Auto-to-On override: enabled."
             : L"Initial FG Auto-to-On override: disabled.");
@@ -1645,13 +1647,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case IDC_COUNT_REFLEX_SLEEP:
         case IDC_FG_WRAP_GET_STATE:
         case IDC_FG_INPUT_TRACE:
-            return 0;
         case IDC_FG_SYNTHETIC_INPUTS:
-            if (HIWORD(wParam) == BN_CLICKED) {
-                if (Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED)
-                    Button_SetCheck(g_app.fgInputTrace, BST_CHECKED);
-                UpdateAcquisitionControls();
-            }
             return 0;
         case IDC_FG_DETAILED_DIAGNOSTICS:
             if (HIWORD(wParam) == BN_CLICKED) {

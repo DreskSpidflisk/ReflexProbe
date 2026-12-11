@@ -551,7 +551,9 @@ void LogInitialTargetPolicy(bool overrideEnabled, uint32_t overrideUs, bool forc
     LogInitialPresentationPolicy(probePresentation);
     if (probeDlssFg) {
         if (fgPolicy.traceInputs)
-            AppendStatusLine(L"EXPERIMENT: FG input trace enabled; Raw debug shows individual calls, State changes groups metadata. Tracing alone does not substitute inputs.");
+            AppendStatusLine(L"FG Input Tracing: enabled; Raw Debug shows individual calls, State Changes groups metadata.");
+        else if (fgPolicy.syntheticInputs)
+            AppendStatusLine(L"FG Input Tracing: disabled; only Synthetic FG Inputs operational transitions are reported.");
         AppendStatusLine(fgPolicy.syntheticInputs
             ? L"EXPERIMENT: Synthetic FG Inputs enabled (D3D12 frame-based continuity; native activation required)."
             : L"Synthetic FG Inputs: disabled.");
