@@ -220,6 +220,7 @@ struct AppState {
     HWND currentState = nullptr;
     HWND fgState = nullptr;
     HWND syntheticState = nullptr;
+    HWND stateDivider = nullptr;
     HWND presentState = nullptr;
     HWND statusLabel = nullptr;
     HWND wrappedInventory = nullptr;
