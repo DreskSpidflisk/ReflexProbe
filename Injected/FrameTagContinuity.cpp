@@ -314,6 +314,8 @@ bool ObserveBatch(const sl::ResourceTag* tags, uint32_t count,
             }
         }
         b.armed = g_depth.texture && g_motion.texture;
+        if (b.armed)
+            Report(ContinuityNative, data.viewport, data.frame);
         return false;
     }
     const bool clear = data.tagMask == 0x4F && data.nullMask == 0x4F &&
@@ -371,7 +373,7 @@ void ObserveOptions(const FgEventData& data, sl::Result result)
         Mode::None, std::memory_order_release);
     if (g_operationalState.load(std::memory_order_acquire) == ContinuityActive &&
         (!accepted || nativeOn))
-        Report(accepted ? ContinuityNative : ContinuitySuspended, data.viewport);
+        Report(accepted ? ContinuityWaiting : ContinuitySuspended, data.viewport);
     if (g_path.load(std::memory_order_acquire) == Path::Batched) {
         if (result != sl::Result::eOk) g_faulted.store(true, std::memory_order_release);
         return;
@@ -509,6 +511,8 @@ bool ObserveTag(const sl::ResourceTag* tags, uint32_t count,
     f.lastClearOnly = f.clearOnly && ready;
     if (nativeOn) {
         f.armed = ready;
+        if (ready)
+            Report(ContinuityNative, data.viewport, data.frame);
         return false;
     }
     f.pending = ready;

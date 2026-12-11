@@ -213,7 +213,7 @@ void UpdateSyntheticStatusLabel()
     const wchar_t* label = L"Synthetic FG Inputs: Waiting";
     switch (status) {
     case -1: label = L"Synthetic FG Inputs: Disabled"; break;
-    case ContinuityPrepared:
+    case ContinuityPrepared: label = L"Synthetic FG Inputs: Learning"; break;
     case ContinuityNative: label = L"Synthetic FG Inputs: Ready"; break;
     case ContinuityActive: label = L"Synthetic FG Inputs: Active"; break;
     case ContinuityRejected: label = L"Synthetic FG Inputs: Incompatible"; break;
@@ -831,7 +831,8 @@ void FormatFgInputEvent(const CapturedReflexEvent& event, wchar_t* line, size_t 
         case ContinuityBatched: status = L"Batched Submission Pattern Selected"; break;
         case ContinuityPrepared: status = L"Private Texture Prepared"; break;
         case ContinuityActive: status = L"Intervention Active"; break;
-        case ContinuityNative: status = L"Native FG Configuration Resumed"; break;
+        case ContinuityWaiting: status = L"Waiting for Native Baseline"; break;
+        case ContinuityNative: status = L"Native Baseline Validated"; break;
         case ContinuityRejected: status = L"Resource Preparation / Compatibility Rejected"; break;
         case ContinuitySuspended: status = L"Intervention Suspended"; break;
         case ContinuityFaulted: status = L"Intervention Faulted"; break;
