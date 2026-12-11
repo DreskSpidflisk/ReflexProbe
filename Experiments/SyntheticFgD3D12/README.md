@@ -38,7 +38,7 @@ The allocation test alone does not establish initialized contents or safe GPU co
 The test now clears and reads back the same pair allocated by the storage
 component, at 1280 x 720. It verifies both planes of interest (motion and
 depth, not stencil), and waits on its own fence. The consolidated code
-has not yet been built or run. See the [planar depth/stencil specification](https://github.com/microsoft/DirectX-Specs/blob/master/d3d/PlanarDepthStencilDDISpec.md)
+passed the Windows WARP run documented below. See the [planar depth/stencil specification](https://github.com/microsoft/DirectX-Specs/blob/master/d3d/PlanarDepthStencilDDISpec.md)
 and Microsoft Learn
 [resource states](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_resource_states)
 and [CopyTextureRegion](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-copytextureregion).
@@ -69,3 +69,12 @@ with code 0. All seventeen checks passed, including complete motion
 and depth-plane readback. Every depth texel matched 0.625f. Stencil
 contents were not independently checked. The next test build prints
 the compiler date and time of its main translation unit at startup.
+
+## Recorded consolidated resource baseline
+
+December 11, 2026 — Debug x64 at `c6e73fd`, build timestamp
+Dec 11 2026 04:27:47, process 15724, exit code 0. All eighteen checks
+passed. The same 1280 x 720 resource pair was allocated, cleared and read
+back; both the depth value (0.625f) and all-zero motion values matched.
+The descriptor heaps were allocated and occupied storage was preserved.
+This verifies the standalone WARP path, not NVIDIA FG or third-party integration.
