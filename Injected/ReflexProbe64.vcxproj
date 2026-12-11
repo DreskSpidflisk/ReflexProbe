@@ -43,6 +43,18 @@
     <ClInclude Include="PresentationDxgi.h" />
     <ClInclude Include="FgInputHooks.h" />
   </ItemGroup>
+  <!-- Optional Synthetic FG module. The ordinary sources never reference it;
+       build with /p:ReflexProbeSyntheticFg=false to exclude it entirely. -->
+  <PropertyGroup>
+    <ReflexProbeSyntheticFg Condition="'$(ReflexProbeSyntheticFg)'==''">true</ReflexProbeSyntheticFg>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ReflexProbeSyntheticFg)'=='true'">
+    <ClCompile Include="SyntheticFg\SyntheticFg.cpp" />
+    <ClCompile Include="SyntheticFg\FrameTagContinuity.cpp" />
+    <ClCompile Include="SyntheticFg\FgPrivateTextures.cpp" />
+    <ClInclude Include="SyntheticFg\FrameTagContinuity.h" />
+    <ClInclude Include="SyntheticFg\FgPrivateTextures.h" />
+  </ItemGroup>
   <Target Name="CheckReflexProbeDependencies" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('$(STREAMLINE_SDK)\include\sl_reflex.h')" Text="STREAMLINE_SDK must point at an NVIDIA Streamline SDK containing include\sl_reflex.h (same convention as GSyncProbe.NV)." />
   </Target>
