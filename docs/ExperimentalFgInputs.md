@@ -1679,3 +1679,62 @@ for consistent build identification, without additional Raw trace.
 If stutter persists with quiet logging, investigate timing of the
 live COM validation / original tag submission and actual frame
 delivery separately from compression.
+
+
+## .80 resolution and SR diagnostics (protocol 25)
+
+After .79 successful Witcher 3 gameplay reentry, changing SR Quality input
+dimensions from 1280x720 to 1114x626 rejected synthetic preparation with
+E_INVALIDARG; restoring original dimensions restored operation. Native
+calls succeeded. Immutable slots are process-lifetime, not a dynamic
+texture cache; a private initialization fence does not establish when
+Streamline has finished consuming later submissions. DRS remains unsupported.
+.80 separates preparation annotations from ordinary single-tag streams,
+reports retained/requested dimensions, adds FG DRS/input/output metadata,
+observes ResizeBuffers1, and adds read-only slDLSSSetOptions observations.
+
+## .81 batched continuity (December 10, protocol 25)
+
+Decima .80 raw capture: setter/GetState thread 13260; token/constants/tag
+thread 18240. FG batch IDs 1,0,2,23,53; active mask 0x0F, null 0x40,
+all-clear mask 0x4F. Scaling batch of six precedes the FG batch and
+contains native depth/MV even when FG is cleared. Native constants persist
+in captured gameplay menus. At frame 878 native FG depth fmt19 and MV
+fmt34 are 1280x720; HUDless fmt28/UI fmt29 are 1920x1080. Initial frame 27
+partial 1920x1080 depth/MV batch lacks HUDless/UI. No resource preparation
+from that partial batch.
+
+.81 selects one topology, sequential or batched, and independently learns
+setter and batch owner on the same viewport. Batched preparation requires
+complete live FG batch, same-frame valid constants and accepted native
+active configuration. During forced Off, require a matching current-frame
+scaling depth/MV pair and exact native five-tag clear batch before submitting
+the existing immutable private depth/MV pair on the tagging thread with
+the live token. No borrowing native resources, no synthetic constants,
+no HUDless/UI/backbuffer substitution. Latest successful setter is a policy
+gate, not a proven frame association. Initial unload before native active
+is permitted; subsequent successful unload faults continuity for the process.
+Sequential path remains, but post-.81 regression testing is outstanding.
+
+### .81 Decima runtime validation
+
+Both EXE/DLL built Dec 10 19:29:45, EXE SHA-256
+e2c36200b5b487e8e16c9b100a25bfafcec7800eb7a6ffec9dde8519faf385cf,
+DLL e63de0075ec6f140f9a1b95f75577f1b4dd1fb2f57a6c9b79ee75945b33dae1b.
+Steam Watch, viewport 0, 2.11.1.0, Always, menu detection Off, retention On.
+
+19:30:25–19:31:47: 16944 us (59.018 FPS), native 2X without multiplier
+override, 2789 setters, 2791 GetState, 2040 SR setters/scaling batches,
+1138 successful synthetic batches. Preparation frame 845, first clear
+981, first synthetic 982. 222 displayed lines, exit 0.
+19:43:01–19:45:02: 6338 us (157.778 FPS), forced 2X, 10234 setters,
+10236 GetState, 7657 SR setters/scaling batches, 2558 successful synthetic
+batches. Preparation frame 2722, first clear 3751, first synthetic 3752.
+226 displayed lines, exit 0. Neither run reports preparation or API
+failure. SR Quality output 1920x1080 corroborates startup size transition.
+User confirms menus/cargo smooth, native gameplay recovery, returned main
+menu loses FG. Successful unload near each exit; attribution to main
+menu vs shutdown unproven. Minor transition hitch also observed in
+Reflex-only control (19:49:05–19:50:33, FG probing disabled) and user's
+subsequent native-FG-off test. No measured timing attribution, no reason
+to loosen continuity guards on this evidence.

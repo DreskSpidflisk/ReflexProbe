@@ -65,6 +65,14 @@ Full measurements, exceptions, and per-game evidence: **[Test findings](docs/Tes
 
 FG probing starts disabled; its preselected overrides apply only when the probe is enabled. Unknown future options structure versions pass through unchanged. Setter `result=0` indicates the forwarded API request was accepted, **not** that frames were actually generated.
 
+### Experimental Synthetic FG Inputs
+
+An additional opt-in experiment for integrations that explicitly withdraw FG inputs even when an Off-to-On override succeeds. The frame-based continuity implementation recognizes native resource submission patterns, prepares private D3D12 flat-depth and zero-motion textures after native activation, and submits them only on eligible cleared frames. NVIDIA still performs frame generation; ReflexProbe does not generate images.
+
+**Validated in The Witcher 3 Remastered (REDengine, Streamline 2.14.1) and Death Stranding 2 (Decima, 2.11.1).** The former uses sequential resource tags, the latter batched tags and separate configuration/submission threads. Tested gameplay menus retained FG, with native inputs restored on return to gameplay. Witcher 3's returned main menu also retained FG; DS2's did not. These results are independent of the ordinary Off override and do not imply universal compatibility.
+
+Requires FG input tracing and an accepted active configuration, native constants, a recognized input pattern and compatible private resources. No executable-name/viewport database is used by this frame-based path. Stable input dimensions are recommended; **dynamic resolution and arbitrary resolution/device changes are not supported**. Changing DLSS quality may disable synthetic continuity until compatible dimensions return. No invented constants, native texture retention across frames or suppression of feature unload. Synthetic zero motion is not accurate scene motion, and visual quality/presentation cadence are not guaranteed. See [experimental history](docs/ExperimentalFgInputs.md) and [test findings](docs/TestFindings.md).
+
 ### Experimental DXGI Presentation probing
 
 An acquisition-time checkbox enables DXGI factory/swap-chain, Present/Present1 and ResizeBuffers observation. Two independent live overrides are **unchecked by default**: SyncInterval dropdown 0–4 (initial selection 0) and ALLOW_TEARING Off/On (initial selection Off). Unchecked forwards the game request. Forcing a nonzero SyncInterval clears the incompatible tearing bit; Force On skips ineligible chains rather than changing swap-chain creation.
