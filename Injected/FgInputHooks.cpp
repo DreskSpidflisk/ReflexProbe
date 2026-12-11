@@ -68,6 +68,12 @@ void NotifySetOptions(const ReflexProbeProtocol::FgEventData& data, sl::Result r
         g_observer->setOptions(data, result);
 }
 
+void NotifyGetState(uint32_t viewport, sl::Result result)
+{
+    if (g_observerMask && g_observer->getState)
+        g_observer->getState(viewport, result);
+}
+
 // Core SL2 exports. Explicit legacy signature avoids deprecated alias warnings.
 using FgInputTagFn = sl::Result(const sl::ViewportHandle&, const sl::ResourceTag*,
     uint32_t, sl::CommandBuffer*);
@@ -458,6 +464,8 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
     InspectFgTags(d, tags, count);
     const auto result = real(viewport, tags, count, cmd);
     PublishFgInput(d, result);
+    if ((g_observerMask & (1u << ReflexProbeProtocol::FgInputTag)) && g_observer->tag)
+        g_observer->tag(viewport, tags, count, d, result);
     return result;
 }
 
@@ -491,14 +499,19 @@ sl::Result HookFgInputFrameToken(sl::FrameToken*& token, const uint32_t* frameIn
     if (!real)
         return sl::Result::eErrorInvalidState;
     auto d = NewFgInput(ReflexProbeProtocol::FgInputFrameToken);
+    const uint32_t requested = frameIndex ? *frameIndex : 0u;
     if (IsFgInputTraceEnabled()) {
         d.explicitFrameIndex = frameIndex ? 1u : 0u;
-        d.requestedFrame = frameIndex ? *frameIndex : 0u;
+        d.requestedFrame = requested;
     }
     const auto result = real(token, frameIndex);
     if (result == sl::Result::eOk && token)
         d.frame = static_cast<uint32_t>(*token);
     PublishFgInput(d, result);
+    if ((g_observerMask & (1u << ReflexProbeProtocol::FgInputFrameToken)) &&
+        g_observer->frameToken)
+        g_observer->frameToken(frameIndex != nullptr, requested,
+            result == sl::Result::eOk ? token : nullptr, result);
     return result;
 }
 
@@ -521,6 +534,32 @@ sl::Result HookFgInputFeatureLoaded(sl::Feature feature, bool loaded)
         PublishFgInput(d, result);
     }
     return result;
+}
+
+sl::Result CallOriginalTag(const sl::ViewportHandle& viewport, const sl::ResourceTag* tags,
+                           uint32_t count, sl::CommandBuffer* cmd)
+{
+    const FgInputCallScope scope(ReflexProbeProtocol::FgInputTag);
+    auto* real = g_realInputTag.load();
+    return scope.entered && real ? real(viewport, tags, count, cmd)
+                                 : sl::Result::eErrorInvalidState;
+}
+
+sl::Result CallOriginalConstants(const sl::Constants& values, const sl::FrameToken& frame,
+                                 const sl::ViewportHandle& viewport)
+{
+    const FgInputCallScope scope(ReflexProbeProtocol::FgInputConstants);
+    auto* real = g_realInputConstants.load();
+    return scope.entered && real ? real(values, frame, viewport)
+                                 : sl::Result::eErrorInvalidState;
+}
+
+sl::Result CallOriginalFrameToken(sl::FrameToken*& token, const uint32_t* frameIndex)
+{
+    const FgInputCallScope scope(ReflexProbeProtocol::FgInputFrameToken);
+    auto* real = g_realInputFrameToken.load();
+    return scope.entered && real ? real(token, frameIndex)
+                                 : sl::Result::eErrorInvalidState;
 }
 
 template<typename T>

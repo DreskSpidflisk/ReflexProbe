@@ -29,6 +29,15 @@ struct InputObserver {
         const ReflexProbeProtocol::FgInputData& inspected, sl::Result result);
     // A successful DLSS-G slSetFeatureLoaded(false).
     void (*featureUnloaded)();
+    // After the native legacy slSetTag call returns, with its scalar inspection.
+    void (*tag)(const sl::ViewportHandle& viewport, const sl::ResourceTag* tags,
+        uint32_t count, const ReflexProbeProtocol::FgInputData& inspected, sl::Result result);
+    // After the native slGetNewFrameToken call returns. `requested` is the
+    // caller's explicit index, valid only when `explicitIndex`.
+    void (*frameToken)(bool explicitIndex, uint32_t requested, const sl::FrameToken* token,
+        sl::Result result);
+    // After an intercepted slDLSSGGetState call (only when GetState is wrapped).
+    void (*getState)(uint32_t viewport, sl::Result result);
 };
 // At most one observer. Must be called before Initialize.
 bool RegisterInputObserver(const InputObserver* observer);
@@ -38,4 +47,15 @@ uint32_t ObserverApiMask();
 void Initialize(ReflexProbeProtocol::SharedState* shared, void (*reportError)(const wchar_t*));
 FARPROC ResolveFgInputExport(uint32_t api, FARPROC address);
 void NotifySetOptions(const ReflexProbeProtocol::FgEventData& data, sl::Result result);
+void NotifyGetState(uint32_t viewport, sl::Result result);
+
+// The original exports, for an observer's own calls: no tracing and no
+// observer callbacks, under the same per-thread recursion guard as the
+// hooks. eErrorInvalidState if the export was not intercepted this session
+// or the call would recurse.
+sl::Result CallOriginalTag(const sl::ViewportHandle& viewport, const sl::ResourceTag* tags,
+    uint32_t count, sl::CommandBuffer* cmd);
+sl::Result CallOriginalConstants(const sl::Constants& values, const sl::FrameToken& frame,
+    const sl::ViewportHandle& viewport);
+sl::Result CallOriginalFrameToken(sl::FrameToken*& token, const uint32_t* frameIndex);
 }

@@ -843,6 +843,7 @@ sl::Result HookFgGetState(const sl::ViewportHandle& viewport, sl::DLSSGState& st
             data.dynamicMfgAvailable = static_cast<uint32_t>(state.bIsDynamicMFGSupported);
     }
     PublishFgEvent(ReflexProbeProtocol::FgEventGetState, data, static_cast<LONG>(result));
+    FgInputHooks::NotifyGetState(data.viewport, result);
     return result;
 }
 

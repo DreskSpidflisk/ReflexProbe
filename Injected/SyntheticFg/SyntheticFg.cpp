@@ -97,7 +97,8 @@ void FeatureUnloaded()
 }
 
 const FgInputHooks::InputObserver kObserver = {
-    &Initialize, &SetOptions, &Constants, &TagForFrame, &FeatureUnloaded
+    &Initialize, &SetOptions, &Constants, &TagForFrame, &FeatureUnloaded,
+    nullptr, nullptr, nullptr
 };
 // Dynamic initialization registers the observer before DllMain runs.
 const bool g_registered = FgInputHooks::RegisterInputObserver(&kObserver);
