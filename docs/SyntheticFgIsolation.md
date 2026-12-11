@@ -1,8 +1,12 @@
 # Synthetic FG — D3D12 isolation contract
 
-Status: initial standalone D3D12 input-storage validation passed on WARP and RTX 5090. Synthetic FG remains quarantined and unavailable in the ReflexProbe build. See [standalone experiment](../Experiments/SyntheticFgD3D12/README.md).
-Baseline: main at `5a4197b` (.96, protocol 30).
-Branch: `experiment/synthetic-fg-d3d12`.
+Status: the .92 continuity logic is restored as an optional DLL module on
+`experiment/synthetic-fg-ds2-core` (.97, protocol 31). Source-checked only:
+Windows build and DS2 runtime validation are outstanding. See
+[Implementation](#implementation-97).
+Baseline: main at `5a4197b` (.96, protocol 30); standalone resource
+validation on `experiment/synthetic-fg-d3d12`
+([standalone experiment](../Experiments/SyntheticFgD3D12/README.md)).
 
 ## Purpose and current implementation
 
@@ -39,13 +43,11 @@ change the behavior of Reflex, DLSS FG, DXGI, native input tracing, or hotkeys.
 - Vulkan, OpenGL, other graphics backends and universal backend detection
   are outside this initial scope. No assumption that arbitrary opaque
   handles are D3D12 objects.
-- The graphics module deals with explicitly established D3D12 resources,
-  private depth/motion-vector allocations, compatibility, resource lifetime,
-  and bounded experimental state. It does not own process acquisition,
-  arbitrary memory access, resolver discovery or protection circumvention.
-- The current standalone component does not expand process access or
-  interception coverage. Its validation uses an application-owned D3D12
-  device and documented graphics interfaces.
+- The module observes native Streamline frame-input calls through the
+  ordinary hooks, owns a private D3D12 depth/motion-vector pair, and submits
+  that pair with `slSetTagForFrame` when the game's own FG inputs stop
+  during a forced-Off interval. Process acquisition and export resolution
+  remain with the ordinary probes.
 
 ## Dependency and feature boundaries
 
@@ -74,9 +76,8 @@ change the behavior of Reflex, DLSS FG, DXGI, native input tracing, or hotkeys.
 
 ## Intended controller relationships
 
-Restore the earlier user-facing Synthetic FG checkbox, unchecked at startup,
-only after the optional feature is implemented. It is not present in .96.
-The intended relationships are those of the historical .91 controller design:
+The Synthetic FG Inputs checkbox is restored in .97, unchecked at startup,
+with the relationships of the historical .91 controller design:
 
 - Reflex probing and DLSS FG probing are prerequisites; the experiment cannot
   operate when either is absent. Do not silently select either probe.
@@ -125,24 +126,54 @@ and six quarantined files remain preserved. See
 [experimental findings](ExperimentalFgInputs.md), and
 [quarantine](../Quarantine/SyntheticFgInputs/README.md).
 
-Preserve the historical findings and archive. The archived runtime code
-is not active in the current build. No new runtime integration or transport
-fields have been implemented on this branch. The integration boundary,
-resource lifetime across actual game transitions, and feature-level
-validation remain unresolved. These are implementation status facts, not
-claims that the historical feature failed or that standalone validation
-has established its replacement.
+Preserve the historical findings and archive. The quarantined files stay
+byte-for-byte; the active copies live in `Injected/SyntheticFg/`.
 
 ## Development sequence
 
 1. Preserve the baseline and record the isolation requirements (complete).
 2. Validate independent D3D12 graphics-resource behavior (complete on WARP
    and RTX 5090; see the standalone experiment README).
-3. Assess the unresolved dependency boundary, including disabled/excluded
-   behavior. Do not confuse a proposed interface with an implemented one.
-4. Feature-level validation remains outstanding; compare any future results
-   with the historical DS2 evidence, without treating standalone results as
-   game compatibility.
+3. Implement the dependency boundary and restore the module and checkbox
+   (.97, source-checked; Windows build outstanding).
+4. DS2 runtime validation against the .81 evidence (outstanding).
+5. Other D3D12 titles, Deadzone's legacy path, Vulkan and dynamic
+   resolution later, each as separately removable work.
+
+## Implementation (.97)
+
+Boundary. `FgInputHooks::InputObserver` (Injected/FgInputHooks.h) is a
+generic consumer interface. An observer registers itself during DLL static
+initialization and returns, per session, the input APIs it needs. The
+ordinary hooks name no consumer; with none registered, or a zero mask,
+they are unchanged.
+
+Module. `Injected/SyntheticFg/`:
+
+| File | Origin |
+| --- | --- |
+| `SyntheticFg.cpp` | New: registration, enablement, status publication. |
+| `FrameTagContinuity.h/.cpp` | Quarantined .92 logic. Only change: per-call diagnostics use a module-local `Note`, not trace-event fields. |
+| `FgPrivateTextures.h/.cpp` | Quarantined .92 copies, unchanged. |
+
+The module activates only when the session selected Synthetic FG with
+Reflex and DLSS FG probing. It then requests slSetConstants,
+slSetTagForFrame and slSetFeatureLoaded (the same set .83-.92 used
+without tracing). Status, topology, last HRESULT/size and a success count
+go to shared state; the controller logs each transition once.
+
+Compile-time exclusion: build ReflexProbe64 with
+`/p:ReflexProbeSyntheticFg=false`. The controller then reports
+"Not in DLL" if the checkbox is used.
+
+Differences from .92: synthetic submissions no longer appear as FG input
+trace events, and status transitions come from shared state rather than
+capture-ring events. The capture event layout is unchanged (504 bytes).
+
+Validation history: only .81 (environment-variable gated, FG input
+tracing on) has DS2 runtime evidence. The .82-.92 checkbox path was never
+runtime-validated. First test with both FG Input Tracing and Synthetic
+FG Inputs selected (closest to .81), then Synthetic only.
 5. Deadzone and other D3D12 compatibility remain separate, unvalidated
    questions for the current implementation.
 
