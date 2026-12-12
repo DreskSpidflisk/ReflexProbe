@@ -1101,7 +1101,8 @@ int MeasurePlainLabelWidth(HWND label, const wchar_t* sample = nullptr)
 
 int StatusZoomWidth()
 {
-    const int measured = MeasurePlainLabelWidth(g_app.statusZoom, L"200%") + 14;
+    const int measured = MeasurePlainLabelWidth(g_app.statusZoom, L"200%") +
+        GetSystemMetrics(SM_CXVSCROLL) + 12;
     return measured > kMinStatusZoomWidth ? measured : kMinStatusZoomWidth;
 }
 
@@ -1392,8 +1393,17 @@ void LayoutControls(int clientWidth, int clientHeight)
     if (g_app.wrappedInventory)
         MoveWindow(g_app.wrappedInventory, inventoryX, headingY - 3,
             inventoryWidth, 24, TRUE);
-    if (g_app.statusZoom)
-        MoveWindow(g_app.statusZoom, zoomX, headingY - 3, zoomWidth, 24, TRUE);
+    if (g_app.statusZoom) {
+        const LRESULT rowHeight = SendMessageW(g_app.statusZoom, CB_GETITEMHEIGHT, 0, 0);
+        const LRESULT selectionHeight = SendMessageW(g_app.statusZoom, CB_GETITEMHEIGHT,
+            static_cast<WPARAM>(-1), 0);
+        // Request all fourteen rows; the native list can scroll if screen
+        // space is insufficient.
+        const int dropHeight = rowHeight > 0 && selectionHeight > 0
+            ? static_cast<int>(rowHeight * kStatusZoomCount + selectionHeight) + 12
+            : 320;
+        MoveWindow(g_app.statusZoom, zoomX, headingY - 3, zoomWidth, dropHeight, TRUE);
+    }
     if (g_app.captureModeLabel)
         MoveWindow(g_app.captureModeLabel, captureLabelX, kStatusHeadingTop + reflexExtraHeight, labelWidth, 20, TRUE);
     if (g_app.captureModeChoice)
@@ -1718,10 +1728,17 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_WRAPPED_INVENTORY), g_app.instance, nullptr);
         SetChildFont(g_app.wrappedInventory, font);
 
-        g_app.statusZoom = CreateWindowExW(0, L"BUTTON", L"100%",
-            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+        g_app.statusZoom = CreateWindowExW(0, L"COMBOBOX", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_STATUS_ZOOM), g_app.instance, nullptr);
         SetChildFont(g_app.statusZoom, font);
+        for (int percent = kMinStatusZoom; percent <= kMaxStatusZoom; percent += kStatusZoomStep) {
+            wchar_t caption[16]{};
+            swprintf_s(caption, L"%d%%", percent);
+            SendMessageW(g_app.statusZoom, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(caption));
+        }
+        SendMessageW(g_app.statusZoom, CB_SETCURSEL,
+            (g_app.statusZoomPercent - kMinStatusZoom) / kStatusZoomStep, 0);
 
         g_app.captureModeLabel = CreateWindowExW(0, L"STATIC", L"Capture Mode:",
             WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
@@ -1944,8 +1961,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 ClearCaptureHistory();
             return 0;
         case IDC_STATUS_ZOOM:
-            if (HIWORD(wParam) == BN_CLICKED)
-                ResetStatusZoom();
+            if (HIWORD(wParam) == CBN_SELCHANGE)
+                ApplyStatusZoomSelection();
             return 0;
         case IDC_WORD_WRAP:
             if (HIWORD(wParam) == BN_CLICKED) {

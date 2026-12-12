@@ -312,10 +312,6 @@ HFONT DefaultStatusFont()
     return static_cast<HFONT>(GetStockObject(ANSI_FIXED_FONT));
 }
 
-constexpr int kMinStatusZoom = 70;
-constexpr int kMaxStatusZoom = 200;
-constexpr int kStatusZoomStep = 10;
-
 HFONT CreateStatusFont(int percent)
 {
     LOGFONTW description{};
@@ -372,10 +368,9 @@ void SetStatusZoom(int percent)
             SendMessageW(g_app.status, EM_LINESCROLL, 0, newLine - visibleLine);
     }
 
-    wchar_t caption[16]{};
-    swprintf_s(caption, L"%d%%", percent);
     if (g_app.statusZoom)
-        SetWindowTextW(g_app.statusZoom, caption);
+        SendMessageW(g_app.statusZoom, CB_SETCURSEL,
+            (percent - kMinStatusZoom) / kStatusZoomStep, 0);
 }
 
 } // namespace
@@ -475,10 +470,19 @@ bool HandleStatusZoomWheel(WPARAM wParam, LPARAM lParam)
     return true;
 }
 
-void ResetStatusZoom()
+void ApplyStatusZoomSelection()
 {
+    if (!g_app.statusZoom)
+        return;
+    const LRESULT selected = SendMessageW(g_app.statusZoom, CB_GETCURSEL, 0, 0);
+    if (selected < 0 || selected >= kStatusZoomCount)
+        return;
+
     g_app.statusWheelRemainder = 0;
-    SetStatusZoom(100);
+    SetStatusZoom(kMinStatusZoom + static_cast<int>(selected) * kStatusZoomStep);
+    // If font creation failed, reflect the still-active zoom instead.
+    SendMessageW(g_app.statusZoom, CB_SETCURSEL,
+        (g_app.statusZoomPercent - kMinStatusZoom) / kStatusZoomStep, 0);
 }
 
 LRESULT CALLBACK StatusEditProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)

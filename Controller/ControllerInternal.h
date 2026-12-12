@@ -25,6 +25,10 @@ constexpr WPARAM kStatusTextLimit = 16u * 1024u * 1024u;
 constexpr size_t kInitialTextBufferCapacity = 8 * 1024;
 constexpr size_t kRawDebugCapacity = 131072;
 constexpr UINT kPollIntervalMs = 50;
+constexpr int kMinStatusZoom = 70;
+constexpr int kMaxStatusZoom = 200;
+constexpr int kStatusZoomStep = 10;
+constexpr int kStatusZoomCount = (kMaxStatusZoom - kMinStatusZoom) / kStatusZoomStep + 1;
 
 enum ControlId : int {
     IDC_GAME_PATH = 1001,
@@ -334,7 +338,7 @@ void AppendStatusLineAtQpc(const wchar_t* text, LONGLONG eventQpc);
 void AppendStatusLine(const wchar_t* text);
 void RecreateStatusControl(bool wordWrap);
 bool HandleStatusZoomWheel(WPARAM wParam, LPARAM lParam);
-void ResetStatusZoom();
+void ApplyStatusZoomSelection();
 void InitializeStatusFont();
 void ReleaseStatusFont();
 void ShowStatusFontLicense();
