@@ -2,6 +2,8 @@
 
 ReflexProbe is a Windows x64 tool for **observing and overriding NVIDIA Reflex and DLSS Frame Generation requests** made by games. A small Win32 controller and injected DLL report the game's **requested → forwarded** settings and API results, and optionally modify what is submitted to NVIDIA's runtime.
 
+**AI disclosure:** ReflexProbe was developed with substantial AI assistance from ChatGPT and Claude. See [AI Disclosure](AI-DISCLOSURE.md) for details about the development process, human contributions, testing, and responsibility.
+
 **Reflex probing** supports modern Streamline (2.x+), legacy Streamline 1.x, and native NVAPI D3D. It can override an explicit frame limit, force Reflex Boost, and optionally count application-level Reflex Sleep calls.
 
 **DLSS Frame Generation probing** supports modern Streamline, including Multi Frame Generation (MFG). It can inspect FG configuration and optional state queries, override fixed 2X–6X multipliers and selected flags, and **force FG On when a game requests Off**. The Off override can wait for an established successful active configuration or try immediately. **Accepted calls are not proof of generated output:** Pragmata, Hogwarts Legacy, and Resident Evil Requiem continued FG with the ordinary Off override, but several other games did not.
@@ -11,6 +13,7 @@ ReflexProbe is a Windows x64 tool for **observing and overriding NVIDIA Reflex a
 **Experimental DXGI Presentation probing** observes swap-chain creation and Present/Present1 requests, with independent opt-in live SyncInterval and ALLOW_TEARING overrides. This is not Vulkan presentation interception or proof of physical tearing.
 
 ReflexProbe has **no overlay and writes no capture data to disk**. Its results are game- and integration-dependent; see [Test Findings](docs/TestFindings.md) for measurements, successes, failures, and limitations, and [Architecture](docs/Architecture.md) for interception boundaries and invariants.
+
 
 ## Why ReflexProbe exists
 
