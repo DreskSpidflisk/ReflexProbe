@@ -128,7 +128,6 @@ For a release, update the three product-version components in `Common/Version.h`
 | `Experiments/SyntheticFgD3D12/` | Independent historical D3D12 resource test; excluded from default build |
 | `Common/Protocol.h` | Shared-memory event and policy protocol |
 | `Common/Version.h` | Manually maintained product version, shared by the controller and DLL version resources |
-| `ThirdParty/MinHook` | Pinned historical submodule; **not currently built or used** |
 
 ## Usage
 
