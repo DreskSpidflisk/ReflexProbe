@@ -544,7 +544,9 @@ void LogInitialTargetPolicy(bool overrideEnabled, uint32_t overrideUs, bool forc
         if (fgPolicy.traceInputs)
             AppendStatusLine(L"FG Input Tracing: enabled; Raw Debug shows individual calls, State Changes groups metadata.");
         else if (fgPolicy.syntheticInputs)
-            AppendStatusLine(L"FG Input Tracing: disabled; only Synthetic FG Inputs operational transitions are reported.");
+            AppendStatusLine(g_app.captureMode == CaptureModeBootstrapOnly
+                ? L"FG Input Tracing: disabled; Synthetic FG Inputs status label remains active."
+                : L"FG Input Tracing: disabled; only Synthetic FG Inputs operational transitions are reported.");
         else
             AppendStatusLine(L"FG Input Tracing: disabled.");
         AppendStatusLine(fgPolicy.syntheticInputs

@@ -584,9 +584,14 @@ void UpdateAcquisitionControls()
         EnableWindow(g_app.fgSyntheticInputs, reflexEnabled && fgEnabled && !probeSelectionLocked);
     if (g_app.fgInputTrace)
         EnableWindow(g_app.fgInputTrace, fgEnabled && !probeSelectionLocked);
-    if (g_app.fgDetailedDiagnosticsControl)
-        EnableWindow(g_app.fgDetailedDiagnosticsControl,
-            fgEnabled && g_app.captureMode == CaptureModeStateChanges);
+    if (g_app.fgDetailedDiagnosticsControl) {
+        // The stored State Changes preference survives a temporarily forced
+        // checkbox state, just as the standalone FG Off override choice does.
+        const bool stateChanges = g_app.captureMode == CaptureModeStateChanges;
+        Button_SetCheck(g_app.fgDetailedDiagnosticsControl,
+            stateChanges && g_app.fgDetailedDiagnostics ? BST_CHECKED : BST_UNCHECKED);
+        EnableWindow(g_app.fgDetailedDiagnosticsControl, fgEnabled && stateChanges);
+    }
 
     if (g_app.overrideEnable)
         EnableWindow(g_app.overrideEnable, reflexEnabled && !watching);
@@ -809,7 +814,9 @@ bool LaunchAndInject()
         if (fgPolicy.traceInputs)
             AppendStatusLine(L"FG Input Tracing: enabled; Raw Debug shows individual calls, State Changes groups metadata.");
         else if (fgPolicy.syntheticInputs)
-            AppendStatusLine(L"FG Input Tracing: disabled; only Synthetic FG Inputs operational transitions are reported.");
+            AppendStatusLine(g_app.captureMode == CaptureModeBootstrapOnly
+                ? L"FG Input Tracing: disabled; Synthetic FG Inputs status label remains active."
+                : L"FG Input Tracing: disabled; only Synthetic FG Inputs operational transitions are reported.");
         else
             AppendStatusLine(L"FG Input Tracing: disabled.");
         AppendStatusLine(fgPolicy.syntheticInputs
