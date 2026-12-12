@@ -14,7 +14,6 @@ ReflexProbe is a Windows x64 tool for **observing and overriding NVIDIA Reflex a
 
 ReflexProbe has **no overlay and writes no capture data to disk**. Its results are game- and integration-dependent; see [Test Findings](docs/TestFindings.md) for measurements, successes, failures, and limitations, and [Architecture](docs/Architecture.md) for interception boundaries and invariants.
 
-
 ## Why ReflexProbe exists
 
 With **Reflex enabled, VSync on, and G-SYNC active**, testing at 240 Hz revealed a repeatable difference between graphics APIs:
@@ -118,6 +117,8 @@ The ordinary Off override is **not a universal menu workaround**: [Pragmata](doc
 - Visual Studio 2022 with the **v143** toolset and Windows 10 SDK
 - x64 Windows target
 - `STREAMLINE_SDK` environment variable pointing at an NVIDIA Streamline SDK root with `include\sl_reflex.h` and `include\sl_dlss_g.h` (this build uses the newer FG option/state fields through options v5 and state v4)
+- Streamline SDK **2.14.1** is the version used for the official binary distribution.
+- Running the prebuilt binaries requires the Microsoft Visual C++ x64 Redistributable (2015–2022). The Streamline SDK is required only when building from source.
 
 Open `ReflexProbe.sln` and build **Debug x64** or **Release x64**. Both projects treat warning-level-4 compiler warnings as errors. Output is placed in `bin\x64\Debug\` or `bin\x64\Release\`.
 
