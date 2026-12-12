@@ -601,6 +601,8 @@ void LogInitialTargetPolicy(bool overrideEnabled, uint32_t overrideUs, bool forc
 
     if (g_app.captureMode == CaptureModeRawDebug)
         AppendStatusLine(L"Capture mode: Raw debug; bounded raw retention starts with this target.");
+    else if (g_app.captureMode == CaptureModeBootstrapOnly)
+        AppendStatusLine(L"Capture mode: Bootstrap Only; operational status and initialization diagnostics remain active.");
     else
         AppendStatusLine(L"Capture mode: State changes; identical Reflex and per-viewport FG calls are counted.");
 }

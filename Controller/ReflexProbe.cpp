@@ -288,6 +288,8 @@ void ApplyPresentationPolicyToShared()
     InterlockedExchange(&g_app.shared->presentationTearingOverrideEnabled,
         policy.overrideTearing ? 1 : 0);
     InterlockedIncrement(&g_app.shared->configSequence);
+    if (g_app.captureMode == CaptureModeBootstrapOnly)
+        return;
     wchar_t line[180]{};
     if (policy.overrideSyncInterval) {
         swprintf_s(line, L"DXGI policy: SyncInterval forced to %u on the next Present/Present1.", policy.syncInterval);
@@ -339,6 +341,8 @@ void ApplyFgPolicyToShared()
     const FgPolicy policy = ReadFgPolicyFromUi();
     InterlockedExchange(&g_app.shared->fgPolicyBits, PackFgPolicy(policy));
     InterlockedIncrement(&g_app.shared->configSequence);
+    if (g_app.captureMode == CaptureModeBootstrapOnly)
+        return;
     AppendStatusLine(policy.forceOnWhenAuto
         ? L"FG policy: Force Auto to On enabled; applies to next SetOptions call."
         : L"FG policy: Force Auto to On disabled.");
@@ -458,6 +462,8 @@ void ApplyPolicyToShared(bool logFrameLimit, bool logBoost)
     InterlockedExchange(&g_app.shared->overrideEnabled, enabled ? 1 : 0);
     InterlockedExchange(&g_app.shared->forceBoostWhenOn, forceBoostWhenOn ? 1 : 0);
     InterlockedIncrement(&g_app.shared->configSequence);
+    if (g_app.captureMode == CaptureModeBootstrapOnly)
+        return;
 
     wchar_t line[320]{};
     if (logFrameLimit) {
@@ -859,6 +865,8 @@ bool LaunchAndInject()
 
     if (g_app.captureMode == CaptureModeRawDebug)
         AppendStatusLine(L"Capture mode: Raw debug; bounded raw retention starts with this target.");
+    else if (g_app.captureMode == CaptureModeBootstrapOnly)
+        AppendStatusLine(L"Capture mode: Bootstrap Only; operational status and initialization diagnostics remain active.");
     else
         AppendStatusLine(L"Capture mode: State changes; identical Reflex and per-viewport FG calls are counted.");
 
@@ -1090,6 +1098,13 @@ int StatusZoomWidth()
     return measured > kMinStatusZoomWidth ? measured : kMinStatusZoomWidth;
 }
 
+int CaptureModeChoiceWidth()
+{
+    const int state = MeasurePlainLabelWidth(g_app.captureModeChoice, L"State Changes");
+    const int bootstrap = MeasurePlainLabelWidth(g_app.captureModeChoice, L"Bootstrap Only");
+    return (state > bootstrap ? state : bootstrap) + GetSystemMetrics(SM_CXVSCROLL) + 12;
+}
+
 int MinimumStatusHeaderWidth()
 {
     if (!g_app.statusZoom || !g_app.wordWrap)
@@ -1097,8 +1112,7 @@ int MinimumStatusHeaderWidth()
     return 2 * kMargin + MeasurePlainLabelWidth(g_app.statusLabel) +
         kPolicyGap + kInventoryWidth + kCaptureGap + StatusZoomWidth() +
         kCaptureGap + MeasurePlainLabelWidth(g_app.captureModeLabel) + 2 +
-        MeasureCompactRadioWidth(g_app.captureState) + 1 +
-        MeasureCompactRadioWidth(g_app.captureRaw) + kCaptureGap +
+        CaptureModeChoiceWidth() + kCaptureGap +
         kClearWidth + kCaptureGap + MeasureInlineCheckboxWidth(g_app.wordWrap);
 }
 
@@ -1301,12 +1315,10 @@ void LayoutControls(int clientWidth, int clientHeight)
     const int wrapWidth = MeasureInlineCheckboxWidth(g_app.wordWrap);
     const int wrapX = clientWidth - kMargin - wrapWidth;
     const int clearX = wrapX - kCaptureGap - kClearWidth;
-    const int rawWidth = MeasureCompactRadioWidth(g_app.captureRaw);
-    const int captureStateWidth = MeasureCompactRadioWidth(g_app.captureState);
+    const int captureWidth = CaptureModeChoiceWidth();
     const int labelWidth = MeasurePlainLabelWidth(g_app.captureModeLabel);
-    const int rawX = clearX - kCaptureGap - rawWidth;
-    const int stateX = rawX - 1 - captureStateWidth;
-    const int captureLabelX = stateX - 2 - labelWidth;
+    const int captureX = clearX - kCaptureGap - captureWidth;
+    const int captureLabelX = captureX - 2 - labelWidth;
     const int minAcquisitionWidth = 2 * kAcquisitionButtonWidth + kAcquisitionGap;
     const int rightColumnWidth = clientWidth - kMargin - captureLabelX;
     const int acquisitionWidth = rightColumnWidth >= minAcquisitionWidth
@@ -1377,10 +1389,8 @@ void LayoutControls(int clientWidth, int clientHeight)
         MoveWindow(g_app.statusZoom, zoomX, headingY - 3, zoomWidth, 24, TRUE);
     if (g_app.captureModeLabel)
         MoveWindow(g_app.captureModeLabel, captureLabelX, kStatusHeadingTop + reflexExtraHeight, labelWidth, 20, TRUE);
-    if (g_app.captureState)
-        MoveWindow(g_app.captureState, stateX, kStatusHeadingTop + reflexExtraHeight - 2, captureStateWidth, 22, TRUE);
-    if (g_app.captureRaw)
-        MoveWindow(g_app.captureRaw, rawX, kStatusHeadingTop + reflexExtraHeight - 2, rawWidth, 22, TRUE);
+    if (g_app.captureModeChoice)
+        MoveWindow(g_app.captureModeChoice, captureX, kStatusHeadingTop + reflexExtraHeight - 3, captureWidth, 120, TRUE);
     if (g_app.clearHistory)
         MoveWindow(g_app.clearHistory, clearX, kStatusHeadingTop + reflexExtraHeight - 3, kClearWidth, 24, TRUE);
     if (g_app.wordWrap)
@@ -1710,16 +1720,14 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
         SetChildFont(g_app.captureModeLabel, font);
 
-        g_app.captureState = CreateWindowExW(0, L"BUTTON", L"State Changes",
-            WS_CHILD | WS_VISIBLE | WS_GROUP | BS_AUTORADIOBUTTON,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_CAPTURE_STATE), g_app.instance, nullptr);
-        SetChildFont(g_app.captureState, font);
-
-        g_app.captureRaw = CreateWindowExW(0, L"BUTTON", L"Raw Debug",
-            WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_CAPTURE_RAW), g_app.instance, nullptr);
-        SetChildFont(g_app.captureRaw, font);
-        SetCaptureButtons(CaptureModeStateChanges);
+        g_app.captureModeChoice = CreateWindowExW(0, L"COMBOBOX", L"",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_CAPTURE_MODE), g_app.instance, nullptr);
+        SetChildFont(g_app.captureModeChoice, font);
+        SendMessageW(g_app.captureModeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"State Changes"));
+        SendMessageW(g_app.captureModeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Raw Debug"));
+        SendMessageW(g_app.captureModeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Bootstrap Only"));
+        SetCaptureSelection(CaptureModeStateChanges);
 
         g_app.clearHistory = CreateWindowExW(0, L"BUTTON", L"Clear",
             WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
@@ -1764,7 +1772,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             L" bootstrap: Launch or Watch selected API probes.");
         AppendStatusLine(L"State values: game request -> forwarded value. State-change markers: + new state; - repeated calls for the preceding state.");
         AppendStatusLine(L"Reflex probing is ON by default; DLSS FG and Presentation probing are OFF. Presentation DXGI overrides are opt-in.");
-        AppendStatusLine(L"Capture mode defaults to State changes. Raw debug retains at most 131072 calls in RAM. ReflexProbe never writes capture data to disk.");
+        AppendStatusLine(L"Capture mode defaults to State changes. Raw debug retains at most 131072 calls in RAM. Bootstrap Only retains initialization and termination diagnostics, without runtime capture. ReflexProbe never writes capture data to disk.");
         LogBinaryIdentity();
         g_app.capturingStartupDiagnostics = false;
         // No idle 20 Hz wakeups; the timer starts on successful injection.
@@ -1917,13 +1925,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (HIWORD(wParam) == BN_CLICKED)
                 SetFgHotkeysEnabled(window, Button_GetCheck(g_app.enableHotkeys) == BST_CHECKED);
             return 0;
-        case IDC_CAPTURE_STATE:
-            if (HIWORD(wParam) == BN_CLICKED && Button_GetCheck(g_app.captureState) == BST_CHECKED)
-                SetCaptureMode(CaptureModeStateChanges);
-            return 0;
-        case IDC_CAPTURE_RAW:
-            if (HIWORD(wParam) == BN_CLICKED && Button_GetCheck(g_app.captureRaw) == BST_CHECKED)
-                SetCaptureMode(CaptureModeRawDebug);
+        case IDC_CAPTURE_MODE:
+            if (HIWORD(wParam) == CBN_SELCHANGE) {
+                const LRESULT selected = SendMessageW(g_app.captureModeChoice, CB_GETCURSEL, 0, 0);
+                if (selected >= CaptureModeStateChanges && selected <= CaptureModeBootstrapOnly)
+                    SetCaptureMode(static_cast<CaptureMode>(selected));
+            }
             return 0;
         case IDC_CLEAR_HISTORY:
             if (HIWORD(wParam) == BN_CLICKED)

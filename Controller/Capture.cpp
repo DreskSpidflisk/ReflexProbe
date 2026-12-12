@@ -673,6 +673,8 @@ void SetFgDetailedDiagnostics(bool detailed)
     if (g_app.captureMode == CaptureModeStateChanges)
         FinishFgDisplayIntervals(qpc.QuadPart, false);
     g_app.fgDetailedDiagnostics = detailed;
+    if (g_app.captureMode == CaptureModeBootstrapOnly)
+        return;
     AppendStatusLineAtQpc(detailed
         ? L"Detailed FG diagnostics enabled."
         : L"Detailed FG diagnostics disabled; normal FG SetOptions view active.",
@@ -1143,18 +1145,16 @@ void FinalizeStateRun(LONGLONG eventQpc)
     ResetLiveStateTracking();
 }
 
-void SetCaptureButtons(CaptureMode mode)
+void SetCaptureSelection(CaptureMode mode)
 {
-    if (g_app.captureState)
-        Button_SetCheck(g_app.captureState, mode == CaptureModeStateChanges ? BST_CHECKED : BST_UNCHECKED);
-    if (g_app.captureRaw)
-        Button_SetCheck(g_app.captureRaw, mode == CaptureModeRawDebug ? BST_CHECKED : BST_UNCHECKED);
+    if (g_app.captureModeChoice)
+        SendMessageW(g_app.captureModeChoice, CB_SETCURSEL, static_cast<WPARAM>(mode), 0);
 }
 
 bool SetCaptureMode(CaptureMode mode)
 {
     if (mode == g_app.captureMode) {
-        SetCaptureButtons(mode);
+        SetCaptureSelection(mode);
         return true;
     }
 
@@ -1164,14 +1164,16 @@ bool SetCaptureMode(CaptureMode mode)
         MessageBoxW(g_app.window,
             L"Could not allocate the bounded Raw debug capture buffer.",
             L"ReflexProbe", MB_ICONERROR);
-        SetCaptureButtons(g_app.captureMode);
+        SetCaptureSelection(g_app.captureMode);
         return false;
     }
 
     LARGE_INTEGER qpc{};
     QueryPerformanceCounter(&qpc);
     const CaptureMode previous = g_app.captureMode;
-    if (previous == CaptureModeStateChanges) {
+    if (previous == CaptureModeStateChanges && mode == CaptureModeBootstrapOnly) {
+        FinalizeStateRun(qpc.QuadPart);
+    } else if (previous == CaptureModeStateChanges) {
         if (g_app.haveStateEvent) {
             AppendRepeatCount(g_app.stateRepeatCount, g_app.stateEvent, qpc.QuadPart);
             AppendSleepCount(g_app.stateSleepCount, g_app.stateEvent, qpc.QuadPart);
@@ -1180,6 +1182,16 @@ bool SetCaptureMode(CaptureMode mode)
         for (const auto& run : g_app.presentationRuns)
             if (run.used)
                 AppendPresentationRepeat(run, qpc.QuadPart);
+    }
+
+    // Bootstrap boundaries discard diagnostic intervals, not operational labels.
+    // Retain the existing raw buffer until the next raw acquisition or Clear.
+    if (mode == CaptureModeBootstrapOnly || previous == CaptureModeBootstrapOnly)
+        ResetLiveStateTracking();
+    if (previous == CaptureModeBootstrapOnly) {
+        // Report the current synthetic status on the next diagnostic poll.
+        g_app.loggedContinuityStatus = -1;
+        g_app.loggedContinuityPath = 0;
     }
 
     // Reset Reflex presentation, not the last observed complete FG state.
@@ -1194,12 +1206,18 @@ bool SetCaptureMode(CaptureMode mode)
         ResetRawDebugCapture();
 
     g_app.captureMode = mode;
-    SetCaptureButtons(mode);
+    SetCaptureSelection(mode);
     UpdateAcquisitionControls();
 
     if (mode == CaptureModeRawDebug) {
         AppendStatusLineAtQpc(
             L"Capture mode changed to Raw debug. Raw retention starts now; earlier calls are not reconstructed.",
+            qpc.QuadPart);
+    } else if (mode == CaptureModeBootstrapOnly) {
+        AppendStatusLineAtQpc(L"Capture mode changed to Bootstrap Only.", qpc.QuadPart);
+    } else if (previous == CaptureModeBootstrapOnly) {
+        AppendStatusLineAtQpc(
+            L"Capture mode changed to State changes. New diagnostic intervals start now.",
             qpc.QuadPart);
     } else {
         wchar_t line[224]{};
@@ -1289,6 +1307,7 @@ void PollSharedState()
     }
     const bool targetExited = WaitForSingleObject(g_app.process, 0) == WAIT_OBJECT_0;
     const bool rawDebug = CurrentCaptureMode() == CaptureModeRawDebug;
+    const bool bootstrapOnly = CurrentCaptureMode() == CaptureModeBootstrapOnly;
     TextBuffer rawBatch{};
     bool rawBatchSuccess = true;
 
@@ -1298,7 +1317,8 @@ void PollSharedState()
         AppendStatusLine(line);
         g_app.loggedInjectedBuild = true;
     }
-    LogSyntheticTransitions();
+    if (!bootstrapOnly)
+        LogSyntheticTransitions();
     UpdateSyntheticStatusLabel();
 
     const LONG backend = InterlockedCompareExchange(&g_app.shared->backend, 0, 0);
@@ -1424,9 +1444,9 @@ void PollSharedState()
             AppendStatusLine(L"DXGI ResizeBuffers interception active (observation only).");
         if (newPresentationHooks & 16)
             AppendStatusLine(L"D3D11 direct device-and-swap-chain creation intercepted.");
-        if (newPresentationHooks & 32)
+        if (!bootstrapOnly && (newPresentationHooks & 32))
             AppendStatusLine(L"WARNING: Recursive DXGI factory forwarding detected; aborted a nested call. Check Steam overlay chaining.");
-        if (newPresentationHooks & 64)
+        if (!bootstrapOnly && (newPresentationHooks & 64))
             AppendStatusLine(L"WARNING: DXGI Present predecessor lookup failed; no safe forwarding pointer for this vtable.");
         g_app.lastPresentationHookBits = presentationBits;
     }
@@ -1435,16 +1455,18 @@ void PollSharedState()
     LONG first = g_app.lastEventSerial + 1;
     const LONG available = currentSerial - first + 1;
     if (available > static_cast<LONG>(ReflexProbeProtocol::kEventCapacity)) {
-        const LONG lost = available - static_cast<LONG>(ReflexProbeProtocol::kEventCapacity);
-        LARGE_INTEGER qpc{};
-        QueryPerformanceCounter(&qpc);
-        RecordRunBoundary(qpc.QuadPart);
+        if (!bootstrapOnly) {
+            const LONG lost = available - static_cast<LONG>(ReflexProbeProtocol::kEventCapacity);
+            LARGE_INTEGER qpc{};
+            QueryPerformanceCounter(&qpc);
+            RecordRunBoundary(qpc.QuadPart);
 
-        wchar_t line[256]{};
-        swprintf_s(line,
-            L"WARNING: Probe transport ring overrun; %ld call(s) were lost before the controller drained them. Capture continuity is broken at this point.",
-            lost);
-        AppendStatusLineAtQpc(line, qpc.QuadPart);
+            wchar_t line[256]{};
+            swprintf_s(line,
+                L"WARNING: Probe transport ring overrun; %ld call(s) were lost before the controller drained them. Capture continuity is broken at this point.",
+                lost);
+            AppendStatusLineAtQpc(line, qpc.QuadPart);
+        }
 
         first = currentSerial - static_cast<LONG>(ReflexProbeProtocol::kEventCapacity) + 1;
         g_app.lastEventSerial = first - 1;
@@ -1468,14 +1490,16 @@ void PollSharedState()
 
             // No writers can finish after process termination. Skip isolated
             // gaps rather than losing every valid event behind one dead writer.
-            if (!gapOpen) {
-                LARGE_INTEGER qpc{};
-                QueryPerformanceCounter(&qpc);
-                RecordRunBoundary(qpc.QuadPart);
-                exitedSkippedStart = serial;
-                gapOpen = true;
+            if (!bootstrapOnly) {
+                if (!gapOpen) {
+                    LARGE_INTEGER qpc{};
+                    QueryPerformanceCounter(&qpc);
+                    RecordRunBoundary(qpc.QuadPart);
+                    exitedSkippedStart = serial;
+                    gapOpen = true;
+                }
+                ++exitedSkipped;
             }
-            ++exitedSkipped;
             processedSerial = serial;
             continue;
         }
@@ -1508,16 +1532,20 @@ void PollSharedState()
         const LONG copiedSerial = InterlockedCompareExchange(
             const_cast<volatile LONG*>(&event.sequence), 0, 0);
         if (copiedSerial != serial) {
-            LARGE_INTEGER qpc{};
-            QueryPerformanceCounter(&qpc);
-            RecordRunBoundary(qpc.QuadPart);
+            if (!bootstrapOnly) {
+                LARGE_INTEGER qpc{};
+                QueryPerformanceCounter(&qpc);
+                RecordRunBoundary(qpc.QuadPart);
+            }
             if (!targetExited)
                 break;
-            if (!gapOpen) {
-                exitedSkippedStart = serial;
-                gapOpen = true;
+            if (!bootstrapOnly) {
+                if (!gapOpen) {
+                    exitedSkippedStart = serial;
+                    gapOpen = true;
+                }
+                ++exitedSkipped;
             }
-            ++exitedSkipped;
             processedSerial = serial;
             continue;
         }
@@ -1547,9 +1575,13 @@ void PollSharedState()
                 BackendSleepCallName(captured.backend));
             AppendStatusLineAtQpc(line, captured.qpc);
         }
-        HandleCapturedReflexEvent(captured);
-        if (rawDebug && rawBatchSuccess)
-            rawBatchSuccess = AppendCapturedEventToBuffer(rawBatch, captured, false);
+        // Operational labels and first-call discovery above are mode independent.
+        // Bootstrap Only consumes events but does not build diagnostic history.
+        if (!bootstrapOnly) {
+            HandleCapturedReflexEvent(captured);
+            if (rawDebug && rawBatchSuccess)
+                rawBatchSuccess = AppendCapturedEventToBuffer(rawBatch, captured, false);
+        }
         processedSerial = serial;
     }
 

@@ -35,8 +35,8 @@ enum ControlId : int {
     IDC_LAUNCH,
     IDC_STATUS,
     IDC_WORD_WRAP,
-    IDC_CAPTURE_STATE,
-    IDC_CAPTURE_RAW,
+    IDC_CAPTURE_MODE,
+    IDC_CAPTURE_RESERVED,
     IDC_WATCH,
     IDC_ATTACH, // Reserved for future Attach UI.
     IDC_FORCE_BOOST,
@@ -112,7 +112,8 @@ struct PresentationPolicy {
 
 enum CaptureMode : uint32_t {
     CaptureModeStateChanges = 0,
-    CaptureModeRawDebug = 1
+    CaptureModeRawDebug = 1,
+    CaptureModeBootstrapOnly = 2
 };
 
 struct CapturedReflexEvent {
@@ -231,8 +232,7 @@ struct AppState {
     HWND statusLabel = nullptr;
     HWND wrappedInventory = nullptr;
     HWND captureModeLabel = nullptr;
-    HWND captureState = nullptr;
-    HWND captureRaw = nullptr;
+    HWND captureModeChoice = nullptr;
     HWND clearHistory = nullptr;
     HWND wordWrap = nullptr;
     HWND statusZoom = nullptr;
@@ -372,7 +372,7 @@ bool EnsureRawDebugBuffer();
 void ResetRawDebugCapture();
 void FreeRawDebugBuffer();
 void ClearCaptureHistory();
-void SetCaptureButtons(CaptureMode mode);
+void SetCaptureSelection(CaptureMode mode);
 bool SetCaptureMode(CaptureMode mode);
 void SetFgDetailedDiagnostics(bool detailed);
 void ResetCurrentEffectiveState();
