@@ -34,6 +34,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Capture.cpp" />
+    <ClCompile Include="ControllerView.cpp" />
     <ClCompile Include="PresentationCapture.cpp" />
     <ClCompile Include="Process.cpp" />
     <ClCompile Include="ReflexProbe.cpp" />
@@ -43,6 +44,7 @@
     <ClInclude Include="..\Common\Protocol.h" />
     <ClInclude Include="..\Common\Version.h" />
     <ClInclude Include="ControllerInternal.h" />
+    <ClInclude Include="ControllerView.h" />
     <ClInclude Include="ResourceIds.h" />
   </ItemGroup>
   <ItemGroup>

@@ -1,0 +1,79 @@
+#pragma once
+
+#include <stdint.h>
+
+namespace ReflexProbeController {
+
+// A local, on-demand view of the controller, not a wire format. Values and
+// availability reflect the existing controls, including temporarily forced
+// checkbox states. No capture history or acquisition parameters are included.
+struct CheckboxView {
+    bool checked = false;
+    bool available = false;
+};
+
+struct ChoiceView {
+    int index = -1;
+    bool available = false;
+};
+
+enum class AcquisitionView {
+    Idle,
+    Watching,
+    Active
+};
+
+struct ControllerView {
+    AcquisitionView acquisition = AcquisitionView::Idle;
+
+    CheckboxView reflexProbing;
+    CheckboxView overrideEnable;
+    ChoiceView overrideRefreshChoice;
+    uint32_t overrideRefreshHz = 0; // zero = Custom
+    // Nine presets, one additional monitor refresh rate, and Custom.
+    uint32_t refreshChoices[11]{};
+    unsigned refreshChoiceCount = 0;
+    bool overrideFpsAvailable = false;
+    wchar_t overrideFps[64]{}; // visible edit text, not necessarily committed
+    CheckboxView forceBoost;
+    CheckboxView countReflexSleep;
+
+    CheckboxView fgProbing;
+    CheckboxView fgForceAutoOn;
+    CheckboxView fgMultiplierOverride;
+    ChoiceView fgMultiplierChoice; // index 0 = 2X
+    CheckboxView fgOverrideOff;
+    ChoiceView fgOffModeChoice; // After Success, Always
+    CheckboxView fgMenuOverride;
+    CheckboxView fgMenuOff;
+    CheckboxView fgMenuOn;
+    CheckboxView fgRetentionOverride;
+    CheckboxView fgRetentionOff;
+    CheckboxView fgRetentionOn;
+    CheckboxView fgGetState;
+    CheckboxView fgInputTrace;
+    CheckboxView fgSyntheticInputs;
+    CheckboxView fgDetailedDiagnostics;
+
+    CheckboxView presentationProbing;
+    CheckboxView presentationSyncOverride;
+    ChoiceView presentationSyncChoice; // index = SyncInterval
+    CheckboxView presentationTearingOverride;
+    CheckboxView presentationTearingOff;
+    CheckboxView presentationTearingOn;
+
+    ChoiceView captureMode; // State Changes, Raw Debug, Bootstrap Only
+    CheckboxView enableHotkeys; // local controller preference
+
+    wchar_t reflexLabel[320]{};
+    wchar_t fgLabel[320]{};
+    wchar_t presentLabel[160]{};
+    wchar_t syntheticLabel[160]{};
+    wchar_t wrappedLabel[160]{};
+};
+
+// Call only on the controller thread, after the controls are initialized.
+// Reading this view does not poll, change policy, or update any controls.
+ControllerView ReadControllerView();
+
+} // namespace ReflexProbeController
