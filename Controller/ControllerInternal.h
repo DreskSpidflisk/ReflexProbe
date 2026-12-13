@@ -334,6 +334,10 @@ void LogInitialPresentationPolicy(bool probingEnabled);
 void LayoutControls(int clientWidth, int clientHeight);
 void CleanupTarget();
 void UpdateAcquisitionControls();
+#ifdef REFLEXPROBE_REMOTE
+void TrackControllerViewChoice(HWND control, UINT notification);
+void RecordControllerViewChoice(HWND control);
+#endif
 
 void SetChildFont(HWND child, HFONT font);
 // Newly emitted formatted diagnostics, including Raw Debug batches.

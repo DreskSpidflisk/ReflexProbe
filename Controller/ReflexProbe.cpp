@@ -449,6 +449,9 @@ void ApplyFgMultiplierHotkey(int multiplier)
             return;
         if (SendMessageW(g_app.fgMultiplierChoice, CB_SETCURSEL, index, 0) == CB_ERR)
             return;
+#ifdef REFLEXPROBE_REMOTE
+        RecordControllerViewChoice(g_app.fgMultiplierChoice);
+#endif
         Button_SetCheck(g_app.fgMultiplierOverride, BST_CHECKED);
         if (wasChecked) {
             CommitFgUiChange(false);
@@ -1911,6 +1914,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     }
 
     case WM_COMMAND:
+#ifdef REFLEXPROBE_REMOTE
+        // Track presentation-only dropdown browsing without changing the
+        // existing selection notifications or policy application paths.
+        TrackControllerViewChoice(reinterpret_cast<HWND>(lParam), HIWORD(wParam));
+#endif
         switch (LOWORD(wParam)) {
         case IDC_STATUS:
             if (HIWORD(wParam) == EN_MAXTEXT &&

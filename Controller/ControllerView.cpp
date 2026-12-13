@@ -6,6 +6,13 @@
 namespace ReflexProbeController {
 namespace {
 
+#ifdef REFLEXPROBE_REMOTE
+// Only one native dropdown can be open at a time. Preserve its last
+// accepted selection while CB_GETCURSEL exposes a transient highlight.
+HWND openChoice = nullptr;
+int openChoiceSelection = -1;
+#endif
+
 CheckboxView ReadCheckbox(HWND control)
 {
     if (!control)
@@ -18,6 +25,10 @@ ChoiceView ReadChoice(HWND control)
 {
     if (!control)
         return {};
+#ifdef REFLEXPROBE_REMOTE
+    if (control == openChoice)
+        return { openChoiceSelection, IsWindowEnabled(control) != FALSE };
+#endif
     return { static_cast<int>(SendMessageW(control, CB_GETCURSEL, 0, 0)),
              IsWindowEnabled(control) != FALSE };
 }
@@ -30,6 +41,36 @@ void ReadText(HWND control, wchar_t (&text)[N])
 }
 
 } // namespace
+
+#ifdef REFLEXPROBE_REMOTE
+void RecordControllerViewChoice(HWND control)
+{
+    // Also used after a successful programmatic selection (FG hotkeys).
+    if (control && control == openChoice)
+        openChoiceSelection = static_cast<int>(SendMessageW(control, CB_GETCURSEL, 0, 0));
+}
+
+void TrackControllerViewChoice(HWND control, UINT notification)
+{
+    if (!control)
+        return;
+    if (notification == CBN_DROPDOWN) {
+        if (control == g_app.overrideRefreshChoice ||
+            control == g_app.fgMultiplierChoice ||
+            control == g_app.fgOffModeChoice ||
+            control == g_app.presentationSyncChoice ||
+            control == g_app.captureModeChoice) {
+            openChoice = control;
+            RecordControllerViewChoice(control);
+        }
+    } else if (notification == CBN_CLOSEUP && control == openChoice) {
+        openChoice = nullptr;
+        openChoiceSelection = -1;
+    } else if (notification == CBN_SELCHANGE) {
+        RecordControllerViewChoice(control);
+    }
+}
+#endif
 
 ControllerView ReadControllerView()
 {
@@ -66,6 +107,9 @@ ControllerView ReadControllerView()
     view.fgOffModeChoice = ReadChoice(g_app.fgOffModeChoice);
     view.presentationSyncChoice = ReadChoice(g_app.presentationSyncChoice);
     view.captureMode = ReadChoice(g_app.captureModeChoice);
+    // Capture mode already has an authoritative committed value, including
+    // when a requested mode fails validation or raw-buffer allocation.
+    view.captureMode.index = static_cast<int>(g_app.captureMode);
 
     view.overrideRefreshHz = g_app.overrideRefreshHz;
     if (g_app.overrideRefreshChoice) {

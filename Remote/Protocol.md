@@ -65,6 +65,10 @@ Fields follow each other without padding, in the exact order below.
        syntheticLabel, wrappedLabel
 
 The FPS string is visible edit text, not necessarily a committed policy.
+Dropdown indices report accepted selections, not temporary hover
+highlights while a native list is open. Capture mode reports the
+controller's committed capture mode. Other state continues updating
+while a list is open.
 Checkboxes include their actual forced/disabled state. Operational labels
 are the actual controller strings, not independently inferred state.
 No process identifiers, paths, executable arguments or log history are
