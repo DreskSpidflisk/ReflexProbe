@@ -51,6 +51,8 @@
     <ClInclude Include="..\Common\Version.h" />
     <ClInclude Include="ControllerInternal.h" />
     <ClInclude Include="ControllerView.h" />
+    <ClInclude Include="RemoteListener.h" Condition="'$(ReflexProbeRemote)'=='true'" />
+    <ClInclude Include="..\Common\RemoteProtocol.h" Condition="'$(ReflexProbeRemote)'=='true'" />
     <ClInclude Include="ResourceIds.h" />
   </ItemGroup>
   <ItemGroup>

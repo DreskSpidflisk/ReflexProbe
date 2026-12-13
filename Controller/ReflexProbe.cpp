@@ -1,6 +1,10 @@
 #include "ControllerInternal.h"
 #include "ResourceIds.h"
 #include "../Common/Version.h"
+#ifdef REFLEXPROBE_REMOTE
+#include "RemoteListener.h"
+#include "../Common/RemoteProtocol.h"
+#endif
 
 #include <windowsx.h>
 #include <commdlg.h>
@@ -641,6 +645,40 @@ void UpdateAcquisitionControls()
         EnableWindow(g_app.clearHistory, !targetActive && !watching);
 }
 
+#ifdef REFLEXPROBE_REMOTE
+void StopListeningMode()
+{
+    StopRemoteListener();
+    if (g_app.listeningMode)
+        Button_SetCheck(g_app.listeningMode, BST_UNCHECKED);
+    if (!g_app.process && g_app.window)
+        KillTimer(g_app.window, kPollTimer);
+}
+
+void SetListeningMode(HWND window, bool enabled)
+{
+    if (!enabled) {
+        StopListeningMode();
+        return;
+    }
+
+    int error = 0;
+    if (!StartRemoteListener(error)) {
+        StopListeningMode();
+        wchar_t line[160]{};
+        swprintf_s(line, L"Could not listen on 127.0.0.1:%u (Winsock error %d).",
+            static_cast<unsigned>(ReflexProbeRemoteProtocol::kPort), error);
+        MessageBoxW(window, line, L"ReflexProbe Remote", MB_ICONWARNING);
+        return;
+    }
+    if (!g_app.process && !SetTimer(window, kPollTimer, kPollIntervalMs, nullptr)) {
+        StopListeningMode();
+        MessageBoxW(window, L"Could not start the Listening Mode timer.",
+            L"ReflexProbe Remote", MB_ICONWARNING);
+    }
+}
+#endif
+
 void CleanupTarget()
 {
     if (g_app.watchArmed)
@@ -659,9 +697,13 @@ void CleanupTarget()
         g_app.process = nullptr;
     }
 
-    // The 50 ms controller poll is useful only while a target is attached.
+    // Keep the existing 50 ms poll alive for an explicitly enabled listener.
     // Watch acquisition retains its independent 10 ms watch timer.
-    if (g_app.window)
+    if (g_app.window
+#ifdef REFLEXPROBE_REMOTE
+        && !RemoteListening()
+#endif
+        )
         KillTimer(g_app.window, kPollTimer);
 
     g_app.processId = 0;
@@ -1174,13 +1216,28 @@ void LayoutControls(int clientWidth, int clientHeight)
     argumentsWidth = argumentsWidth * 85 / 100;
     if (argumentsWidth < minimumArgumentsWidth)
         argumentsWidth = minimumArgumentsWidth;
-    if (argumentsWidth > editWidth - 50)
-        argumentsWidth = editWidth - 50;
+    int minimumGameWidth = 50;
+#ifdef REFLEXPROBE_REMOTE
+    if (g_app.listeningMode)
+        minimumGameWidth = MeasurePlainLabelWidth(g_app.gameLabel) + inputGap +
+            MeasureInlineCheckboxWidth(g_app.listeningMode);
+#endif
+    if (argumentsWidth > editWidth - minimumGameWidth)
+        argumentsWidth = editWidth - minimumGameWidth;
     const int gameWidth = editWidth - argumentsWidth;
     const int browseX = kMargin + gameWidth + inputGap;
     const int argumentsX = browseX + kBrowseWidth + inputGap;
+#ifdef REFLEXPROBE_REMOTE
+    const int gameLabelWidth = MeasurePlainLabelWidth(g_app.gameLabel);
+    if (g_app.gameLabel)
+        MoveWindow(g_app.gameLabel, kMargin, 12, gameLabelWidth, 20, TRUE);
+    if (g_app.listeningMode)
+        MoveWindow(g_app.listeningMode, kMargin + gameLabelWidth + inputGap,
+            11, MeasureInlineCheckboxWidth(g_app.listeningMode), 22, TRUE);
+#else
     if (g_app.gameLabel)
         MoveWindow(g_app.gameLabel, kMargin, 12, gameWidth, 20, TRUE);
+#endif
     if (g_app.gamePath)
         MoveWindow(g_app.gamePath, kMargin, 34, gameWidth, 24, TRUE);
     if (g_app.browse)
@@ -1724,6 +1781,14 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         SetChildFont(g_app.enableHotkeys, font);
         Button_SetCheck(g_app.enableHotkeys, BST_UNCHECKED);
 
+#ifdef REFLEXPROBE_REMOTE
+        g_app.listeningMode = CreateWindowExW(0, L"BUTTON", L"Listening Mode",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_LISTENING_MODE), g_app.instance, nullptr);
+        SetChildFont(g_app.listeningMode, font);
+        Button_SetCheck(g_app.listeningMode, BST_UNCHECKED);
+#endif
+
         g_app.currentState = CreateWindowExW(0, L"STATIC",
             L"Reflex: Unknown | Limit: Unknown",
             WS_CHILD | WS_VISIBLE,
@@ -1963,6 +2028,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (HIWORD(wParam) == BN_CLICKED)
                 SetFgHotkeysEnabled(window, Button_GetCheck(g_app.enableHotkeys) == BST_CHECKED);
             return 0;
+#ifdef REFLEXPROBE_REMOTE
+        case IDC_LISTENING_MODE:
+            if (HIWORD(wParam) == BN_CLICKED)
+                SetListeningMode(window, Button_GetCheck(g_app.listeningMode) == BST_CHECKED);
+            return 0;
+#endif
         case IDC_CAPTURE_MODE:
             if (HIWORD(wParam) == CBN_SELCHANGE) {
                 const LRESULT selected = SendMessageW(g_app.captureModeChoice, CB_GETCURSEL, 0, 0);
@@ -1997,6 +2068,17 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_TIMER:
         if (wParam == kPollTimer) {
             PollSharedState();
+#ifdef REFLEXPROBE_REMOTE
+            if (RemoteListening()) {
+                int error = 0;
+                if (!PumpRemoteListener(error)) {
+                    StopListeningMode();
+                    wchar_t line[128]{};
+                    swprintf_s(line, L"Listening Mode stopped: Winsock error %d.", error);
+                    AppendStatusLine(line);
+                }
+            }
+#endif
             return 0;
         }
         if (wParam == kWatchTimer) {
@@ -2037,6 +2119,9 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     }
 
     case WM_DESTROY:
+#ifdef REFLEXPROBE_REMOTE
+        StopListeningMode();
+#endif
         UnregisterFgHotkeys(window);
         KillTimer(window, kPollTimer);
         KillTimer(window, kWatchTimer);
