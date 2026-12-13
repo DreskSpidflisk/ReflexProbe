@@ -1,0 +1,36 @@
+#pragma once
+
+#include "../Common/RemoteProtocol.h"
+#include <array>
+#include <string>
+
+namespace Rpr {
+
+struct Check { bool checked = false, available = false; };
+struct Choice { int index = -1; bool available = false; };
+struct Snapshot {
+    unsigned acquisition = 0;
+    std::array<Check, 24> checks{};
+    std::array<Choice, 5> choices{};
+    uint32_t refreshHz = 0;
+    std::array<uint32_t, 11> refreshChoices{};
+    size_t refreshCount = 0;
+    bool fpsAvailable = false;
+    std::array<std::string, 6> texts{};
+};
+
+// Bounded stream assembly; accepts split/coalesced TCP frames. A complete
+// snapshot replaces the output only after all fields have been validated.
+class Stream {
+public:
+    uint8_t* WritePtr() { return bytes_.data() + used_; }
+    size_t Space() const { return bytes_.size() - used_; }
+    size_t Pending() const { return used_; }
+    void Reset() { used_ = 0; }
+    bool Commit(size_t count, Snapshot& latest, bool& updated);
+private:
+    std::array<uint8_t, ReflexProbeRemoteProtocol::kMaxFrame> bytes_{};
+    size_t used_ = 0;
+};
+
+} // namespace Rpr

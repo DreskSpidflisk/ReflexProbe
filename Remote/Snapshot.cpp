@@ -1,0 +1,118 @@
+#include "Snapshot.h"
+#include <cstring>
+#include <utility>
+
+namespace Rpr {
+namespace {
+namespace Wire = ReflexProbeRemoteProtocol;
+
+uint32_t Little(const uint8_t* p, size_t count)
+{
+    uint32_t v = 0;
+    for (size_t i = 0; i < count; ++i)
+        v |= static_cast<uint32_t>(p[i]) << (8 * i);
+    return v;
+}
+
+bool ValidUtf8(const uint8_t* p, size_t n)
+{
+    for (size_t i = 0; i < n;) {
+        const uint8_t a = p[i++];
+        if (a == 0) return false; // UI text must not contain embedded NUL.
+        if (a < 0x80) continue;
+        size_t extra = 0;
+        uint32_t value = 0, minimum = 0;
+        if (a >= 0xc2 && a <= 0xdf) { extra = 1; value = a & 31u; minimum = 0x80; }
+        else if (a >= 0xe0 && a <= 0xef) { extra = 2; value = a & 15u; minimum = 0x800; }
+        else if (a >= 0xf0 && a <= 0xf4) { extra = 3; value = a & 7u; minimum = 0x10000; }
+        else return false;
+        if (extra > n - i) return false;
+        while (extra--) {
+            const uint8_t b = p[i++];
+            if ((b & 0xc0u) != 0x80u) return false;
+            value = (value << 6) | (b & 63u);
+        }
+        if (value < minimum || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff))
+            return false;
+    }
+    return true;
+}
+
+struct Reader {
+    const uint8_t* p;
+    size_t left;
+    bool Number(size_t n, uint32_t& v) {
+        if (n > left) return false;
+        v = Little(p, n); p += n; left -= n; return true;
+    }
+    bool Boolean(bool& v) {
+        uint32_t n = 0;
+        if (!Number(1, n) || n > 1) return false;
+        v = n != 0; return true;
+    }
+    bool Text(std::string& v) {
+        uint32_t n = 0;
+        if (!Number(2, n) || n > left || !ValidUtf8(p, n)) return false;
+        v.assign(reinterpret_cast<const char*>(p), n);
+        p += n; left -= n; return true;
+    }
+};
+
+bool Decode(const uint8_t* data, size_t size, Snapshot& out)
+{
+    Reader r{data, size};
+    Snapshot v;
+    uint32_t n = 0;
+    if (!r.Number(1, n) || n > 2) return false;
+    v.acquisition = n;
+    for (auto& check : v.checks) {
+        if (!r.Number(1, n) || n > 3) return false;
+        check = {(n & 1u) != 0, (n & 2u) != 0};
+    }
+    for (auto& choice : v.choices) {
+        if (!r.Number(1, n) || !r.Boolean(choice.available)) return false;
+        choice.index = n == 255 ? -1 : static_cast<int>(n);
+    }
+    if (!r.Number(4, v.refreshHz) || !r.Number(1, n) || n > v.refreshChoices.size())
+        return false;
+    v.refreshCount = n;
+    for (size_t i = 0; i < v.refreshCount; ++i)
+        if (!r.Number(4, v.refreshChoices[i])) return false;
+    const int limits[] = {static_cast<int>(v.refreshCount), 5, 2, 5, 3};
+    for (size_t i = 0; i < v.choices.size(); ++i)
+        if (v.choices[i].index >= limits[i]) return false;
+    if (!r.Boolean(v.fpsAvailable)) return false;
+    for (auto& text : v.texts)
+        if (!r.Text(text)) return false;
+    if (r.left != 0) return false;
+    out = std::move(v);
+    return true;
+}
+} // namespace
+
+bool Stream::Commit(size_t count, Snapshot& latest, bool& updated)
+{
+    updated = false;
+    if (count > Space()) return false;
+    used_ += count;
+    size_t consumed = 0;
+    while (used_ - consumed >= Wire::kHeaderBytes) {
+        const uint8_t* p = bytes_.data() + consumed;
+        const uint32_t n = Little(p + 8, 4);
+        if (std::memcmp(p, "RPR1", 4) != 0 || Little(p + 4, 2) != Wire::kVersion ||
+            Little(p + 6, 2) != Wire::kSnapshot || !n || n > Wire::kMaxPayload)
+            return false;
+        const size_t frame = Wire::kHeaderBytes + n;
+        if (frame > used_ - consumed) break;
+        if (!Decode(p + Wire::kHeaderBytes, n, latest)) return false;
+        updated = true;
+        consumed += frame;
+    }
+    if (consumed) {
+        used_ -= consumed;
+        std::memmove(bytes_.data(), bytes_.data() + consumed, used_);
+    }
+    return true;
+}
+
+} // namespace Rpr

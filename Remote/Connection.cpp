@@ -1,0 +1,148 @@
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <sys/socket.h>
+#include <sys/select.h>
+#include <netinet/in.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <cerrno>
+#endif
+#include "Connection.h"
+#include <chrono>
+
+namespace Rpr {
+namespace {
+using Clock = std::chrono::steady_clock;
+#ifdef _WIN32
+using Socket = SOCKET;
+using SockLen = int;
+constexpr Socket Invalid = INVALID_SOCKET;
+int Error() { return WSAGetLastError(); }
+bool Pending(int e) { return e == WSAEWOULDBLOCK || e == WSAEINPROGRESS; }
+bool Interrupted(int e) { return e == WSAEINTR; }
+void Close(Socket s) { closesocket(s); }
+bool Nonblocking(Socket s) { u_long yes = 1; return ioctlsocket(s, FIONBIO, &yes) == 0; }
+#else
+using Socket = int;
+using SockLen = socklen_t;
+constexpr Socket Invalid = -1;
+int Error() { return errno; }
+bool Pending(int e) { return e == EAGAIN || e == EWOULDBLOCK || e == EINPROGRESS; }
+bool Interrupted(int e) { return e == EINTR; }
+void Close(Socket s) { close(s); }
+bool Nonblocking(Socket s) {
+    const int flags = fcntl(s, F_GETFL, 0);
+    return flags >= 0 && fcntl(s, F_SETFL, flags | O_NONBLOCK) == 0;
+}
+#endif
+std::string ErrorText(const char* prefix, int e) { return std::string(prefix) + " (" + std::to_string(e) + ")"; }
+} // namespace
+
+struct Connection::Impl {
+    Socket socket = Invalid;
+    bool connecting = false, initial = true;
+    Clock::time_point deadline = Clock::now() + std::chrono::seconds(5);
+    Stream stream;
+#ifdef _WIN32
+    bool started = false;
+#endif
+    ~Impl() {
+        if (socket != Invalid) Close(socket);
+#ifdef _WIN32
+        if (started) WSACleanup();
+#endif
+    }
+};
+
+Connection::Connection() = default;
+Connection::~Connection() = default;
+
+bool Connection::Fail(const std::string& reason)
+{
+    impl_.reset(); status_ = reason; return false;
+}
+
+bool Connection::Start()
+{
+    if (impl_) return true;
+    impl_ = std::make_unique<Impl>();
+#ifdef _WIN32
+    WSADATA data{};
+    const int startup = WSAStartup(MAKEWORD(2, 2), &data);
+    if (startup) return Fail(ErrorText("WSAStartup failed", startup));
+    impl_->started = true;
+    if (data.wVersion != MAKEWORD(2, 2)) return Fail("Winsock 2.2 unavailable");
+#endif
+    auto& c = *impl_;
+    c.socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (c.socket == Invalid) return Fail(ErrorText("Socket failed", Error()));
+#ifndef _WIN32
+    if (c.socket >= FD_SETSIZE) return Fail("Socket exceeds select capacity");
+#endif
+    if (!Nonblocking(c.socket)) return Fail(ErrorText("Nonblocking setup failed", Error()));
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_port = htons(ReflexProbeRemoteProtocol::kPort);
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connect(c.socket, reinterpret_cast<const sockaddr*>(&address), static_cast<SockLen>(sizeof(address))) != 0) {
+        const int error = Error();
+        if (!Pending(error)) return Fail(ErrorText("Connect failed", error));
+        c.connecting = true;
+    }
+    status_ = c.connecting ? "Connecting" : "Waiting for initial snapshot";
+    return true;
+}
+
+void Connection::Stop() { impl_.reset(); status_ = "Disconnected"; }
+
+bool Connection::Poll(Snapshot& latest, bool& updated)
+{
+    updated = false;
+    if (!impl_) return false;
+    auto& c = *impl_;
+    if (c.initial && Clock::now() >= c.deadline) return Fail("Initial connection/snapshot timed out");
+    if (c.connecting) {
+        fd_set writes, errors;
+        FD_ZERO(&writes); FD_ZERO(&errors);
+        FD_SET(c.socket, &writes); FD_SET(c.socket, &errors);
+        timeval timeout{};
+#ifdef _WIN32
+        const int ready = select(0, nullptr, &writes, &errors, &timeout);
+#else
+        const int ready = select(c.socket + 1, nullptr, &writes, &errors, &timeout);
+#endif
+        if (ready < 0) {
+            const int e = Error();
+            return Interrupted(e) ? true : Fail(ErrorText("Connect poll failed", e));
+        }
+        if (!ready) return true;
+        int result = 0;
+        SockLen length = static_cast<SockLen>(sizeof(result));
+        if (getsockopt(c.socket, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&result), &length) != 0)
+            return Fail(ErrorText("Connect status failed", Error()));
+        if (result) return Fail(ErrorText("Connect failed", result));
+        c.connecting = false;
+        status_ = "Waiting for initial snapshot";
+    }
+    if (!c.stream.Space()) return Fail("Invalid frame size");
+    const auto count = recv(c.socket, reinterpret_cast<char*>(c.stream.WritePtr()),
+        static_cast<int>(c.stream.Space()), 0);
+    if (count < 0) {
+        const int e = Error();
+        return Pending(e) || Interrupted(e) ? true : Fail(ErrorText("Receive failed", e));
+    }
+    if (!count) return Fail(c.stream.Pending() ? "Disconnected mid-frame" : "Server disconnected");
+    if (!c.stream.Commit(static_cast<size_t>(count), latest, updated)) {
+        updated = false;
+        return Fail("Invalid or incompatible RPR frame");
+    }
+    if (updated) { c.initial = false; status_ = "Connected (read-only)"; }
+    return true;
+}
+
+} // namespace Rpr
