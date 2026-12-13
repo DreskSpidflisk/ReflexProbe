@@ -177,32 +177,42 @@ integration were validated before the client-only presentation update.
 
 ## Client presentation
 
-Operational state is split into two equal-width text panes: Reflex/FG
-on the left, Present/Synthetic FG Inputs on the right. Acquisition and
-wrapped-function count remain separate. Drag the horizontal divider
-to change the allocation between operational state and configuration.
-The operational height is retained on ordinary window growth; the
-configuration pane receives the additional space. Long lines wrap at
-the available width, avoiding FLTK's unwrapped horizontal scrollbar
-when vertical scrolling is required.
+Operational state uses two equal-width text panes: Reflex/FG on the left,
+Present/Synthetic FG Inputs on the right. Acquisition and wrapped-function
+count remain separate. Drag only the horizontal splitter between operational
+state and configuration. The body explicitly recomputes widget rectangles
+and repaints the window; no Fl_Tile intersections are used. Ordinary window
+growth retains the preferred operational height.
 
-Configuration uses two equal-width, independently scrolling columns with
-aligned top edges: Reflex, DXGI Presentation and Controller on the left,
-DLSS Frame Generation on the right. Initial dimensions use regular/bold
-font metrics, a reserved ordinary row width, and the tallest column's
-line count, with a screen work-area cap above the minimum window size.
-Narrower windows wrap long lines without a horizontal scrollbar. The
-wrapped-function count omits the native button's dropdown glyph. Enter
-or keypad Enter in either endpoint field connects using the same path
-as Connect; it does not disconnect an established connection.
+Four separately bounded, independently scrolling configuration panels:
+Reflex, DXGI Presentation and Controller down the left, DLSS Frame
+Generation on the right. Their tops align; subsequent headings follow
+their own panel heights. The initial size uses the actual regular/bold
+font metrics, reserved ordinary row width and per-panel row counts.
+When space is limited, the left panels share the available height and
+long lines wrap without unnecessary horizontal scrollbars.
 
-Configuration rows retain their aligned monospace presentation. Changed
-values or availability are temporarily bold for 1.5 seconds per row,
-independently of other changes. The first snapshot of a connection is
-a baseline, not a change. Highlights expire even when no further
-snapshots arrive, and clear when disconnected. Operational state is
-not highlighted. No network protocol or controller changes are needed.
+Common/ControlDescriptions.h is the source of native wide and client narrow
+captions, fixed choices and explicit field order within groups. Field
+identities remain separate from presentation order. Associated choices
+and radio states follow their overrides; the radio rows retain individual
+availability and display Selected/Not selected. The main Windows window's
+Tab/Shift+Tab traversal uses that group order, following its own stacked
+layout, skipping unavailable controls and leaving open dropdowns/modal
+dialogs alone. Radio pairs are one tab stop at their selected member;
+arrow keys deliberately select the other enabled member. Focus-only
+navigation suppresses automatic radio clicks. The native client's widget creation order follows its
+column-major layout; its read-only text panes are not interactive settings.
+Enter or keypad Enter in either endpoint field uses the Connect path and
+cannot disconnect an established connection. The wrapped-function caption
+omits the native dropdown glyph.
 
-The recent-row timing tests are independent of FLTK and run alongside
-the core decoder tests. The GUI layout and font rendering still need
-visual validation.
+Changed configuration values or availability are temporarily bold for
+1.5 seconds per field, independently. Initial snapshots are a baseline;
+highlights expire without additional snapshots and clear on disconnect.
+Operational state is not highlighted. The wire format and controller
+policy behavior are unchanged.
+
+The recent-row timing and presentation-order tests run without FLTK.
+Actual native keyboard behavior, FLTK rendering and divider repaint
+require visual validation.

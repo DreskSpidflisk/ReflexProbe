@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../Common/ControlDescriptions.h"
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -12,7 +13,7 @@ class RecentRows {
 public:
     using Clock = std::chrono::steady_clock;
     using Time = Clock::time_point;
-    static constexpr std::size_t Count = 30;
+    static constexpr std::size_t Count = ReflexProbeUi::FieldCount;
     static constexpr auto Duration = std::chrono::milliseconds(1500);
 
     void Observe(std::size_t index, const std::string& line, bool baseline, Time now)

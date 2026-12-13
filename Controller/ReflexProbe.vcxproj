@@ -48,6 +48,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\Common\Protocol.h" />
+    <ClInclude Include="..\Common\ControlDescriptions.h" />
     <ClInclude Include="..\Common\Version.h" />
     <ClInclude Include="ControllerInternal.h" />
     <ClInclude Include="ControllerView.h" />

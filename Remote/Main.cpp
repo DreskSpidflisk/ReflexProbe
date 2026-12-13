@@ -1,12 +1,12 @@
 #include "Connection.h"
 #include "RecentRows.h"
+#include "../Common/ControlDescriptions.h"
 #include <FL/Fl.H>
 #include <FL/Fl_Box.H>
 #include <FL/Fl_Button.H>
 #include <FL/Fl_Double_Window.H>
 #include <FL/Fl_Input.H>
 #include <FL/Fl_Group.H>
-#include <FL/Fl_Tile.H>
 #include <FL/Fl_Text_Buffer.H>
 #include <FL/Fl_Text_Display.H>
 #include <FL/fl_draw.H>
@@ -14,41 +14,28 @@
 #include <cmath>
 
 namespace {
-constexpr const char* Checks[] = {
-    "Reflex probing", "Override FPS", "Force Boost", "Count Reflex Sleep",
-    "FG probing", "Auto to On", "Override FG multiplier", "Override FG Off",
-    "Override menu detection", "Menu detection Off", "Menu detection On",
-    "Override resource retention", "Retention Off", "Retention On", "FG GetState",
-    "FG Input Tracing", "Synthetic FG Inputs", "Detailed FG Diagnostics",
-    "DXGI probing", "Override SyncInterval", "Override ALLOW_TEARING",
-    "Allow Tearing Off", "Allow Tearing On", "Enable Hotkeys (server)"
-};
+namespace Ui = ReflexProbeUi;
 constexpr const char* Acquisition[] = {"Idle", "Watching", "Active"};
-constexpr const char* Capture[] = {"State Changes", "Raw Debug", "Bootstrap Only"};
-constexpr const char* OffMode[] = {"After Success", "Always"};
-constexpr int Margin = 12;
-constexpr int ColumnGap = 8;
-constexpr int ConfigurationHeader = 30;
-constexpr int ContentTop = 44;
-constexpr int SettingFontSize = 13;
-constexpr int OperationalFontSize = 14;
-constexpr int NameColumns = 30;
-// Left: three headings, fourteen rows, two separators. Right: one
-// heading and sixteen rows. Allow one additional end-of-buffer line.
-constexpr int ConfigurationLines = 20;
+constexpr int Margin = 12, ColumnGap = 8, ContentTop = 44;
+constexpr int SettingFontSize = 13, OperationalFontSize = 14;
+constexpr int PanelHeader = 22, PanelMinimum = 52;
+constexpr int SplitterHeight = 6, ConfigurationHeader = 24;
+constexpr int OperationalMinimum = 100;
+constexpr int LeftMinimum = 3 * PanelMinimum + 2 * ColumnGap;
+constexpr int NameColumns = static_cast<int>(Ui::NameColumns());
+static_assert(Ui::GroupCount == 4);
 
 struct InitialSize {
     int width;
     int height;
     int operationalHeight;
+    std::array<int, Ui::GroupCount> panelHeights;
 };
 
 InitialSize MeasureInitialSize()
 {
     int x = 0, y = 0, workWidth = 0, workHeight = 0;
     Fl::screen_work_area(x, y, workWidth, workHeight);
-    // Reserve width for ordinary values, the unavailable suffix,
-    // text widget insets and a possible vertical scrollbar.
     const std::string sample(NameColumns + 30, 'M');
     fl_font(FL_COURIER, SettingFontSize);
     const double regularWidth = fl_width(sample.c_str());
@@ -58,20 +45,22 @@ InitialSize MeasureInitialSize()
     const int lineHeight = std::max(regularHeight, fl_height());
     const int columnWidth = static_cast<int>(std::ceil(std::max(regularWidth, boldWidth))) +
         Fl::scrollbar_size() + 16;
-    const int operationalHeight = std::max(120,
-        50 + 4 * fl_height(FL_HELVETICA, OperationalFontSize) + 12);
+    const int operationalHeight = std::max(OperationalMinimum,
+        50 + 3 * fl_height(FL_HELVETICA, OperationalFontSize) + 12);
+    std::array<int, Ui::GroupCount> heights{};
+    for (size_t i = 0; i < heights.size(); ++i)
+        heights[i] = PanelHeader + static_cast<int>(Ui::Groups[i].count + 1) * lineHeight + 12;
+    const int leftHeight = heights[0] + heights[1] + heights[2] + 2 * ColumnGap;
     const int desiredWidth = std::max(880, 2 * Margin + ColumnGap + 2 * columnWidth);
-    const int desiredHeight = ContentTop + operationalHeight + ConfigurationHeader +
-        ConfigurationLines * lineHeight + 16 + Margin;
+    const int desiredHeight = ContentTop + operationalHeight + SplitterHeight +
+        ConfigurationHeader + std::max(leftHeight, heights[3]) + Margin;
     return {std::min(desiredWidth, std::max(740, workWidth - 40)),
         std::min(std::max(430, desiredHeight), std::max(430, workHeight - 64)),
-        operationalHeight};
+        operationalHeight, heights};
 }
 
 std::string WrappedCaption(const std::string& text)
 {
-    // The native controller's wrapped-functions button ends in U+25BE.
-    // This client displays a caption, not a dropdown.
     constexpr char suffix[] = " \xe2\x96\xbe";
     constexpr size_t length = sizeof(suffix) - 1;
     if (text.size() >= length &&
@@ -90,18 +79,22 @@ public:
         begin();
         heading_ = new Fl_Box(X, Y, W / 2, 22, "Operational state");
         heading_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+        heading_->labelfont(FL_HELVETICA);
         acquisition_ = new Fl_Box(X + W / 2, Y, W - W / 2, 22, "Acquisition: Unknown");
         acquisition_->align(FL_ALIGN_RIGHT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
+        acquisition_->labelfont(FL_HELVETICA);
         left_ = new Fl_Text_Display(X, Y + 24, W / 2 - 4, H - 50);
         left_->buffer(&left);
         right_ = new Fl_Text_Display(X + W / 2 + 4, Y + 24, W - W / 2 - 4, H - 50);
         right_->buffer(&right);
         for (auto* display : {left_, right_}) {
+            display->textfont(FL_HELVETICA);
             display->textsize(OperationalFontSize);
             display->wrap_mode(Fl_Text_Display::WRAP_AT_BOUNDS, 0);
         }
         wrapped_ = new Fl_Box(X, Y + H - 24, W, 20, "");
         wrapped_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
+        wrapped_->labelfont(FL_HELVETICA);
         end();
         resizable(nullptr);
     }
@@ -141,36 +134,27 @@ constexpr Fl_Text_Display::Style_Table_Entry SettingStyles[] = {
     {FL_FOREGROUND_COLOR, FL_COURIER_BOLD, SettingFontSize, 0, FL_BACKGROUND2_COLOR}
 };
 
-struct SettingsColumn {
+struct SettingsPanelData {
     Fl_Text_Buffer text, styles;
     Fl_Text_Display* display = nullptr;
     std::string renderedText, renderedStyles;
 };
 
-// Both columns start on the same baseline; subsequent section headings
-// are independent. Each display maintains its own scroll position.
-class ConfigurationPane : public Fl_Group {
+class SettingsPanel : public Fl_Group {
 public:
-    ConfigurationPane(int X, int Y, int W, int H, std::array<SettingsColumn, 2>& columns)
+    SettingsPanel(int X, int Y, int W, int H, const char* title, SettingsPanelData& data)
         : Fl_Group(X, Y, W, H)
     {
         begin();
-        divider_ = new Fl_Box(X, Y, W, 4);
-        divider_->box(FL_ENGRAVED_FRAME);
-        heading_ = new Fl_Box(X, Y + 6, W, 22, "Controller configuration | read-only");
+        heading_ = new Fl_Box(X, Y, W, PanelHeader, title);
         heading_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        const int half = (W - ColumnGap) / 2;
-        for (size_t i = 0; i < columns.size(); ++i) {
-            auto& column = columns[i];
-            const int offset = i == 0 ? 0 : half + ColumnGap;
-            column.display = new Fl_Text_Display(X + offset, Y + ConfigurationHeader,
-                i == 0 ? half : W - offset, H - ConfigurationHeader);
-            column.display->buffer(&column.text);
-            column.display->textfont(FL_COURIER);
-            column.display->textsize(SettingFontSize);
-            column.display->wrap_mode(Fl_Text_Display::WRAP_AT_BOUNDS, 0);
-            displays_[i] = column.display;
-        }
+        heading_->labelfont(FL_HELVETICA);
+        display_ = new Fl_Text_Display(X, Y + PanelHeader, W, H - PanelHeader);
+        display_->buffer(&data.text);
+        display_->textfont(FL_COURIER);
+        display_->textsize(SettingFontSize);
+        display_->wrap_mode(Fl_Text_Display::WRAP_AT_BOUNDS, 0);
+        data.display = display_;
         end();
         resizable(nullptr);
     }
@@ -178,19 +162,150 @@ public:
     void resize(int X, int Y, int W, int H) override
     {
         Fl_Widget::resize(X, Y, W, H);
-        divider_->resize(X, Y, W, 4);
-        heading_->resize(X, Y + 6, W, 22);
-        const int half = (W - ColumnGap) / 2;
-        displays_[0]->resize(X, Y + ConfigurationHeader, half, H - ConfigurationHeader);
-        displays_[1]->resize(X + half + ColumnGap, Y + ConfigurationHeader,
-            W - half - ColumnGap, H - ConfigurationHeader);
+        heading_->resize(X, Y, W, PanelHeader);
+        display_->resize(X, Y + PanelHeader, W, H - PanelHeader);
         init_sizes();
-        redraw();
     }
 private:
-    Fl_Box* divider_ = nullptr;
     Fl_Box* heading_ = nullptr;
-    std::array<Fl_Text_Display*, 2> displays_{};
+    Fl_Text_Display* display_ = nullptr;
+};
+
+// Only this horizontal bar initiates a resize. No implicit tile edges,
+// no diagonal intersections and no dependency on Fl_Tile damage tracking.
+class Splitter : public Fl_Box {
+public:
+    Splitter(int X, int Y, int W, int H) : Fl_Box(X, Y, W, H)
+    {
+        box(FL_ENGRAVED_FRAME);
+    }
+    int requested_y() const { return requestedY_; }
+    int handle(int event) override
+    {
+        switch (event) {
+        case FL_ENTER:
+        case FL_MOVE:
+            if (window()) window()->cursor(FL_CURSOR_NS);
+            return 1;
+        case FL_LEAVE:
+            if (!dragging_ && window()) window()->cursor(FL_CURSOR_DEFAULT);
+            return 1;
+        case FL_PUSH:
+            if (Fl::event_button() != FL_LEFT_MOUSE) return 0;
+            offset_ = Fl::event_y() - y();
+            dragging_ = true;
+            return 1;
+        case FL_DRAG:
+        case FL_RELEASE:
+            if (!dragging_) return 0;
+            requestedY_ = Fl::event_y() - offset_;
+            do_callback();
+            if (event == FL_RELEASE) {
+                dragging_ = false;
+                if (window()) window()->cursor(FL_CURSOR_DEFAULT);
+            }
+            return 1;
+        default:
+            return Fl_Box::handle(event);
+        }
+    }
+private:
+    int offset_ = 0, requestedY_ = 0;
+    bool dragging_ = false;
+};
+
+class BodyPane : public Fl_Group {
+public:
+    BodyPane(int X, int Y, int W, int H, const InitialSize& initial,
+        Fl_Text_Buffer& left, Fl_Text_Buffer& right,
+        std::array<SettingsPanelData, Ui::GroupCount>& data)
+        : Fl_Group(X, Y, W, H), preferredOpHeight_(initial.operationalHeight),
+          desired_(initial.panelHeights)
+    {
+        // Paint exposed background as well as children on every full redraw.
+        box(FL_FLAT_BOX);
+        color(FL_BACKGROUND_COLOR);
+        begin();
+        operational_ = new OperationalPane(X, Y, W, initial.operationalHeight, left, right);
+        splitter_ = new Splitter(X, Y + initial.operationalHeight, W, SplitterHeight);
+        splitter_->callback(Drag, this);
+        heading_ = new Fl_Box(X, Y, W, ConfigurationHeader, "Controller configuration | read-only");
+        heading_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+        heading_->labelfont(FL_HELVETICA);
+        // Creation order follows the actual visual column-major order.
+        for (size_t i = 0; i < panels_.size(); ++i)
+            panels_[i] = new SettingsPanel(X, Y, W / 2, desired_[i], Ui::Groups[i].title, data[i]);
+        end();
+        resizable(nullptr);
+        Layout();
+    }
+
+    OperationalPane* operational() const { return operational_; }
+
+    void resize(int X, int Y, int W, int H) override
+    {
+        Fl_Widget::resize(X, Y, W, H);
+        Layout();
+    }
+
+private:
+    OperationalPane* operational_ = nullptr;
+    Splitter* splitter_ = nullptr;
+    Fl_Box* heading_ = nullptr;
+    std::array<SettingsPanel*, Ui::GroupCount> panels_{};
+    int preferredOpHeight_;
+    std::array<int, Ui::GroupCount> desired_;
+
+    void Layout()
+    {
+        const int maximumOp = std::max(OperationalMinimum,
+            h() - SplitterHeight - ConfigurationHeader - LeftMinimum);
+        const int op = std::clamp(preferredOpHeight_, OperationalMinimum, maximumOp);
+        operational_->resize(x(), y(), w(), op);
+        splitter_->resize(x(), y() + op, w(), SplitterHeight);
+        const int headingY = y() + op + SplitterHeight;
+        heading_->resize(x(), headingY, w(), ConfigurationHeader);
+        const int top = headingY + ConfigurationHeader;
+        const int available = std::max(LeftMinimum, y() + h() - top);
+        const int leftWidth = (w() - ColumnGap) / 2;
+        const int rightX = x() + leftWidth + ColumnGap;
+        const int rightWidth = w() - leftWidth - ColumnGap;
+        const int leftBudget = available - 2 * ColumnGap;
+        const int totalDesired = desired_[0] + desired_[1] + desired_[2];
+        std::array<int, 3> heights{desired_[0], desired_[1], desired_[2]};
+        if (leftBudget < totalDesired) {
+            const int extra = leftBudget - 3 * PanelMinimum;
+            const int totalExtra = totalDesired - 3 * PanelMinimum;
+            int used = 0;
+            for (size_t i = 0; i < heights.size(); ++i) {
+                const int share = i == heights.size() - 1 ? extra - used :
+                    extra * (desired_[i] - PanelMinimum) / totalExtra;
+                heights[i] = PanelMinimum + share;
+                used += share;
+            }
+        }
+        int panelY = top;
+        for (size_t i = 0; i < heights.size(); ++i) {
+            panels_[i]->resize(x(), panelY, leftWidth, heights[i]);
+            panelY += heights[i] + ColumnGap;
+        }
+        panels_[3]->resize(rightX, top, rightWidth, std::min(available, desired_[3]));
+        init_sizes();
+        redraw();
+        if (window()) window()->redraw();
+    }
+
+    static void Drag(Fl_Widget* widget, void* data)
+    {
+        auto& self = *static_cast<BodyPane*>(data);
+        const int maximumOp = std::max(OperationalMinimum,
+            self.h() - SplitterHeight - ConfigurationHeader - LeftMinimum);
+        const int requested = static_cast<Splitter*>(widget)->requested_y() - self.y();
+        const int next = std::clamp(requested, OperationalMinimum, maximumOp);
+        if (next == self.operational_->h()) return;
+        self.preferredOpHeight_ = next;
+        self.Layout();
+    }
 };
 
 class ClientWindow {
@@ -215,19 +330,11 @@ public:
         toolbar->end();
         toolbar->resizable(status_);
 
-        auto* tile = new Fl_Tile(Margin, ContentTop, contentWidth, contentHeight);
-        tile->begin();
-        operational_ = new OperationalPane(Margin, ContentTop, contentWidth,
-            initial.operationalHeight, leftLabels_, rightLabels_);
-        auto* configuration = new ConfigurationPane(Margin, ContentTop + initial.operationalHeight,
-            contentWidth, contentHeight - initial.operationalHeight, columns_);
-        tile->end();
-        tile->init_size_range(100, 80);
-        tile->size_range(operational_, 100, 100);
-        tile->size_range(configuration, 100, 100);
-        tile->resizable(configuration);
+        auto* body = new BodyPane(Margin, ContentTop, contentWidth, contentHeight,
+            initial, leftLabels_, rightLabels_, panels_);
+        operational_ = body->operational();
         window_.end();
-        window_.resizable(tile);
+        window_.resizable(body);
         window_.size_range(740, 430);
         button_->callback(Toggle, this);
         host_->when(FL_WHEN_ENTER_KEY_ALWAYS);
@@ -237,7 +344,7 @@ public:
         window_.callback(Close, this);
         leftLabels_.text("No snapshot received.");
         const std::string instruction = "Connect to a ReflexProbe controller in Listening Mode. LAN connections require local approval.";
-        ApplySettings(columns_[0], instruction, std::string(instruction.size(), 'A'));
+        ApplySettings(panels_[0], instruction, std::string(instruction.size(), 'A'));
     }
     ~ClientWindow() { Fl::remove_timeout(Tick, this); }
     void Show() { window_.show(); }
@@ -245,7 +352,7 @@ private:
     Rpr::Connection connection_;
     Rpr::Snapshot snapshot_;
     Fl_Text_Buffer leftLabels_, rightLabels_;
-    std::array<SettingsColumn, 2> columns_;
+    std::array<SettingsPanelData, Ui::GroupCount> panels_;
     Rpr::RecentRows recent_;
     Fl_Double_Window window_;
     Fl_Input* host_ = nullptr;
@@ -265,7 +372,7 @@ private:
         const char* caption = connection_.Active() ? "Disconnect" : "Connect";
         if (std::string(button_->label()) != caption) button_->copy_label(caption);
     }
-    void ApplySettings(SettingsColumn& column, const std::string& text, const std::string& styles) {
+    void ApplySettings(SettingsPanelData& column, const std::string& text, const std::string& styles) {
         if (text == column.renderedText && styles == column.renderedStyles) return;
         auto* display = column.display;
         const int top = display->scroll_row();
@@ -286,7 +393,7 @@ private:
 
     void ClearHighlights() {
         recent_.Clear();
-        for (auto& column : columns_)
+        for (auto& column : panels_)
             ApplySettings(column, column.renderedText, std::string(column.renderedText.size(), 'A'));
     }
 
@@ -298,46 +405,55 @@ private:
         if (right != rightText_) { rightText_ = right; rightLabels_.text(right.c_str()); }
         operational_->UpdateLabels(std::string("Acquisition: ") + Acquisition[v.acquisition],
             WrappedCaption(v.texts[5]));
-        std::array<std::string, 2> settings, styles;
-        size_t index = 0, column = 0;
-        auto heading = [&](const char* text) {
-            settings[column] += text;
-            styles[column].append(std::char_traits<char>::length(text), 'A');
-        };
-        auto row = [&](const char* name, const std::string& value, bool available) {
-            std::string line = name;
-            if (line.size() < NameColumns) line.append(NameColumns-line.size(), ' ');
-            line += value + (available ? "" : "  [unavailable]");
-            recent_.Observe(index, line, baseline, now);
-            settings[column] += line + '\n';
-            styles[column].append(line.size(), recent_.Bold(index) ? 'B' : 'A');
-            styles[column] += 'A';
-            ++index;
-        };
-        auto check = [&](size_t i) { row(Checks[i], v.checks[i].checked ? "On" : "Off", v.checks[i].available); };
-        auto choice = [&](size_t i, const char* name, const std::string& value) {
-            row(name, v.choices[i].index < 0 ? "(none)" : value, v.choices[i].available);
-        };
-        heading("NVIDIA Reflex\n");
-        for (size_t i = 0; i < 4; ++i) check(i);
-        const int refreshIndex = v.choices[0].index;
-        const uint32_t hz = refreshIndex < 0 ? 0 : v.refreshChoices[static_cast<size_t>(refreshIndex)];
-        choice(0, "Refresh preset", hz ? std::to_string(hz) + " Hz" : "Custom");
-        row("FPS edit text", v.texts[0], v.fpsAvailable);
-        heading("\nDXGI Presentation\n");
-        for (size_t i = 18; i < 23; ++i) check(i);
-        choice(3, "SyncInterval", std::to_string(v.choices[3].index));
-        heading("\nController\n");
-        choice(4, "Capture Mode", v.choices[4].index < 0 ? "" : Capture[v.choices[4].index]);
-        check(23);
-
-        column = 1;
-        heading("DLSS Frame Generation\n");
-        for (size_t i = 4; i < 18; ++i) check(i);
-        choice(1, "FG multiplier", std::to_string(v.choices[1].index + 2) + "X");
-        choice(2, "FG Off mode", v.choices[2].index < 0 ? "" : OffMode[v.choices[2].index]);
-        for (size_t i = 0; i < columns_.size(); ++i)
-            ApplySettings(columns_[i], settings[i], styles[i]);
+        for (size_t panel = 0; panel < Ui::GroupCount; ++panel) {
+            std::string settings, styles;
+            const auto& group = Ui::Groups[panel];
+            for (size_t i = 0; i < group.count; ++i) {
+                const auto field = group.fields[i];
+                const auto index = Ui::Index(field);
+                const auto& description = Ui::Describe(field);
+                bool available = false;
+                std::string value;
+                if (index < Ui::CheckCount) {
+                    const auto& check = v.checks[index];
+                    available = check.available;
+                    value = description.radio ? (check.checked ? "Selected" : "Not selected") :
+                        (check.checked ? Ui::On.text : Ui::Off.text);
+                } else if (field == Ui::Field::Fps) {
+                    available = v.fpsAvailable;
+                    value = v.texts[0];
+                } else {
+                    const auto& choice = v.choices[index - Ui::CheckCount];
+                    available = choice.available;
+                    const int selected = choice.index;
+                    if (selected < 0) {
+                        value = "(none)";
+                    } else {
+                        switch (field) {
+                        case Ui::Field::Refresh: {
+                            const auto hz = v.refreshChoices[static_cast<size_t>(selected)];
+                            value = hz ? std::to_string(hz) + " Hz" : Ui::Custom.text;
+                            break;
+                        }
+                        case Ui::Field::Multiplier: value = Ui::Multipliers[selected].text; break;
+                        case Ui::Field::FgOffMode: value = Ui::FgOffModes[selected].text; break;
+                        case Ui::Field::SyncInterval: value = Ui::SyncIntervals[selected].text; break;
+                        case Ui::Field::CaptureMode: value = Ui::CaptureModes[selected].text; break;
+                        default: break;
+                        }
+                    }
+                }
+                std::string line = description.indent ? "    " : "";
+                line += description.caption.text;
+                if (line.size() < NameColumns) line.append(NameColumns - line.size(), ' ');
+                line += value + (available ? "" : "  [unavailable]");
+                recent_.Observe(index, line, baseline, now);
+                if (i) { settings += '\n'; styles += 'A'; }
+                settings += line;
+                styles.append(line.size(), recent_.Bold(index) ? 'B' : 'A');
+            }
+            ApplySettings(panels_[panel], settings, styles);
+        }
     }
     static void Tick(void* data) {
         auto& self = *static_cast<ClientWindow*>(data);

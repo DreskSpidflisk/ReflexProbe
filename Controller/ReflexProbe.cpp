@@ -1,5 +1,6 @@
 #include "ControllerInternal.h"
 #include "ResourceIds.h"
+#include "../Common/ControlDescriptions.h"
 #include "../Common/Version.h"
 #ifdef REFLEXPROBE_REMOTE
 #include "RemoteListener.h"
@@ -20,6 +21,7 @@ namespace ReflexProbeController {
 constexpr wchar_t kWindowClass[] = L"ReflexProbeControlWindow";
 
 AppState g_app;
+namespace Ui = ReflexProbeUi;
 
 constexpr int kBrowseWidth = 96;
 constexpr int kAcquisitionButtonWidth = 116;
@@ -126,7 +128,7 @@ LRESULT AddReflexRefreshChoice(uint32_t refreshHz)
     if (refreshHz)
         swprintf_s(label, L"%u Hz", refreshHz);
     else
-        wcscpy_s(label, L"Custom");
+        wcscpy_s(label, Ui::Custom.wide);
 
     const LRESULT index = SendMessageW(g_app.overrideRefreshChoice, CB_ADDSTRING, 0,
         reinterpret_cast<LPARAM>(label));
@@ -1646,7 +1648,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
         SetChildFont(g_app.reflexGroup, font);
 
-        g_app.reflexProbing = CreateWindowExW(0, L"BUTTON", L"Enable Reflex Probing",
+        g_app.reflexProbing = CreateWindowExW(0, L"BUTTON", Ui::ReflexProbing.wide,
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_REFLEX_PROBING),
             g_app.instance, nullptr);
@@ -1658,16 +1660,16 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
         SetChildFont(g_app.fgGroup, font);
 
-        g_app.fgProbing = CreateWindowExW(0, L"BUTTON", L"Enable DLSS Frame Generation Probing",
+        g_app.fgProbing = CreateWindowExW(0, L"BUTTON", Ui::FgProbing.wide,
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_PROBING),
             g_app.instance, nullptr);
         SetChildFont(g_app.fgProbing, font);
-        g_app.fgInputTrace = CreateWindowExW(0, L"BUTTON", L"FG Input Tracing",
+        g_app.fgInputTrace = CreateWindowExW(0, L"BUTTON", Ui::InputTrace.wide,
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_INPUT_TRACE), g_app.instance, nullptr);
         SetChildFont(g_app.fgInputTrace, font);
-        g_app.fgSyntheticInputs = CreateWindowExW(0, L"BUTTON", L"Synthetic FG Inputs",
+        g_app.fgSyntheticInputs = CreateWindowExW(0, L"BUTTON", Ui::Synthetic.wide,
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_SYNTHETIC_INPUTS),
             g_app.instance, nullptr);
@@ -1678,13 +1680,13 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
         SetChildFont(g_app.presentationGroup, font);
         g_app.presentationProbing = CreateWindowExW(0, L"BUTTON",
-            L"Enable Presentation Probing (DXGI)",
+            Ui::PresentationProbing.wide,
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_PRESENTATION_PROBING),
             g_app.instance, nullptr);
         SetChildFont(g_app.presentationProbing, font);
 
-        g_app.presentationSyncOverride = CreateWindowExW(0, L"BUTTON", L"Override SyncInterval",
+        g_app.presentationSyncOverride = CreateWindowExW(0, L"BUTTON", Ui::SyncOverride.wide,
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_PRESENTATION_SYNC_OVERRIDE),
             g_app.instance, nullptr);
@@ -1694,32 +1696,31 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_PRESENTATION_SYNC_CHOICE),
             g_app.instance, nullptr);
         SetChildFont(g_app.presentationSyncChoice, font);
-        constexpr const wchar_t* kSyncIntervals[] = { L"0", L"1", L"2", L"3", L"4" };
-        for (const wchar_t* text : kSyncIntervals)
+        for (const auto& caption : Ui::SyncIntervals)
             SendMessageW(g_app.presentationSyncChoice, CB_ADDSTRING, 0,
-                reinterpret_cast<LPARAM>(text));
+                reinterpret_cast<LPARAM>(caption.wide));
         SendMessageW(g_app.presentationSyncChoice, CB_SETCURSEL, 0, 0);
 
         g_app.presentationTearingOverride = CreateWindowExW(0, L"BUTTON",
-            L"Override ALLOW_TEARING",
+            Ui::TearingOverride.wide,
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_PRESENTATION_TEARING_OVERRIDE),
             g_app.instance, nullptr);
         SetChildFont(g_app.presentationTearingOverride, font);
-        g_app.presentationTearingOff = CreateWindowExW(0, L"BUTTON", L"Off",
+        g_app.presentationTearingOff = CreateWindowExW(0, L"BUTTON", Ui::Off.wide,
             WS_CHILD | WS_VISIBLE | WS_GROUP | BS_AUTORADIOBUTTON,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_PRESENTATION_TEARING_OFF),
             g_app.instance, nullptr);
         SetChildFont(g_app.presentationTearingOff, font);
         Button_SetCheck(g_app.presentationTearingOff, BST_CHECKED);
-        g_app.presentationTearingOn = CreateWindowExW(0, L"BUTTON", L"On",
+        g_app.presentationTearingOn = CreateWindowExW(0, L"BUTTON", Ui::On.wide,
             WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_PRESENTATION_TEARING_ON),
             g_app.instance, nullptr);
         SetChildFont(g_app.presentationTearingOn, font);
 
         g_app.fgForceAutoOn = CreateWindowExW(0, L"BUTTON",
-            L"Force Auto to On",
+            Ui::ForceAuto.wide,
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_FORCE_AUTO_ON),
             g_app.instance, nullptr);
@@ -1727,7 +1728,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         Button_SetCheck(g_app.fgForceAutoOn, BST_CHECKED);
 
         g_app.fgMultiplierOverride = CreateWindowExW(0, L"BUTTON",
-            L"Override FG Multiplier",
+            Ui::MultiplierOverride.wide,
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_MULTIPLIER_OVERRIDE),
             g_app.instance, nullptr);
@@ -1738,20 +1739,13 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_MULTIPLIER_CHOICE),
             g_app.instance, nullptr);
         SetChildFont(g_app.fgMultiplierChoice, font);
-        SendMessageW(g_app.fgMultiplierChoice, CB_ADDSTRING, 0,
-            reinterpret_cast<LPARAM>(L"2X"));
-        SendMessageW(g_app.fgMultiplierChoice, CB_ADDSTRING, 0,
-            reinterpret_cast<LPARAM>(L"3X"));
-        SendMessageW(g_app.fgMultiplierChoice, CB_ADDSTRING, 0,
-            reinterpret_cast<LPARAM>(L"4X"));
-        SendMessageW(g_app.fgMultiplierChoice, CB_ADDSTRING, 0,
-            reinterpret_cast<LPARAM>(L"5X"));
-        SendMessageW(g_app.fgMultiplierChoice, CB_ADDSTRING, 0,
-            reinterpret_cast<LPARAM>(L"6X"));
+        for (const auto& caption : Ui::Multipliers)
+            SendMessageW(g_app.fgMultiplierChoice, CB_ADDSTRING, 0,
+                reinterpret_cast<LPARAM>(caption.wide));
         SendMessageW(g_app.fgMultiplierChoice, CB_SETCURSEL, 0, 0);
 
         g_app.fgOverrideOffAfterOn = CreateWindowExW(0, L"BUTTON",
-            L"Override FG Off",
+            Ui::FgOffOverride.wide,
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_OVERRIDE_OFF_AFTER_ON),
             g_app.instance, nullptr);
@@ -1763,35 +1757,34 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_OFF_MODE_CHOICE),
             g_app.instance, nullptr);
         SetChildFont(g_app.fgOffModeChoice, font);
-        SendMessageW(g_app.fgOffModeChoice, CB_ADDSTRING, 0,
-            reinterpret_cast<LPARAM>(L"After Success"));
-        SendMessageW(g_app.fgOffModeChoice, CB_ADDSTRING, 0,
-            reinterpret_cast<LPARAM>(L"Always"));
+        for (const auto& caption : Ui::FgOffModes)
+            SendMessageW(g_app.fgOffModeChoice, CB_ADDSTRING, 0,
+                reinterpret_cast<LPARAM>(caption.wide));
         SendMessageW(g_app.fgOffModeChoice, CB_SETCURSEL, 0, 0);
 
         g_app.fgMenuOverride = CreateWindowExW(0, L"BUTTON",
-            L"Override Menu Detection",
+            Ui::MenuOverride.wide,
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_MENU_OVERRIDE),
             g_app.instance, nullptr);
         SetChildFont(g_app.fgMenuOverride, font);
         Button_SetCheck(g_app.fgMenuOverride, BST_CHECKED);
 
-        g_app.fgMenuOff = CreateWindowExW(0, L"BUTTON", L"Off",
+        g_app.fgMenuOff = CreateWindowExW(0, L"BUTTON", Ui::Off.wide,
             WS_CHILD | WS_VISIBLE | WS_GROUP | BS_AUTORADIOBUTTON,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_MENU_OFF),
             g_app.instance, nullptr);
         SetChildFont(g_app.fgMenuOff, font);
         Button_SetCheck(g_app.fgMenuOff, BST_CHECKED);
 
-        g_app.fgMenuOn = CreateWindowExW(0, L"BUTTON", L"On",
+        g_app.fgMenuOn = CreateWindowExW(0, L"BUTTON", Ui::On.wide,
             WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_MENU_ON),
             g_app.instance, nullptr);
         SetChildFont(g_app.fgMenuOn, font);
 
         g_app.fgRetentionOverride = CreateWindowExW(0, L"BUTTON",
-            L"Override FG Resource Retention",
+            Ui::RetentionOverride.wide,
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_RETENTION_OVERRIDE),
             g_app.instance, nullptr);
@@ -1800,13 +1793,13 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 
         // Independent radio group: On is the default selection.
         // The override applies only when FG probing is enabled.
-        g_app.fgRetentionOff = CreateWindowExW(0, L"BUTTON", L"Off",
+        g_app.fgRetentionOff = CreateWindowExW(0, L"BUTTON", Ui::Off.wide,
             WS_CHILD | WS_VISIBLE | WS_GROUP | BS_AUTORADIOBUTTON,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_RETENTION_OFF),
             g_app.instance, nullptr);
         SetChildFont(g_app.fgRetentionOff, font);
 
-        g_app.fgRetentionOn = CreateWindowExW(0, L"BUTTON", L"On",
+        g_app.fgRetentionOn = CreateWindowExW(0, L"BUTTON", Ui::On.wide,
             WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_RETENTION_ON),
             g_app.instance, nullptr);
@@ -1814,21 +1807,21 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         Button_SetCheck(g_app.fgRetentionOn, BST_CHECKED);
 
         g_app.fgGetState = CreateWindowExW(0, L"BUTTON",
-            L"Intercept FG GetState Calls",
+            Ui::GetState.wide,
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX | WS_GROUP,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_WRAP_GET_STATE),
             g_app.instance, nullptr);
         SetChildFont(g_app.fgGetState, font);
 
         g_app.fgDetailedDiagnosticsControl = CreateWindowExW(0, L"BUTTON",
-            L"Detailed FG Diagnostics",
+            Ui::Diagnostics.wide,
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window,
             reinterpret_cast<HMENU>(IDC_FG_DETAILED_DIAGNOSTICS),
             g_app.instance, nullptr);
         SetChildFont(g_app.fgDetailedDiagnosticsControl, font);
 
-        g_app.overrideEnable = CreateWindowExW(0, L"BUTTON", L"Override Reflex Frame Limit",
+        g_app.overrideEnable = CreateWindowExW(0, L"BUTTON", Ui::ReflexLimit.wide,
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_OVERRIDE_ENABLE), g_app.instance, nullptr);
         SetChildFont(g_app.overrideEnable, font);
@@ -1846,17 +1839,17 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         SetChildFont(g_app.overrideFps, font);
         EnableWindow(g_app.overrideFps, FALSE);
 
-        g_app.fpsLabel = CreateWindowExW(0, L"STATIC", L"FPS",
+        g_app.fpsLabel = CreateWindowExW(0, L"STATIC", Ui::Fps.wide,
             WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
         SetChildFont(g_app.fpsLabel, font);
 
-        g_app.forceBoost = CreateWindowExW(0, L"BUTTON", L"Force Boost When Reflex On",
+        g_app.forceBoost = CreateWindowExW(0, L"BUTTON", Ui::ForceBoost.wide,
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FORCE_BOOST), g_app.instance, nullptr);
         SetChildFont(g_app.forceBoost, font);
         Button_SetCheck(g_app.forceBoost, BST_CHECKED);
 
-        g_app.countReflexSleep = CreateWindowExW(0, L"BUTTON", L"Count Reflex Sleep Calls",
+        g_app.countReflexSleep = CreateWindowExW(0, L"BUTTON", Ui::CountSleep.wide,
             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_COUNT_REFLEX_SLEEP), g_app.instance, nullptr);
         SetChildFont(g_app.countReflexSleep, font);
@@ -1871,7 +1864,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_WATCH), g_app.instance, nullptr);
         SetChildFont(g_app.watch, font);
 
-        g_app.enableHotkeys = CreateWindowExW(0, L"BUTTON", L"Enable Hotkeys",
+        g_app.enableHotkeys = CreateWindowExW(0, L"BUTTON", Ui::Hotkeys.wide,
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_ENABLE_HOTKEYS),
             g_app.instance, nullptr);
@@ -1940,7 +1933,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         SendMessageW(g_app.statusZoom, CB_SETCURSEL,
             (g_app.statusZoomPercent - kMinStatusZoom) / kStatusZoomStep, 0);
 
-        g_app.captureModeLabel = CreateWindowExW(0, L"STATIC", L"Capture Mode:",
+        g_app.captureModeLabel = CreateWindowExW(0, L"STATIC", Ui::CaptureMode.wide,
             WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
         SetChildFont(g_app.captureModeLabel, font);
 
@@ -1948,9 +1941,9 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_CAPTURE_MODE), g_app.instance, nullptr);
         SetChildFont(g_app.captureModeChoice, font);
-        SendMessageW(g_app.captureModeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"State Changes"));
-        SendMessageW(g_app.captureModeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Raw Debug"));
-        SendMessageW(g_app.captureModeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Bootstrap Only"));
+        for (const auto& caption : Ui::CaptureModes)
+            SendMessageW(g_app.captureModeChoice, CB_ADDSTRING, 0,
+                reinterpret_cast<LPARAM>(caption.wide));
         SetCaptureSelection(CaptureModeStateChanges);
 
         g_app.clearHistory = CreateWindowExW(0, L"BUTTON", L"Clear",
@@ -2262,6 +2255,155 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 
 // Escape is a local controller shortcut, not a global hotkey. Defer to
 // controls and native UI interactions which may need to consume Escape.
+bool HandleControllerNavigation(HWND window, const MSG& message)
+{
+    if (message.message != WM_KEYDOWN ||
+        (message.wParam != VK_TAB && message.wParam != VK_LEFT &&
+         message.wParam != VK_RIGHT && message.wParam != VK_UP &&
+         message.wParam != VK_DOWN) ||
+        GetForegroundWindow() != window || !IsWindowEnabled(window) ||
+        (GetKeyState(VK_CONTROL) & 0x8000) || (GetKeyState(VK_MENU) & 0x8000))
+        return false;
+    GUITHREADINFO gui{};
+    gui.cbSize = sizeof(gui);
+    if (!GetGUIThreadInfo(GetCurrentThreadId(), &gui) ||
+        gui.hwndActive != window || gui.hwndCapture ||
+        (gui.flags & (GUI_INMENUMODE | GUI_SYSTEMMENUMODE |
+                      GUI_POPUPMENUMODE | GUI_INMOVESIZE)))
+        return false;
+    const HWND focus = gui.hwndFocus;
+    if (!focus || message.hwnd != focus ||
+        (focus != window && !IsChild(window, focus)))
+        return false;
+
+    const HWND radioPairs[][2] = {
+        {g_app.fgMenuOff, g_app.fgMenuOn},
+        {g_app.fgRetentionOff, g_app.fgRetentionOn},
+        {g_app.presentationTearingOff, g_app.presentationTearingOn}
+    };
+    auto isRadio = [&](HWND child) {
+        for (const auto& pair : radioPairs)
+            if (child == pair[0] || child == pair[1]) return true;
+        return false;
+    };
+    auto focusWithoutRadioClick = [&](HWND child) {
+        // BS_AUTORADIOBUTTON may generate a click merely on receiving
+        // focus. Tab navigation must not apply a policy change.
+        if (isRadio(child))
+            SendMessageW(child, BM_SETDONTCLICK, TRUE, 0);
+        SetFocus(child);
+        if (isRadio(child))
+            SendMessageW(child, BM_SETDONTCLICK, FALSE, 0);
+    };
+
+    if (message.wParam != VK_TAB) {
+        if (GetKeyState(VK_SHIFT) & 0x8000)
+            return false;
+        for (const auto& pair : radioPairs) {
+            if (focus != pair[0] && focus != pair[1])
+                continue;
+            // A two-member radio group wraps in either direction.
+            const HWND target = focus == pair[0] ? pair[1] : pair[0];
+            if (target && IsWindowVisible(target) && IsWindowEnabled(target)) {
+                focusWithoutRadioClick(target);
+                if (Button_GetCheck(target) != BST_CHECKED)
+                    SendMessageW(target, BM_CLICK, 0, 0);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    // Preserve native navigation of an open dropdown.
+    const HWND combos[] = {g_app.overrideRefreshChoice, g_app.fgMultiplierChoice,
+        g_app.fgOffModeChoice, g_app.presentationSyncChoice,
+        g_app.captureModeChoice, g_app.statusZoom};
+    for (HWND combo : combos)
+        if (combo && SendMessageW(combo, CB_GETDROPPEDSTATE, 0, 0))
+            return false;
+
+    constexpr int ids[] = {
+        IDC_REFLEX_PROBING,
+        IDC_OVERRIDE_ENABLE,
+        IDC_FORCE_BOOST,
+        IDC_COUNT_REFLEX_SLEEP,
+        IDC_FG_PROBING,
+        IDC_FG_FORCE_AUTO_ON,
+        IDC_FG_MULTIPLIER_OVERRIDE,
+        IDC_FG_OVERRIDE_OFF_AFTER_ON,
+        IDC_FG_MENU_OVERRIDE,
+        IDC_FG_MENU_OFF,
+        IDC_FG_MENU_ON,
+        IDC_FG_RETENTION_OVERRIDE,
+        IDC_FG_RETENTION_OFF,
+        IDC_FG_RETENTION_ON,
+        IDC_FG_WRAP_GET_STATE,
+        IDC_FG_INPUT_TRACE,
+        IDC_FG_SYNTHETIC_INPUTS,
+        IDC_FG_DETAILED_DIAGNOSTICS,
+        IDC_PRESENTATION_PROBING,
+        IDC_PRESENTATION_SYNC_OVERRIDE,
+        IDC_PRESENTATION_TEARING_OVERRIDE,
+        IDC_PRESENTATION_TEARING_OFF,
+        IDC_PRESENTATION_TEARING_ON,
+        IDC_ENABLE_HOTKEYS,
+        IDC_OVERRIDE_REFRESH_CHOICE,
+        IDC_FG_MULTIPLIER_CHOICE,
+        IDC_FG_OFF_MODE_CHOICE,
+        IDC_PRESENTATION_SYNC_CHOICE,
+        IDC_CAPTURE_MODE,
+        IDC_OVERRIDE_FPS,
+    };
+    static_assert(_countof(ids) == Ui::FieldCount);
+    HWND stops[Ui::FieldCount + 16]{};
+    size_t count = 0;
+    auto add = [&](HWND child) { if (child) stops[count++] = child; };
+    add(g_app.listeningMode);
+#ifdef REFLEXPROBE_REMOTE
+    add(g_app.remoteAction);
+#endif
+    add(g_app.enableHotkeys);
+    add(g_app.gamePath);
+    add(g_app.browse);
+    add(g_app.arguments);
+    // The native controller is stacked; the client is column-major.
+    // Within each group both use exactly the same explicit field order.
+    const size_t nativeGroups[] = {0, 3, 1};
+    for (size_t index : nativeGroups) {
+        const auto& group = Ui::Groups[index];
+        for (size_t i = 0; i < group.count; ++i)
+            add(GetDlgItem(window, ids[Ui::Index(group.fields[i])]));
+    }
+    add(g_app.launch);
+    add(g_app.watch);
+    add(g_app.wrappedInventory);
+    add(g_app.statusZoom);
+    add(g_app.captureModeChoice);
+    add(g_app.clearHistory);
+    add(g_app.wordWrap);
+    add(g_app.status);
+    if (!count) return false;
+    size_t current = count;
+    for (size_t i = 0; i < count; ++i) {
+        if (stops[i] == focus || IsChild(stops[i], focus)) {
+            current = i;
+            break;
+        }
+    }
+    const bool reverse = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    size_t next = current == count ? (reverse ? 0 : count - 1) : current;
+    for (size_t i = 0; i < count; ++i) {
+        next = reverse ? (next + count - 1) % count : (next + 1) % count;
+        const HWND child = stops[next];
+        if (IsWindowVisible(child) && IsWindowEnabled(child) &&
+            (!isRadio(child) || Button_GetCheck(child) == BST_CHECKED)) {
+            focusWithoutRadioClick(child);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool ShouldCloseOnEscape(HWND window, const MSG& message)
 {
     if (message.message != WM_KEYDOWN || message.wParam != VK_ESCAPE ||
@@ -2369,6 +2511,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
         if (message.message == WM_MOUSEWHEEL &&
             HandleStatusZoomWheel(message.wParam, message.lParam))
+            continue;
+        if (HandleControllerNavigation(window, message))
             continue;
         if (ShouldCloseOnEscape(window, message)) {
             SendMessageW(window, WM_CLOSE, 0, 0);
