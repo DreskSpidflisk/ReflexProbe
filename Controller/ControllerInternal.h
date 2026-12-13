@@ -378,7 +378,8 @@ void FreeRawDebugBuffer();
 void ClearCaptureHistory();
 void SetCaptureSelection(CaptureMode mode);
 bool SetCaptureMode(CaptureMode mode);
-void SetFgDetailedDiagnostics(bool detailed);
+// Controller-thread capture operations; keep display controls synchronized.
+bool SetFgDetailedDiagnostics(bool detailed);
 void ResetCurrentEffectiveState();
 void UpdateWrappedInventoryLabel();
 void UpdateSyntheticStatusLabel();

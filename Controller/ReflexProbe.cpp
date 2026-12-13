@@ -1900,12 +1900,9 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             }
             return 0;
         case IDC_FG_DETAILED_DIAGNOSTICS:
-            if (HIWORD(wParam) == BN_CLICKED) {
-                // Drain already-published events under the preceding display policy.
-                PollSharedState();
+            if (HIWORD(wParam) == BN_CLICKED)
                 SetFgDetailedDiagnostics(
                     Button_GetCheck(g_app.fgDetailedDiagnosticsControl) == BST_CHECKED);
-            }
             return 0;
         case IDC_PRESENTATION_SYNC_CHOICE:
             if (HIWORD(wParam) == CBN_SELCHANGE)

@@ -664,17 +664,28 @@ void FinishFgDisplayIntervals(LONGLONG eventQpc, bool includeGetState)
     }
 }
 
-void SetFgDetailedDiagnostics(bool detailed)
+bool SetFgDetailedDiagnostics(bool detailed)
 {
+    // Only State Changes exposes this preference. Leave its saved value
+    // intact while the checkbox is unavailable.
+    if (!g_app.fgDetailedDiagnosticsControl ||
+        !IsWindowEnabled(g_app.fgDetailedDiagnosticsControl))
+        return false;
+
+    // Drain already-published events under the preceding display policy.
+    // A final drain may also run target cleanup and refresh the controls.
+    PollSharedState();
+    if (!IsWindowEnabled(g_app.fgDetailedDiagnosticsControl))
+        return false;
+    Button_SetCheck(g_app.fgDetailedDiagnosticsControl,
+        detailed ? BST_CHECKED : BST_UNCHECKED);
     if (g_app.fgDetailedDiagnostics == detailed)
-        return;
+        return true;
     LARGE_INTEGER qpc{};
     QueryPerformanceCounter(&qpc);
     if (g_app.captureMode == CaptureModeStateChanges)
         FinishFgDisplayIntervals(qpc.QuadPart, false);
     g_app.fgDetailedDiagnostics = detailed;
-    if (g_app.captureMode == CaptureModeBootstrapOnly)
-        return;
     AppendStatusLineAtQpc(detailed
         ? L"Detailed FG diagnostics enabled."
         : L"Detailed FG diagnostics disabled; normal FG SetOptions view active.",
@@ -685,6 +696,7 @@ void SetFgDetailedDiagnostics(bool detailed)
                 AppendFgSnapshot(g_app.fgRuns[i], qpc.QuadPart);
         }
     }
+    return true;
 }
 
 bool SameVisibleFgSetOptions(const CapturedReflexEvent& a, const CapturedReflexEvent& b)
@@ -1153,6 +1165,16 @@ void SetCaptureSelection(CaptureMode mode)
 
 bool SetCaptureMode(CaptureMode mode)
 {
+    switch (mode) {
+    case CaptureModeStateChanges:
+    case CaptureModeRawDebug:
+    case CaptureModeBootstrapOnly:
+        break;
+    default:
+        SetCaptureSelection(g_app.captureMode);
+        return false;
+    }
+
     if (mode == g_app.captureMode) {
         SetCaptureSelection(mode);
         return true;
