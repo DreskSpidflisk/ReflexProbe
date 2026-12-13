@@ -1,7 +1,8 @@
 # ReflexProbe Remote
 
-**Status:** development branch, initial controller preparation. No remote
-client or network listener is implemented yet.
+**Status:** development branch, initial read-only loopback listener and
+protocol inspector. Controller networking is opt-in and not yet validated
+on Windows. The FLTK client is not implemented yet.
 
 ReflexProbe Remote (RPR) is an optional companion to the existing
 standalone ReflexProbe controller. The intended executable is
@@ -59,8 +60,9 @@ setting. Slow consumers must not stall the controller.
 6. Evaluate live log delivery, multiple connections and optional
    stream integration after the core interface is validated.
 
-Protocol encoding, authentication, dependency packaging, and measured
-resource budgets are not yet finalized. No internet-facing listener
+The initial protocol is described in [Protocol.md](Protocol.md).
+Authentication, dependency packaging, and measured resource budgets are
+not yet finalized. No internet-facing listener
 or remote process acquisition is part of the initial milestone.
 
 ## First validation checkpoint
@@ -72,3 +74,33 @@ restoration after leaving State Changes. Check that existing operational
 labels update independently of capture mode. Check behavior both idle
 and with a target, including target exit during a capture preference
 change. No client executable is expected at this stage.
+
+## Initial listener checkpoint
+
+From a Visual Studio Developer Command Prompt, build the solution with
+the remote option explicitly enabled:
+
+    msbuild ReflexProbe.sln /t:Rebuild /p:Configuration=Release /p:Platform=x64 /p:ReflexProbeRemote=true
+
+The ordinary build leaves the option false. Use Rebuild when switching
+the property, since the output paths are shared.
+
+The enabled controller has a Listening Mode checkbox next to the Game
+Executable caption. It starts unchecked and binds only to 127.0.0.1:52191
+when enabled. The existing 50 ms timer is retained while listening,
+including idle. No network worker or second timer is added. Unchecking
+closes the listener and peer, releases Winsock, and restores the normal
+idle timer behavior. It does not stop an active target.
+
+The development-only Python 3 inspector uses only the standard library;
+Python is not a controller or eventual GUI runtime dependency. Run from
+the repository root, on the **same Windows machine** as the controller:
+
+    python Remote/inspect_state.py --self-test
+    python Remote/inspect_state.py
+
+The inspector prints one JSON line per binary snapshot for easy inspection
+(JSON is not the network format). It sends no application data. Test idle
+configuration changes, acquisition state, disconnect/reconnect, and
+Listening Mode off. Unchanged state should produce no extra lines.
+The final FLTK/C++ client and non-loopback access remain future work.

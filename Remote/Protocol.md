@@ -1,0 +1,89 @@
+# ReflexProbe Remote protocol v1 (development)
+
+This is an independent versioned protocol, not the controller/DLL IPC
+protocol. It is currently observation-only. The server binds IPv4 TCP
+127.0.0.1:52191 exclusively, only when Listening Mode is checked. One
+client is accepted; additional clients are closed. There is no LAN
+exposure or authentication in this milestone. Other local processes can
+connect. No client application data is accepted; sending any bytes or
+closing the connection causes the server to disconnect that peer.
+Do not publish or forward this development endpoint.
+
+## Framing
+
+TCP is a byte stream; reads and writes can be fragmented or coalesced.
+All integers are unsigned, little-endian, and explicitly serialized.
+The fixed 12-byte header is:
+
+| Offset | Size | Field |
+| --- | ---: | --- |
+| 0 | 4 | ASCII magic RPR1 |
+| 4 | 2 | Protocol version (1) |
+| 6 | 2 | Message type (1 = complete controller snapshot) |
+| 8 | 4 | Payload length in bytes, 1–4096 |
+
+The receiver must reject unsupported versions/types, invalid lengths,
+truncated frames, malformed UTF-8 and malformed snapshot fields.
+There is no client hello in this read-only version: compatibility is
+checked by the receiving client on the initial frame. A future protocol
+with client requests will need negotiation and authorization.
+
+## Snapshot payload
+
+Fields follow each other without padding, in the exact order below.
+
+1. Acquisition state: u8 (0 Idle, 1 Watching, 2 Active).
+2. Twenty-four checkbox bytes, each containing bit 0 = checked and
+   bit 1 = available; all remaining bits zero. Order:
+
+       reflexProbing, overrideEnable, forceBoost, countReflexSleep,
+       fgProbing, fgForceAutoOn, fgMultiplierOverride, fgOverrideOff,
+       fgMenuOverride, fgMenuOff, fgMenuOn, fgRetentionOverride,
+       fgRetentionOff, fgRetentionOn, fgGetState, fgInputTrace,
+       fgSyntheticInputs, fgDetailedDiagnostics, presentationProbing,
+       presentationSyncOverride, presentationTearingOverride,
+       presentationTearingOff, presentationTearingOn, enableHotkeys
+
+3. Five choices, each a u8 selected index (255 = no selection) followed
+   by a u8 availability boolean (0 or 1). Order:
+
+       overrideRefreshChoice, fgMultiplierChoice, fgOffModeChoice,
+       presentationSyncChoice, captureMode
+
+   FG multiplier index 0 corresponds to 2X; capture mode indices are
+   State Changes, Raw Debug, Bootstrap Only. Refresh choice indices
+   refer to the list below. Off-mode and presentation choices use their
+   existing local UI order.
+4. u32 overrideRefreshHz (0 = Custom).
+5. u8 refreshChoiceCount (0–11), then that many u32 refresh choices,
+   in displayed order (0 = Custom).
+6. u8 overrideFpsAvailable (0 or 1).
+7. Six UTF-8 strings, each preceded by its u16 **byte** length, with no
+   terminating NUL. An empty string has length zero. Order:
+
+       overrideFps, reflexLabel, fgLabel, presentLabel,
+       syntheticLabel, wrappedLabel
+
+The FPS string is visible edit text, not necessarily a committed policy.
+Checkboxes include their actual forced/disabled state. Operational labels
+are the actual controller strings, not independently inferred state.
+No process identifiers, paths, executable arguments or log history are
+included. This is not a native C++ structure or a generic RPC format.
+
+## Delivery
+
+The controller sends an initial snapshot and then complete snapshots
+only when the serialized representation differs. It samples with the
+existing nominal 50 ms controller timer while Listening Mode is on,
+including idle; no snapshot is encoded without a connected peer.
+
+Network operations are nonblocking and bounded to at most one accept,
+one receive probe and one send per tick. No worker thread is created.
+One fixed-size packet is retained for comparison and partial writes.
+While it is pending, newer state is not queued; the next complete
+snapshot reflects the latest state. A pending packet exceeding five
+seconds is abandoned by disconnecting the peer. TCP may buffer already
+accepted bytes in the OS. The client treats connection loss as stale
+state and must explicitly reconnect. No heartbeats or automatic
+reconnection are implemented in v1; an idle connection is not a guarantee
+that the remote application is responsive.
