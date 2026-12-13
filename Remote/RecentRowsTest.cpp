@@ -1,4 +1,5 @@
 #include "RecentRows.h"
+#include "Presentation.h"
 #include <cstdlib>
 #include <iostream>
 
@@ -29,6 +30,24 @@ int main()
         Ui::FrameGenerationFields[11] == Ui::Field::FgOffMode);
     Require(std::string(Ui::ForceAuto.text) == "Force Auto to On" &&
         std::wstring(Ui::ForceAuto.wide) == L"Force Auto to On");
+    namespace P = Rpr::Presentation;
+    Require(P::RowCount(0) == 6 && P::RowCount(1) == 5 &&
+        P::RowCount(2) == 2 && P::RowCount(3) == 14);
+    for (const auto& pair : P::RadioPairs) {
+        Require(P::DisplayField(pair.off) && !P::DisplayField(pair.on));
+        Require(P::FindRadio(pair.off) == &pair && P::FindRadio(pair.on) == &pair);
+    }
+    Require(std::string(P::RadioValue(true, false)) == "Off");
+    Require(std::string(P::RadioValue(false, true)) == "On");
+    Require(std::string(P::RadioValue(false, false)) == "(none)");
+    Require(std::string(P::RadioValue(true, true)) == "(invalid)");
+    Require(P::NameColumns(0) == P::NameColumns(1) &&
+        P::NameColumns(1) == P::NameColumns(2));
+    Require(P::FormatRow(3, Ui::Field::MenuOff, "Off", false).find("Menu Detection") != std::string::npos);
+    Require(P::FormatRow(3, Ui::Field::MenuOff, "Off", false).find("[unavailable]") != std::string::npos);
+    Require(P::MaximumOperationalHeight(650, 30, 480, 100, 180) == 140);
+    Require(P::MaximumOperationalHeight(500, 30, 480, 100, 180) == 100);
+    Require(P::MaximumOperationalHeight(1000, 30, 480, 100, 180) == 180);
     Rpr::RecentRows rows;
     const auto t = Rpr::RecentRows::Time{} + 10s;
     for (std::size_t i = 0; i < Rpr::RecentRows::Count; ++i) {

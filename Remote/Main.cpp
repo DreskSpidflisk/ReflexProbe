@@ -1,5 +1,6 @@
 #include "Connection.h"
 #include "RecentRows.h"
+#include "Presentation.h"
 #include "../Common/ControlDescriptions.h"
 #include <FL/Fl.H>
 #include <FL/Fl_Box.H>
@@ -15,6 +16,7 @@
 
 namespace {
 namespace Ui = ReflexProbeUi;
+namespace Presentation = Rpr::Presentation;
 constexpr const char* Acquisition[] = {"Idle", "Watching", "Active"};
 constexpr int Margin = 12, ColumnGap = 8, ContentTop = 44;
 constexpr int SettingFontSize = 13, OperationalFontSize = 14;
@@ -22,13 +24,13 @@ constexpr int PanelHeader = 22, PanelMinimum = 52;
 constexpr int SplitterHeight = 6, ConfigurationHeader = 24;
 constexpr int OperationalMinimum = 100;
 constexpr int LeftMinimum = 3 * PanelMinimum + 2 * ColumnGap;
-constexpr int NameColumns = static_cast<int>(Ui::NameColumns());
 static_assert(Ui::GroupCount == 4);
 
 struct InitialSize {
     int width;
     int height;
     int operationalHeight;
+    int operationalCeiling;
     std::array<int, Ui::GroupCount> panelHeights;
 };
 
@@ -36,27 +38,44 @@ InitialSize MeasureInitialSize()
 {
     int x = 0, y = 0, workWidth = 0, workHeight = 0;
     Fl::screen_work_area(x, y, workWidth, workHeight);
-    const std::string sample(NameColumns + 30, 'M');
-    fl_font(FL_COURIER, SettingFontSize);
-    const double regularWidth = fl_width(sample.c_str());
-    const int regularHeight = fl_height();
-    fl_font(FL_COURIER_BOLD, SettingFontSize);
-    const double boldWidth = fl_width(sample.c_str());
-    const int lineHeight = std::max(regularHeight, fl_height());
-    const int columnWidth = static_cast<int>(std::ceil(std::max(regularWidth, boldWidth))) +
+    const int lineHeight = std::max(fl_height(FL_COURIER, SettingFontSize),
+        fl_height(FL_COURIER_BOLD, SettingFontSize));
+    double widest = 0;
+    for (size_t panel = 0; panel < Ui::GroupCount; ++panel) {
+        const auto& group = Ui::Groups[panel];
+        for (size_t i = 0; i < group.count; ++i) {
+            const auto field = group.fields[i];
+            if (!Presentation::DisplayField(field)) continue;
+            const char* value = "(none)";
+            if (Presentation::FindRadio(field)) value = "(invalid)";
+            else if (field == Ui::Field::Refresh) value = "1000 Hz";
+            else if (field == Ui::Field::Fps) value = "10000.000";
+            else if (field == Ui::Field::FgOffMode) value = "After Success";
+            else if (field == Ui::Field::CaptureMode) value = "Bootstrap Only";
+            // Measure an ordinary longest row including disabled state,
+            // in both fonts. Exceptional longer values still wrap.
+            const auto sample = Presentation::FormatRow(panel, field, value, false);
+            for (auto font : {FL_COURIER, FL_COURIER_BOLD}) {
+                fl_font(font, SettingFontSize);
+                widest = std::max(widest, fl_width(sample.c_str()));
+            }
+        }
+    }
+    const int columnWidth = static_cast<int>(std::ceil(widest)) +
         Fl::scrollbar_size() + 16;
-    const int operationalHeight = std::max(OperationalMinimum,
-        50 + 3 * fl_height(FL_HELVETICA, OperationalFontSize) + 12);
+    const int opLineHeight = fl_height(FL_HELVETICA, OperationalFontSize);
+    const int operationalHeight = std::max(OperationalMinimum, 50 + 3 * opLineHeight + 12);
+    const int operationalCeiling = std::max(operationalHeight, 50 + 6 * opLineHeight + 12);
     std::array<int, Ui::GroupCount> heights{};
     for (size_t i = 0; i < heights.size(); ++i)
-        heights[i] = PanelHeader + static_cast<int>(Ui::Groups[i].count + 1) * lineHeight + 12;
+        heights[i] = PanelHeader + static_cast<int>(Presentation::RowCount(i) + 1) * lineHeight + 12;
     const int leftHeight = heights[0] + heights[1] + heights[2] + 2 * ColumnGap;
     const int desiredWidth = std::max(880, 2 * Margin + ColumnGap + 2 * columnWidth);
     const int desiredHeight = ContentTop + operationalHeight + SplitterHeight +
         ConfigurationHeader + std::max(leftHeight, heights[3]) + Margin;
     return {std::min(desiredWidth, std::max(740, workWidth - 40)),
         std::min(std::max(430, desiredHeight), std::max(430, workHeight - 64)),
-        operationalHeight, heights};
+        operationalHeight, operationalCeiling, heights};
 }
 
 std::string WrappedCaption(const std::string& text)
@@ -220,7 +239,7 @@ public:
         Fl_Text_Buffer& left, Fl_Text_Buffer& right,
         std::array<SettingsPanelData, Ui::GroupCount>& data)
         : Fl_Group(X, Y, W, H), preferredOpHeight_(initial.operationalHeight),
-          desired_(initial.panelHeights)
+          desired_(initial.panelHeights), operationalCeiling_(initial.operationalCeiling)
     {
         // Paint exposed background as well as children on every full redraw.
         box(FL_FLAT_BOX);
@@ -255,12 +274,20 @@ private:
     std::array<SettingsPanel*, Ui::GroupCount> panels_{};
     int preferredOpHeight_;
     std::array<int, Ui::GroupCount> desired_;
+    int operationalCeiling_;
+
+    int MaximumOp() const
+    {
+        const int complete = std::max(desired_[0] + desired_[1] + desired_[2] +
+            2 * ColumnGap, desired_[3]);
+        return Presentation::MaximumOperationalHeight(h(),
+            SplitterHeight + ConfigurationHeader, complete,
+            OperationalMinimum, operationalCeiling_);
+    }
 
     void Layout()
     {
-        const int maximumOp = std::max(OperationalMinimum,
-            h() - SplitterHeight - ConfigurationHeader - LeftMinimum);
-        const int op = std::clamp(preferredOpHeight_, OperationalMinimum, maximumOp);
+        const int op = std::clamp(preferredOpHeight_, OperationalMinimum, MaximumOp());
         operational_->resize(x(), y(), w(), op);
         splitter_->resize(x(), y() + op, w(), SplitterHeight);
         const int headingY = y() + op + SplitterHeight;
@@ -298,10 +325,8 @@ private:
     static void Drag(Fl_Widget* widget, void* data)
     {
         auto& self = *static_cast<BodyPane*>(data);
-        const int maximumOp = std::max(OperationalMinimum,
-            self.h() - SplitterHeight - ConfigurationHeader - LeftMinimum);
         const int requested = static_cast<Splitter*>(widget)->requested_y() - self.y();
-        const int next = std::clamp(requested, OperationalMinimum, maximumOp);
+        const int next = std::clamp(requested, OperationalMinimum, self.MaximumOp());
         if (next == self.operational_->h()) return;
         self.preferredOpHeight_ = next;
         self.Layout();
@@ -410,15 +435,19 @@ private:
             const auto& group = Ui::Groups[panel];
             for (size_t i = 0; i < group.count; ++i) {
                 const auto field = group.fields[i];
+                if (!Presentation::DisplayField(field)) continue;
                 const auto index = Ui::Index(field);
-                const auto& description = Ui::Describe(field);
                 bool available = false;
                 std::string value;
-                if (index < Ui::CheckCount) {
+                if (const auto* pair = Presentation::FindRadio(field)) {
+                    const auto& off = v.checks[Ui::Index(pair->off)];
+                    const auto& on = v.checks[Ui::Index(pair->on)];
+                    available = off.available && on.available;
+                    value = Presentation::RadioValue(off.checked, on.checked);
+                } else if (index < Ui::CheckCount) {
                     const auto& check = v.checks[index];
                     available = check.available;
-                    value = description.radio ? (check.checked ? "Selected" : "Not selected") :
-                        (check.checked ? Ui::On.text : Ui::Off.text);
+                    value = check.checked ? Ui::On.text : Ui::Off.text;
                 } else if (field == Ui::Field::Fps) {
                     available = v.fpsAvailable;
                     value = v.texts[0];
@@ -443,12 +472,9 @@ private:
                         }
                     }
                 }
-                std::string line = description.indent ? "    " : "";
-                line += description.caption.text;
-                if (line.size() < NameColumns) line.append(NameColumns - line.size(), ' ');
-                line += value + (available ? "" : "  [unavailable]");
+                const auto line = Presentation::FormatRow(panel, field, value, available);
                 recent_.Observe(index, line, baseline, now);
-                if (i) { settings += '\n'; styles += 'A'; }
+                if (!settings.empty()) { settings += '\n'; styles += 'A'; }
                 settings += line;
                 styles.append(line.size(), recent_.Bold(index) ? 'B' : 'A');
             }

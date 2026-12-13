@@ -182,21 +182,28 @@ Present/Synthetic FG Inputs on the right. Acquisition and wrapped-function
 count remain separate. Drag only the horizontal splitter between operational
 state and configuration. The body explicitly recomputes widget rectangles
 and repaints the window; no Fl_Tile intersections are used. Ordinary window
-growth retains the preferred operational height.
+growth retains the preferred operational height. The splitter uses only
+spare height above the complete configuration panels, capped at six
+operational text lines plus insets. On a smaller window, configuration
+scrolling remains available but dragging cannot reduce it further.
 
 Four separately bounded, independently scrolling configuration panels:
 Reflex, DXGI Presentation and Controller down the left, DLSS Frame
 Generation on the right. Their tops align; subsequent headings follow
 their own panel heights. The initial size uses the actual regular/bold
-font metrics, reserved ordinary row width and per-panel row counts.
+font metrics, measured ordinary formatted rows and per-panel visible
+row counts. Each visual column has its own aligned value position.
 When space is limited, the left panels share the available height and
 long lines wrap without unnecessary horizontal scrollbars.
 
 Common/ControlDescriptions.h is the source of native wide and client narrow
 captions, fixed choices and explicit field order within groups. Field
 identities remain separate from presentation order. Associated choices
-and radio states follow their overrides; the radio rows retain individual
-availability and display Selected/Not selected. The main Windows window's
+and radio selections follow their overrides. Remote/Presentation.h
+coalesces each exclusive pair into one Off/On row (27 visible rows in
+total), without changing the native control identities or wire format.
+The row is unavailable unless both alternatives are available; neither
+or both selected are shown explicitly as none or invalid. The main Windows window's
 Tab/Shift+Tab traversal uses that group order, following its own stacked
 layout, skipping unavailable controls and leaving open dropdowns/modal
 dialogs alone. Radio pairs are one tab stop at their selected member;
