@@ -407,7 +407,23 @@ void SetFgHotkeysEnabled(HWND window, bool enabled)
     }
 }
 
-void ApplyFgMultiplierHotkey(HWND window, int multiplier)
+// Local GUI notifications and hotkeys share the same post-edit operations.
+// The controls have already been updated by the input path.
+void CommitFgUiChange(bool refreshAvailability)
+{
+    if (refreshAvailability)
+        UpdateAcquisitionControls();
+    ApplyFgPolicyToShared();
+}
+
+void CommitPresentationUiChange(bool refreshAvailability)
+{
+    if (refreshAvailability)
+        UpdateAcquisitionControls();
+    ApplyPresentationPolicyToShared();
+}
+
+void ApplyFgMultiplierHotkey(int multiplier)
 {
     if (g_registeredFgHotkeys != kFgHotkeyCount ||
         !g_app.enableHotkeys || Button_GetCheck(g_app.enableHotkeys) != BST_CHECKED ||
@@ -431,16 +447,13 @@ void ApplyFgMultiplierHotkey(HWND window, int multiplier)
             return;
         Button_SetCheck(g_app.fgMultiplierOverride, BST_CHECKED);
         if (wasChecked) {
-            SendMessageW(window, WM_COMMAND, MAKEWPARAM(IDC_FG_MULTIPLIER_CHOICE, CBN_SELCHANGE),
-                reinterpret_cast<LPARAM>(g_app.fgMultiplierChoice));
+            CommitFgUiChange(false);
             return;
         }
     }
 
-    // Use the existing checkbox notification for both a changed check state
-    // and the selected multiplier; publish the final GUI state once.
-    SendMessageW(window, WM_COMMAND, MAKEWPARAM(IDC_FG_MULTIPLIER_OVERRIDE, BN_CLICKED),
-        reinterpret_cast<LPARAM>(g_app.fgMultiplierOverride));
+    // Update dependencies and publish the final GUI state once.
+    CommitFgUiChange(true);
 }
 
 void ApplyPolicyToShared(bool logFrameLimit, bool logBoost)
@@ -485,6 +498,24 @@ void ApplyPolicyToShared(bool logFrameLimit, bool logBoost)
         AppendStatusLine(line);
     }
 }
+void CommitReflexLimitUiChange(bool refreshSelection, bool refreshAvailability)
+{
+    if (refreshSelection)
+        UpdateReflexLimitSelection();
+    if (refreshAvailability)
+        UpdateAcquisitionControls();
+    ApplyPolicyToShared(true, false);
+}
+
+void CommitProbeSelectionUiChange()
+{
+    UpdateAcquisitionControls();
+    if (!g_app.process && !g_app.watchArmed && !g_app.haveEffectiveState)
+        ResetCurrentEffectiveState();
+    else
+        UpdateSyntheticStatusLabel();
+}
+
 void UpdateAcquisitionControls()
 {
     const bool targetActive = g_app.process != nullptr;
@@ -1837,31 +1868,21 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case IDC_REFLEX_PROBING:
         case IDC_FG_PROBING:
         case IDC_PRESENTATION_PROBING:
-            if (HIWORD(wParam) == BN_CLICKED) {
-                UpdateAcquisitionControls();
-                if (!g_app.process && !g_app.watchArmed && !g_app.haveEffectiveState)
-                    ResetCurrentEffectiveState();
-                else
-                    UpdateSyntheticStatusLabel();
-            }
+            if (HIWORD(wParam) == BN_CLICKED)
+                CommitProbeSelectionUiChange();
             return 0;
         case IDC_OVERRIDE_ENABLE:
-            if (HIWORD(wParam) == BN_CLICKED) {
-                UpdateAcquisitionControls();
-                ApplyPolicyToShared(true, false);
-            }
+            if (HIWORD(wParam) == BN_CLICKED)
+                CommitReflexLimitUiChange(false, true);
             return 0;
         case IDC_OVERRIDE_REFRESH_CHOICE:
-            if (HIWORD(wParam) == CBN_SELCHANGE) {
-                UpdateReflexLimitSelection();
-                UpdateAcquisitionControls();
-                ApplyPolicyToShared(true, false);
-            }
+            if (HIWORD(wParam) == CBN_SELCHANGE)
+                CommitReflexLimitUiChange(true, true);
             return 0;
         case IDC_OVERRIDE_FPS:
             if (HIWORD(wParam) == EN_KILLFOCUS && !g_app.overrideRefreshHz &&
                 Button_GetCheck(g_app.overrideEnable) == BST_CHECKED) {
-                ApplyPolicyToShared(true, false);
+                CommitReflexLimitUiChange(false, false);
             }
             return 0;
         case IDC_FORCE_BOOST:
@@ -1906,21 +1927,19 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             return 0;
         case IDC_PRESENTATION_SYNC_CHOICE:
             if (HIWORD(wParam) == CBN_SELCHANGE)
-                ApplyPresentationPolicyToShared();
+                CommitPresentationUiChange(false);
             return 0;
         case IDC_PRESENTATION_SYNC_OVERRIDE:
         case IDC_PRESENTATION_TEARING_OVERRIDE:
         case IDC_PRESENTATION_TEARING_OFF:
         case IDC_PRESENTATION_TEARING_ON:
-            if (HIWORD(wParam) == BN_CLICKED) {
-                UpdateAcquisitionControls();
-                ApplyPresentationPolicyToShared();
-            }
+            if (HIWORD(wParam) == BN_CLICKED)
+                CommitPresentationUiChange(true);
             return 0;
         case IDC_FG_MULTIPLIER_CHOICE:
         case IDC_FG_OFF_MODE_CHOICE:
             if (HIWORD(wParam) == CBN_SELCHANGE)
-                ApplyFgPolicyToShared();
+                CommitFgUiChange(false);
             return 0;
         case IDC_FG_MULTIPLIER_OVERRIDE:
         case IDC_FG_OVERRIDE_OFF_AFTER_ON:
@@ -1931,10 +1950,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case IDC_FG_RETENTION_OVERRIDE:
         case IDC_FG_RETENTION_OFF:
         case IDC_FG_RETENTION_ON:
-            if (HIWORD(wParam) == BN_CLICKED) {
-                UpdateAcquisitionControls();
-                ApplyFgPolicyToShared();
-            }
+            if (HIWORD(wParam) == BN_CLICKED)
+                CommitFgUiChange(true);
             return 0;
         case IDC_LAUNCH:
             LaunchAndInject();
@@ -1972,7 +1989,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 
     case WM_HOTKEY:
         if (wParam > kFgHotkeyBase && wParam <= kFgHotkeyBase + kFgHotkeyCount) {
-            ApplyFgMultiplierHotkey(window, static_cast<int>(wParam - kFgHotkeyBase));
+            ApplyFgMultiplierHotkey(static_cast<int>(wParam - kFgHotkeyBase));
             return 0;
         }
         break;
