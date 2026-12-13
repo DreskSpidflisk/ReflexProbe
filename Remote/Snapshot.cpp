@@ -45,10 +45,10 @@ struct Reader {
         if (n > left) return false;
         v = Little(p, n); p += n; left -= n; return true;
     }
-    bool Boolean(bool& v) {
+    bool Reason(Availability& v) {
         uint32_t n = 0;
-        if (!Number(1, n) || n > 1) return false;
-        v = n != 0; return true;
+        if (!Number(1, n) || n > 127) return false;
+        v = static_cast<Availability>(n); return true;
     }
     bool Text(std::string& v) {
         uint32_t n = 0;
@@ -66,11 +66,11 @@ bool Decode(const uint8_t* data, size_t size, Snapshot& out)
     if (!r.Number(1, n) || n > 2) return false;
     v.acquisition = n;
     for (auto& check : v.checks) {
-        if (!r.Number(1, n) || n > 3) return false;
-        check = {(n & 1u) != 0, (n & 2u) != 0};
+        if (!r.Number(1, n)) return false;
+        check = {(n & 1u) != 0, static_cast<Availability>(n >> 1)};
     }
     for (auto& choice : v.choices) {
-        if (!r.Number(1, n) || !r.Boolean(choice.available)) return false;
+        if (!r.Number(1, n) || !r.Reason(choice.availability)) return false;
         choice.index = n == 255 ? -1 : static_cast<int>(n);
     }
     if (!r.Number(4, v.refreshHz) || !r.Number(1, n) || n > v.refreshChoices.size())
@@ -81,10 +81,10 @@ bool Decode(const uint8_t* data, size_t size, Snapshot& out)
     const int limits[] = {static_cast<int>(v.refreshCount), 5, 2, 5, 3};
     for (size_t i = 0; i < v.choices.size(); ++i)
         if (v.choices[i].index >= limits[i]) return false;
-    if (!r.Boolean(v.fpsAvailable)) return false;
+    if (!r.Reason(v.fpsAvailability)) return false;
     for (auto& text : v.texts)
         if (!r.Text(text)) return false;
-    if (r.left != 0) return false;
+    if (!r.Number(4, v.wrappedFunctionBits) || r.left != 0) return false;
     out = std::move(v);
     return true;
 }

@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <stdint.h>
 #include <stdlib.h> // MSVC _countof
+#include "WrappedFunctions.h"
 
 namespace ReflexProbeProtocol {
 
@@ -24,73 +25,6 @@ constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
 // Monotonic per-target inventory: successful pointer substitutions or
 // installed slots, not discovery, call counts, or number of hook sites.
-enum WrappedFunction : uint32_t {
-    WrappedGetProcAddress,
-    WrappedFeatureResolver,
-    WrappedLegacyResolver,
-    WrappedLegacyConstants,
-    WrappedLegacyFeatureConstants,
-    WrappedNvapiResolver,
-    WrappedNvapiSetSleep,
-    WrappedNvapiSleep,
-    WrappedReflexSet,
-    WrappedReflexSleep,
-    WrappedFgSet,
-    WrappedFgGet,
-    WrappedSrSet,
-    WrappedInputConstants,
-    WrappedInputTag,
-    WrappedInputFrameTag,
-    WrappedInputToken,
-    WrappedInputLoaded,
-    WrappedFactory0,
-    WrappedFactory1,
-    WrappedFactory2,
-    WrappedD3D11Create,
-    WrappedCreateChain,
-    WrappedCreateHwnd,
-    WrappedCreateCore,
-    WrappedCreateComposition,
-    WrappedPresent,
-    WrappedPresent1,
-    WrappedResize,
-    WrappedResize1,
-    WrappedFunctionCount
-};
-constexpr const wchar_t* kWrappedFunctionNames[] = {
-    L"GetProcAddress",
-    L"slGetFeatureFunction",
-    L"slGetPluginFunction",
-    L"sl.reflex.dll!slSetConstants (SL1)",
-    L"slSetFeatureConstants",
-    L"nvapi_QueryInterface",
-    L"NvAPI_D3D_SetSleepMode",
-    L"NvAPI_D3D_Sleep",
-    L"slReflexSetOptions",
-    L"slReflexSleep",
-    L"slDLSSGSetOptions",
-    L"slDLSSGGetState",
-    L"slDLSSSetOptions",
-    L"slSetConstants",
-    L"slSetTag",
-    L"slSetTagForFrame",
-    L"slGetNewFrameToken",
-    L"slSetFeatureLoaded",
-    L"CreateDXGIFactory",
-    L"CreateDXGIFactory1",
-    L"CreateDXGIFactory2",
-    L"D3D11CreateDeviceAndSwapChain",
-    L"IDXGIFactory::CreateSwapChain",
-    L"IDXGIFactory2::CreateSwapChainForHwnd",
-    L"IDXGIFactory2::CreateSwapChainForCoreWindow",
-    L"IDXGIFactory2::CreateSwapChainForComposition",
-    L"IDXGISwapChain::Present",
-    L"IDXGISwapChain1::Present1",
-    L"IDXGISwapChain::ResizeBuffers",
-    L"IDXGISwapChain3::ResizeBuffers1",
-};
-static_assert(_countof(kWrappedFunctionNames) == WrappedFunctionCount);
-static_assert(WrappedFunctionCount <= 32);
 inline LONG WrappedFunctionBit(WrappedFunction id)
 {
     return static_cast<LONG>(uint32_t{1} << static_cast<uint32_t>(id));

@@ -13,24 +13,35 @@ HWND openChoice = nullptr;
 int openChoiceSelection = -1;
 #endif
 
-CheckboxView ReadCheckbox(HWND control)
+Availability reasons[ReflexProbeUi::FieldCount]{};
+
+Availability ReadAvailability(HWND control, ReflexProbeUi::Field field)
+{
+    if (!control) return Availability::Unavailable;
+    if (IsWindowEnabled(control)) return Availability::Available;
+    const auto recorded = reasons[ReflexProbeUi::Index(field)];
+    return ReflexProbeRemoteProtocol::IsAvailable(recorded)
+        ? Availability::Unavailable : recorded;
+}
+
+CheckboxView ReadCheckbox(HWND control, ReflexProbeUi::Field field)
 {
     if (!control)
         return {};
     return { Button_GetCheck(control) == BST_CHECKED,
-             IsWindowEnabled(control) != FALSE };
+             ReadAvailability(control, field) };
 }
 
-ChoiceView ReadChoice(HWND control)
+ChoiceView ReadChoice(HWND control, ReflexProbeUi::Field field)
 {
     if (!control)
         return {};
 #ifdef REFLEXPROBE_REMOTE
     if (control == openChoice)
-        return { openChoiceSelection, IsWindowEnabled(control) != FALSE };
+        return { openChoiceSelection, ReadAvailability(control, field) };
 #endif
     return { static_cast<int>(SendMessageW(control, CB_GETCURSEL, 0, 0)),
-             IsWindowEnabled(control) != FALSE };
+             ReadAvailability(control, field) };
 }
 
 template <size_t N>
@@ -72,41 +83,47 @@ void TrackControllerViewChoice(HWND control, UINT notification)
 }
 #endif
 
+void RecordControlAvailability(ReflexProbeUi::Field field, Availability reason)
+{
+    reasons[ReflexProbeUi::Index(field)] = reason;
+}
+
 ControllerView ReadControllerView()
 {
+    namespace Ui = ReflexProbeUi;
     ControllerView view{};
     view.acquisition = g_app.process ? AcquisitionView::Active
         : g_app.watchArmed ? AcquisitionView::Watching : AcquisitionView::Idle;
 
-    view.reflexProbing = ReadCheckbox(g_app.reflexProbing);
-    view.overrideEnable = ReadCheckbox(g_app.overrideEnable);
-    view.forceBoost = ReadCheckbox(g_app.forceBoost);
-    view.countReflexSleep = ReadCheckbox(g_app.countReflexSleep);
-    view.fgProbing = ReadCheckbox(g_app.fgProbing);
-    view.fgForceAutoOn = ReadCheckbox(g_app.fgForceAutoOn);
-    view.fgMultiplierOverride = ReadCheckbox(g_app.fgMultiplierOverride);
-    view.fgOverrideOff = ReadCheckbox(g_app.fgOverrideOffAfterOn);
-    view.fgMenuOverride = ReadCheckbox(g_app.fgMenuOverride);
-    view.fgMenuOff = ReadCheckbox(g_app.fgMenuOff);
-    view.fgMenuOn = ReadCheckbox(g_app.fgMenuOn);
-    view.fgRetentionOverride = ReadCheckbox(g_app.fgRetentionOverride);
-    view.fgRetentionOff = ReadCheckbox(g_app.fgRetentionOff);
-    view.fgRetentionOn = ReadCheckbox(g_app.fgRetentionOn);
-    view.fgGetState = ReadCheckbox(g_app.fgGetState);
-    view.fgInputTrace = ReadCheckbox(g_app.fgInputTrace);
-    view.fgSyntheticInputs = ReadCheckbox(g_app.fgSyntheticInputs);
-    view.fgDetailedDiagnostics = ReadCheckbox(g_app.fgDetailedDiagnosticsControl);
-    view.presentationProbing = ReadCheckbox(g_app.presentationProbing);
-    view.presentationSyncOverride = ReadCheckbox(g_app.presentationSyncOverride);
-    view.presentationTearingOverride = ReadCheckbox(g_app.presentationTearingOverride);
-    view.presentationTearingOff = ReadCheckbox(g_app.presentationTearingOff);
-    view.presentationTearingOn = ReadCheckbox(g_app.presentationTearingOn);
-    view.enableHotkeys = ReadCheckbox(g_app.enableHotkeys);
-    view.overrideRefreshChoice = ReadChoice(g_app.overrideRefreshChoice);
-    view.fgMultiplierChoice = ReadChoice(g_app.fgMultiplierChoice);
-    view.fgOffModeChoice = ReadChoice(g_app.fgOffModeChoice);
-    view.presentationSyncChoice = ReadChoice(g_app.presentationSyncChoice);
-    view.captureMode = ReadChoice(g_app.captureModeChoice);
+    view.reflexProbing = ReadCheckbox(g_app.reflexProbing, Ui::Field::ReflexProbing);
+    view.overrideEnable = ReadCheckbox(g_app.overrideEnable, Ui::Field::ReflexLimit);
+    view.forceBoost = ReadCheckbox(g_app.forceBoost, Ui::Field::ForceBoost);
+    view.countReflexSleep = ReadCheckbox(g_app.countReflexSleep, Ui::Field::CountSleep);
+    view.fgProbing = ReadCheckbox(g_app.fgProbing, Ui::Field::FgProbing);
+    view.fgForceAutoOn = ReadCheckbox(g_app.fgForceAutoOn, Ui::Field::ForceAuto);
+    view.fgMultiplierOverride = ReadCheckbox(g_app.fgMultiplierOverride, Ui::Field::MultiplierOverride);
+    view.fgOverrideOff = ReadCheckbox(g_app.fgOverrideOffAfterOn, Ui::Field::FgOffOverride);
+    view.fgMenuOverride = ReadCheckbox(g_app.fgMenuOverride, Ui::Field::MenuOverride);
+    view.fgMenuOff = ReadCheckbox(g_app.fgMenuOff, Ui::Field::MenuOff);
+    view.fgMenuOn = ReadCheckbox(g_app.fgMenuOn, Ui::Field::MenuOn);
+    view.fgRetentionOverride = ReadCheckbox(g_app.fgRetentionOverride, Ui::Field::RetentionOverride);
+    view.fgRetentionOff = ReadCheckbox(g_app.fgRetentionOff, Ui::Field::RetentionOff);
+    view.fgRetentionOn = ReadCheckbox(g_app.fgRetentionOn, Ui::Field::RetentionOn);
+    view.fgGetState = ReadCheckbox(g_app.fgGetState, Ui::Field::GetState);
+    view.fgInputTrace = ReadCheckbox(g_app.fgInputTrace, Ui::Field::InputTrace);
+    view.fgSyntheticInputs = ReadCheckbox(g_app.fgSyntheticInputs, Ui::Field::Synthetic);
+    view.fgDetailedDiagnostics = ReadCheckbox(g_app.fgDetailedDiagnosticsControl, Ui::Field::Diagnostics);
+    view.presentationProbing = ReadCheckbox(g_app.presentationProbing, Ui::Field::PresentationProbing);
+    view.presentationSyncOverride = ReadCheckbox(g_app.presentationSyncOverride, Ui::Field::SyncOverride);
+    view.presentationTearingOverride = ReadCheckbox(g_app.presentationTearingOverride, Ui::Field::TearingOverride);
+    view.presentationTearingOff = ReadCheckbox(g_app.presentationTearingOff, Ui::Field::TearingOff);
+    view.presentationTearingOn = ReadCheckbox(g_app.presentationTearingOn, Ui::Field::TearingOn);
+    view.enableHotkeys = ReadCheckbox(g_app.enableHotkeys, Ui::Field::Hotkeys);
+    view.overrideRefreshChoice = ReadChoice(g_app.overrideRefreshChoice, Ui::Field::Refresh);
+    view.fgMultiplierChoice = ReadChoice(g_app.fgMultiplierChoice, Ui::Field::Multiplier);
+    view.fgOffModeChoice = ReadChoice(g_app.fgOffModeChoice, Ui::Field::FgOffMode);
+    view.presentationSyncChoice = ReadChoice(g_app.presentationSyncChoice, Ui::Field::SyncInterval);
+    view.captureMode = ReadChoice(g_app.captureModeChoice, Ui::Field::CaptureMode);
     // Capture mode already has an authoritative committed value, including
     // when a requested mode fails validation or raw-buffer allocation.
     view.captureMode.index = static_cast<int>(g_app.captureMode);
@@ -122,13 +139,14 @@ ControllerView ReadControllerView()
             view.refreshChoices[view.refreshChoiceCount++] = static_cast<uint32_t>(data);
         }
     }
-    view.overrideFpsAvailable = g_app.overrideFps && IsWindowEnabled(g_app.overrideFps);
+    view.overrideFpsAvailability = ReadAvailability(g_app.overrideFps, Ui::Field::Fps);
     ReadText(g_app.overrideFps, view.overrideFps);
     ReadText(g_app.currentState, view.reflexLabel);
     ReadText(g_app.fgState, view.fgLabel);
     ReadText(g_app.presentState, view.presentLabel);
     ReadText(g_app.syntheticState, view.syntheticLabel);
     ReadText(g_app.wrappedInventory, view.wrappedLabel);
+    view.wrappedFunctionBits = static_cast<uint32_t>(g_app.wrappedFunctionBits);
     return view;
 }
 

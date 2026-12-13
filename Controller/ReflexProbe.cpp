@@ -1,5 +1,6 @@
 #include "ControllerInternal.h"
 #include "ResourceIds.h"
+#include "ControllerView.h"
 #include "../Common/ControlDescriptions.h"
 #include "../Common/Version.h"
 #ifdef REFLEXPROBE_REMOTE
@@ -525,6 +526,15 @@ void CommitProbeSelectionUiChange()
         UpdateSyntheticStatusLabel();
 }
 
+// One availability decision drives both the native control and its
+// remote explanation. Prerequisites take precedence over lifecycle locks.
+void SetSettingAvailability(HWND control, Ui::Field field, bool prerequisites, bool locked)
+{
+    const auto reason = ReflexProbeRemoteProtocol::ResolveAvailability(prerequisites, locked);
+    RecordControlAvailability(field, reason);
+    EnableWindow(control, ReflexProbeRemoteProtocol::IsAvailable(reason));
+}
+
 void UpdateAcquisitionControls()
 {
     const bool targetActive = g_app.process != nullptr;
@@ -550,29 +560,29 @@ void UpdateAcquisitionControls()
         EnableWindow(g_app.arguments, !watching);
 
     if (g_app.reflexProbing)
-        EnableWindow(g_app.reflexProbing, !probeSelectionLocked);
+        SetSettingAvailability(g_app.reflexProbing, Ui::Field::ReflexProbing, true, probeSelectionLocked);
     if (g_app.fgProbing)
-        EnableWindow(g_app.fgProbing, !probeSelectionLocked);
+        SetSettingAvailability(g_app.fgProbing, Ui::Field::FgProbing, true, probeSelectionLocked);
     if (g_app.presentationProbing)
-        EnableWindow(g_app.presentationProbing, !probeSelectionLocked);
+        SetSettingAvailability(g_app.presentationProbing, Ui::Field::PresentationProbing, true, probeSelectionLocked);
     const bool presentationEnabled = PresentationProbingSelected();
     if (g_app.presentationSyncOverride)
-        EnableWindow(g_app.presentationSyncOverride, presentationEnabled && !watching);
+        SetSettingAvailability(g_app.presentationSyncOverride, Ui::Field::SyncOverride, presentationEnabled, watching);
     if (g_app.presentationSyncChoice)
-        EnableWindow(g_app.presentationSyncChoice, presentationEnabled && !watching &&
-            Button_GetCheck(g_app.presentationSyncOverride) == BST_CHECKED);
+        SetSettingAvailability(g_app.presentationSyncChoice, Ui::Field::SyncInterval, presentationEnabled &&
+            Button_GetCheck(g_app.presentationSyncOverride) == BST_CHECKED, watching);
     if (g_app.presentationTearingOverride)
-        EnableWindow(g_app.presentationTearingOverride, presentationEnabled && !watching);
+        SetSettingAvailability(g_app.presentationTearingOverride, Ui::Field::TearingOverride, presentationEnabled, watching);
     const bool tearingChecked = g_app.presentationTearingOverride &&
         Button_GetCheck(g_app.presentationTearingOverride) == BST_CHECKED;
     if (g_app.presentationTearingOff)
-        EnableWindow(g_app.presentationTearingOff, presentationEnabled && !watching && tearingChecked);
+        SetSettingAvailability(g_app.presentationTearingOff, Ui::Field::TearingOff, presentationEnabled && tearingChecked, watching);
     if (g_app.presentationTearingOn)
-        EnableWindow(g_app.presentationTearingOn, presentationEnabled && !watching && tearingChecked);
+        SetSettingAvailability(g_app.presentationTearingOn, Ui::Field::TearingOn, presentationEnabled && tearingChecked, watching);
     if (g_app.fgForceAutoOn)
-        EnableWindow(g_app.fgForceAutoOn, fgEnabled && !watching);
+        SetSettingAvailability(g_app.fgForceAutoOn, Ui::Field::ForceAuto, fgEnabled, watching);
     if (g_app.fgMultiplierOverride)
-        EnableWindow(g_app.fgMultiplierOverride, fgEnabled && !watching);
+        SetSettingAvailability(g_app.fgMultiplierOverride, Ui::Field::MultiplierOverride, fgEnabled, watching);
     // Synthetic continuity requires both probes and an active FG policy.
     // Preserve the user's standalone Off override choice when leaving it.
     if (g_app.fgSyntheticInputs && (!reflexEnabled || !fgEnabled))
@@ -591,61 +601,60 @@ void UpdateAcquisitionControls()
         if (syntheticSelected)
             Button_SetCheck(g_app.fgOverrideOffAfterOn, BST_CHECKED);
         g_app.syntheticOffOverrideLocked = syntheticSelected;
-        EnableWindow(g_app.fgOverrideOffAfterOn, fgEnabled && !watching && !syntheticSelected);
+        SetSettingAvailability(g_app.fgOverrideOffAfterOn, Ui::Field::FgOffOverride, fgEnabled && !syntheticSelected, watching);
     }
     const bool offOverrideChecked = g_app.fgOverrideOffAfterOn &&
         Button_GetCheck(g_app.fgOverrideOffAfterOn) == BST_CHECKED;
     if (g_app.fgOffModeChoice)
-        EnableWindow(g_app.fgOffModeChoice, fgEnabled && !watching && offOverrideChecked);
+        SetSettingAvailability(g_app.fgOffModeChoice, Ui::Field::FgOffMode, fgEnabled && offOverrideChecked, watching);
     const bool multiplierChecked = g_app.fgMultiplierOverride &&
         Button_GetCheck(g_app.fgMultiplierOverride) == BST_CHECKED;
     if (g_app.fgMultiplierChoice)
-        EnableWindow(g_app.fgMultiplierChoice,
-            fgEnabled && !watching && multiplierChecked);
+        SetSettingAvailability(g_app.fgMultiplierChoice, Ui::Field::Multiplier, fgEnabled && multiplierChecked, watching);
     if (g_app.fgMenuOverride)
-        EnableWindow(g_app.fgMenuOverride, fgEnabled && !watching);
+        SetSettingAvailability(g_app.fgMenuOverride, Ui::Field::MenuOverride, fgEnabled, watching);
     const bool menuOverrideChecked = g_app.fgMenuOverride &&
         Button_GetCheck(g_app.fgMenuOverride) == BST_CHECKED;
     if (g_app.fgMenuOff)
-        EnableWindow(g_app.fgMenuOff, fgEnabled && !watching && menuOverrideChecked);
+        SetSettingAvailability(g_app.fgMenuOff, Ui::Field::MenuOff, fgEnabled && menuOverrideChecked, watching);
     if (g_app.fgMenuOn)
-        EnableWindow(g_app.fgMenuOn, fgEnabled && !watching && menuOverrideChecked);
+        SetSettingAvailability(g_app.fgMenuOn, Ui::Field::MenuOn, fgEnabled && menuOverrideChecked, watching);
     if (g_app.fgRetentionOverride)
-        EnableWindow(g_app.fgRetentionOverride, fgEnabled && !watching);
+        SetSettingAvailability(g_app.fgRetentionOverride, Ui::Field::RetentionOverride, fgEnabled, watching);
     const bool retentionChecked = g_app.fgRetentionOverride &&
         Button_GetCheck(g_app.fgRetentionOverride) == BST_CHECKED;
     if (g_app.fgRetentionOff)
-        EnableWindow(g_app.fgRetentionOff, fgEnabled && !watching && retentionChecked);
+        SetSettingAvailability(g_app.fgRetentionOff, Ui::Field::RetentionOff, fgEnabled && retentionChecked, watching);
     if (g_app.fgRetentionOn)
-        EnableWindow(g_app.fgRetentionOn, fgEnabled && !watching && retentionChecked);
+        SetSettingAvailability(g_app.fgRetentionOn, Ui::Field::RetentionOn, fgEnabled && retentionChecked, watching);
     if (g_app.fgGetState)
-        EnableWindow(g_app.fgGetState, fgEnabled && !probeSelectionLocked);
+        SetSettingAvailability(g_app.fgGetState, Ui::Field::GetState, fgEnabled, probeSelectionLocked);
     if (g_app.fgSyntheticInputs)
-        EnableWindow(g_app.fgSyntheticInputs, reflexEnabled && fgEnabled && !probeSelectionLocked);
+        SetSettingAvailability(g_app.fgSyntheticInputs, Ui::Field::Synthetic, reflexEnabled && fgEnabled, probeSelectionLocked);
     if (g_app.fgInputTrace)
-        EnableWindow(g_app.fgInputTrace, fgEnabled && !probeSelectionLocked);
+        SetSettingAvailability(g_app.fgInputTrace, Ui::Field::InputTrace, fgEnabled, probeSelectionLocked);
     if (g_app.fgDetailedDiagnosticsControl) {
         // The stored State Changes preference survives a temporarily forced
         // checkbox state, just as the standalone FG Off override choice does.
         const bool stateChanges = g_app.captureMode == CaptureModeStateChanges;
         Button_SetCheck(g_app.fgDetailedDiagnosticsControl,
             stateChanges && g_app.fgDetailedDiagnostics ? BST_CHECKED : BST_UNCHECKED);
-        EnableWindow(g_app.fgDetailedDiagnosticsControl, fgEnabled && stateChanges);
+        SetSettingAvailability(g_app.fgDetailedDiagnosticsControl, Ui::Field::Diagnostics, fgEnabled && stateChanges, false);
     }
 
     if (g_app.overrideEnable)
-        EnableWindow(g_app.overrideEnable, reflexEnabled && !watching);
+        SetSettingAvailability(g_app.overrideEnable, Ui::Field::ReflexLimit, reflexEnabled, watching);
     const bool frameOverrideChecked =
         g_app.overrideEnable && Button_GetCheck(g_app.overrideEnable) == BST_CHECKED;
-    const bool frameOverrideEditable = reflexEnabled && !watching && frameOverrideChecked;
+    const bool frameOverridePrerequisites = reflexEnabled && frameOverrideChecked;
     if (g_app.overrideRefreshChoice)
-        EnableWindow(g_app.overrideRefreshChoice, frameOverrideEditable);
+        SetSettingAvailability(g_app.overrideRefreshChoice, Ui::Field::Refresh, frameOverridePrerequisites, watching);
     if (g_app.overrideFps)
-        EnableWindow(g_app.overrideFps, frameOverrideEditable && !g_app.overrideRefreshHz);
+        SetSettingAvailability(g_app.overrideFps, Ui::Field::Fps, frameOverridePrerequisites && !g_app.overrideRefreshHz, watching);
     if (g_app.forceBoost)
-        EnableWindow(g_app.forceBoost, reflexEnabled && !watching);
+        SetSettingAvailability(g_app.forceBoost, Ui::Field::ForceBoost, reflexEnabled, watching);
     if (g_app.countReflexSleep)
-        EnableWindow(g_app.countReflexSleep, reflexEnabled && !targetActive && !watching);
+        SetSettingAvailability(g_app.countReflexSleep, Ui::Field::CountSleep, reflexEnabled, probeSelectionLocked);
     if (g_app.clearHistory)
         EnableWindow(g_app.clearHistory, !targetActive && !watching);
 }

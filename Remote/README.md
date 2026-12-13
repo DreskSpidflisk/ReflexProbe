@@ -6,8 +6,9 @@ development builds; Listening Mode remains off at startup. The initial
 loopback inspector and dropdown behavior have been tested on Windows.
 The native client has been built on Linux. The Windows controller and
 read-only LAN state synchronization have been tested together by the
-maintainer on Windows and Linux. The subsequent client-only presentation
-changes require a new GUI build and visual validation.
+maintainer on Windows and Linux. The four-panel presentation has been validated by the maintainer across
+Idle, Watching and Active states. Remote protocol v2 adds availability
+reasons and the wrapped-function inventory; rebuild both applications.
 
 ReflexProbe Remote (RPR) is an optional companion to the existing
 standalone ReflexProbe controller. The intended executable is
@@ -147,7 +148,7 @@ explicitly for fresh state. No commands or log subscription are sent.
 The client polls its nonblocking socket only while connecting/connected;
 no separate thread is used. The TCP connection deadline is five seconds; the initial snapshot/approval
 deadline after connecting is 65 seconds. There is no established-session
-heartbeat in v1.
+heartbeat in v2.
 
 ## Read-only LAN checkpoint
 
@@ -163,7 +164,7 @@ heartbeat in v1.
    Mode closes everything. Endpoint choices are session-only.
 4. Verify the initial snapshot, live label and setting updates, unchanged
    state suppression, disconnect/reconnect, denial, and expiry. Loopback
-   remains compatible with the original inspector without manual approval.
+   remains usable with the updated inspector without manual approval.
 
 Local approval is not cryptographic authentication, and the traffic is
 not encrypted. Keep this milestone on a trusted LAN, not an internet
@@ -202,8 +203,8 @@ identities remain separate from presentation order. Associated choices
 and radio selections follow their overrides. Remote/Presentation.h
 coalesces each exclusive pair into one Off/On row (27 visible rows in
 total), without changing the native control identities or wire format.
-The row is unavailable unless both alternatives are available; neither
-or both selected are shown explicitly as none or invalid. The main Windows window's
+The row is editable on the controller only if both alternatives are
+available; neither or both selected are shown explicitly as none or invalid. The main Windows window's
 Tab/Shift+Tab traversal uses that group order, following its own stacked
 layout, skipping unavailable controls and leaving open dropdowns/modal
 dialogs alone. Radio pairs are one tab stop at their selected member;
@@ -211,14 +212,19 @@ arrow keys deliberately select the other enabled member. Focus-only
 navigation suppresses automatic radio clicks. The native client's widget creation order follows its
 column-major layout; its read-only text panes are not interactive settings.
 Enter or keypad Enter in either endpoint field uses the Connect path and
-cannot disconnect an established connection. The wrapped-function caption
-omits the native dropdown glyph.
+cannot disconnect an established connection. The wrapped-function count
+opens a read-only inventory popup, populated locally from the shared
+32-bit inventory and rebuilt only when the mask changes. Updates during
+an open popup are deferred until it closes.
 
 Changed configuration values or availability are temporarily bold for
 1.5 seconds per field, independently. Initial snapshots are a baseline;
 highlights expire without additional snapshots and clear on disconnect.
-Operational state is not highlighted. The wire format and controller
-policy behavior are unchanged.
+Operational state is not highlighted. Availability is shown as [locked]
+for lifecycle restrictions and [unavailable] for missing prerequisites.
+Unknown future reason codes fall back to unavailable. Protocol v2 adds
+four bytes per snapshot and replaces availability flags with reason codes;
+controller policy and controller/DLL IPC version are unchanged.
 
 The recent-row timing and presentation-order tests run without FLTK.
 Actual native keyboard behavior, FLTK rendering and divider repaint

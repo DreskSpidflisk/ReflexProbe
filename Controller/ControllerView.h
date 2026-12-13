@@ -1,20 +1,25 @@
 #pragma once
 
 #include <stdint.h>
+#include "../Common/ControlDescriptions.h"
+#include "../Common/RemoteProtocol.h"
 
 namespace ReflexProbeController {
+
+using ReflexProbeRemoteProtocol::Availability;
+void RecordControlAvailability(ReflexProbeUi::Field field, Availability reason);
 
 // A local, on-demand view of the controller, not a wire format. Values and
 // availability reflect the existing controls, including temporarily forced
 // checkbox states. No capture history or acquisition parameters are included.
 struct CheckboxView {
     bool checked = false;
-    bool available = false;
+    Availability availability = Availability::Unavailable;
 };
 
 struct ChoiceView {
     int index = -1;
-    bool available = false;
+    Availability availability = Availability::Unavailable;
 };
 
 enum class AcquisitionView {
@@ -33,7 +38,7 @@ struct ControllerView {
     // Nine presets, one additional monitor refresh rate, and Custom.
     uint32_t refreshChoices[11]{};
     unsigned refreshChoiceCount = 0;
-    bool overrideFpsAvailable = false;
+    Availability overrideFpsAvailability = Availability::Unavailable;
     wchar_t overrideFps[64]{}; // visible edit text, not necessarily committed
     CheckboxView forceBoost;
     CheckboxView countReflexSleep;
@@ -70,6 +75,7 @@ struct ControllerView {
     wchar_t presentLabel[160]{};
     wchar_t syntheticLabel[160]{};
     wchar_t wrappedLabel[160]{};
+    uint32_t wrappedFunctionBits = 0;
 };
 
 // Call only on the controller thread, after the controls are initialized.

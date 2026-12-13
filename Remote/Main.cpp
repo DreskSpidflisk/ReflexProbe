@@ -2,9 +2,11 @@
 #include "RecentRows.h"
 #include "Presentation.h"
 #include "../Common/ControlDescriptions.h"
+#include "../Common/WrappedFunctions.h"
 #include <FL/Fl.H>
 #include <FL/Fl_Box.H>
 #include <FL/Fl_Button.H>
+#include <FL/Fl_Menu_Button.H>
 #include <FL/Fl_Double_Window.H>
 #include <FL/Fl_Input.H>
 #include <FL/Fl_Group.H>
@@ -16,6 +18,7 @@
 
 namespace {
 namespace Ui = ReflexProbeUi;
+namespace Wire = ReflexProbeRemoteProtocol;
 namespace Presentation = Rpr::Presentation;
 constexpr const char* Acquisition[] = {"Idle", "Watching", "Active"};
 constexpr int Margin = 12, ColumnGap = 8, ContentTop = 44;
@@ -54,7 +57,7 @@ InitialSize MeasureInitialSize()
             else if (field == Ui::Field::CaptureMode) value = "Bootstrap Only";
             // Measure an ordinary longest row including disabled state,
             // in both fonts. Exceptional longer values still wrap.
-            const auto sample = Presentation::FormatRow(panel, field, value, false);
+            const auto sample = Presentation::FormatRow(panel, field, value, Wire::Availability::Unavailable);
             for (auto font : {FL_COURIER, FL_COURIER_BOLD}) {
                 fl_font(font, SettingFontSize);
                 widest = std::max(widest, fl_width(sample.c_str()));
@@ -78,15 +81,52 @@ InitialSize MeasureInitialSize()
         operationalHeight, operationalCeiling, heights};
 }
 
-std::string WrappedCaption(const std::string& text)
-{
-    constexpr char suffix[] = " \xe2\x96\xbe";
-    constexpr size_t length = sizeof(suffix) - 1;
-    if (text.size() >= length &&
-        text.compare(text.size() - length, length, suffix) == 0)
-        return text.substr(0, text.size() - length);
-    return text;
-}
+// Inventory menu is read-only. FLTK runs a nested event loop while a
+// popup is open; defer menu storage replacement until it closes.
+class InventoryButton : public Fl_Menu_Button {
+public:
+    InventoryButton(int X, int Y, int W, int H)
+        : Fl_Menu_Button(X, Y, W, H, "0 Functions Wrapped")
+    {
+        Update(0);
+    }
+    void Update(uint32_t bits)
+    {
+        requested_ = bits;
+        if (!handling_) Apply();
+    }
+    int handle(int event) override
+    {
+        ++handling_;
+        const int result = Fl_Menu_Button::handle(event);
+        if (!--handling_) Apply();
+        return result;
+    }
+private:
+    uint32_t requested_ = 0, displayed_ = 0;
+    unsigned handling_ = 0;
+    bool initialized_ = false;
+    void Apply()
+    {
+        if (initialized_ && requested_ == displayed_) return;
+        initialized_ = true;
+        displayed_ = requested_;
+        clear();
+        unsigned count = 0;
+        for (unsigned i = 0; i < 32; ++i) {
+            if (!(displayed_ & (uint32_t{1} << i))) continue;
+            ++count;
+            const std::string name = i < ReflexProbeProtocol::WrappedFunctionCount ?
+                ReflexProbeProtocol::kWrappedFunctionNamesUtf8[i] :
+                "Unknown function (bit " + std::to_string(i) + ")";
+            add(name.c_str(), 0, nullptr, nullptr, FL_MENU_INACTIVE);
+        }
+        if (!count) add("No Functions Wrapped", 0, nullptr, nullptr, FL_MENU_INACTIVE);
+        const std::string caption = std::to_string(count) + " Functions Wrapped";
+        copy_label(caption.c_str());
+        redraw();
+    }
+};
 
 // The two operational displays share their height and split the available
 // width equally. Their headers/footer remain fixed when the tile moves.
@@ -111,8 +151,7 @@ public:
             display->textsize(OperationalFontSize);
             display->wrap_mode(Fl_Text_Display::WRAP_AT_BOUNDS, 0);
         }
-        wrapped_ = new Fl_Box(X, Y + H - 24, W, 20, "");
-        wrapped_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
+        wrapped_ = new InventoryButton(X, Y + H - 24, 200, 22);
         wrapped_->labelfont(FL_HELVETICA);
         end();
         resizable(nullptr);
@@ -126,24 +165,22 @@ public:
         acquisition_->resize(X + half, Y, W - half, 22);
         left_->resize(X, Y + 24, half - 4, H - 50);
         right_->resize(X + half + 4, Y + 24, W - half - 4, H - 50);
-        wrapped_->resize(X, Y + H - 24, W, 20);
+        wrapped_->resize(X, Y + H - 24, 200, 22);
         init_sizes();
         redraw();
     }
 
-    void UpdateLabels(const std::string& acquisition, const std::string& wrapped)
+    void UpdateLabels(const std::string& acquisition, uint32_t wrappedBits)
     {
         const char* acquisitionLabel = acquisition_->label();
-        const char* wrappedLabel = wrapped_->label();
         if (!acquisitionLabel || acquisition != acquisitionLabel)
             acquisition_->copy_label(acquisition.c_str());
-        if (!wrappedLabel || wrapped != wrappedLabel)
-            wrapped_->copy_label(wrapped.c_str());
+        wrapped_->Update(wrappedBits);
     }
 private:
     Fl_Box* heading_ = nullptr;
     Fl_Box* acquisition_ = nullptr;
-    Fl_Box* wrapped_ = nullptr;
+    InventoryButton* wrapped_ = nullptr;
     Fl_Text_Display* left_ = nullptr;
     Fl_Text_Display* right_ = nullptr;
 };
@@ -428,8 +465,9 @@ private:
         const std::string right = v.texts[3] + '\n' + v.texts[4];
         if (left != leftText_) { leftText_ = left; leftLabels_.text(left.c_str()); }
         if (right != rightText_) { rightText_ = right; rightLabels_.text(right.c_str()); }
-        operational_->UpdateLabels(std::string("Acquisition: ") + Acquisition[v.acquisition],
-            WrappedCaption(v.texts[5]));
+        std::string acquisition = std::string("Acquisition: ") + Acquisition[v.acquisition];
+        if (v.acquisition == 1) acquisition += " | Settings locked";
+        operational_->UpdateLabels(acquisition, v.wrappedFunctionBits);
         for (size_t panel = 0; panel < Ui::GroupCount; ++panel) {
             std::string settings, styles;
             const auto& group = Ui::Groups[panel];
@@ -437,23 +475,23 @@ private:
                 const auto field = group.fields[i];
                 if (!Presentation::DisplayField(field)) continue;
                 const auto index = Ui::Index(field);
-                bool available = false;
+                auto availability = Wire::Availability::Unavailable;
                 std::string value;
                 if (const auto* pair = Presentation::FindRadio(field)) {
                     const auto& off = v.checks[Ui::Index(pair->off)];
                     const auto& on = v.checks[Ui::Index(pair->on)];
-                    available = off.available && on.available;
+                    availability = Wire::CombineAvailability(off.availability, on.availability);
                     value = Presentation::RadioValue(off.checked, on.checked);
                 } else if (index < Ui::CheckCount) {
                     const auto& check = v.checks[index];
-                    available = check.available;
+                    availability = check.availability;
                     value = check.checked ? Ui::On.text : Ui::Off.text;
                 } else if (field == Ui::Field::Fps) {
-                    available = v.fpsAvailable;
+                    availability = v.fpsAvailability;
                     value = v.texts[0];
                 } else {
                     const auto& choice = v.choices[index - Ui::CheckCount];
-                    available = choice.available;
+                    availability = choice.availability;
                     const int selected = choice.index;
                     if (selected < 0) {
                         value = "(none)";
@@ -472,7 +510,7 @@ private:
                         }
                     }
                 }
-                const auto line = Presentation::FormatRow(panel, field, value, available);
+                const auto line = Presentation::FormatRow(panel, field, value, availability);
                 recent_.Observe(index, line, baseline, now);
                 if (!settings.empty()) { settings += '\n'; styles += 'A'; }
                 settings += line;

@@ -42,7 +42,7 @@ struct Packet {
     bool Check(const CheckboxView& v)
     {
         return Byte(static_cast<uint8_t>((v.checked ? 1 : 0) |
-            (v.available ? 2 : 0)));
+            (Wire::ReasonCode(v.availability) << 1)));
     }
 
     bool Choice(const ChoiceView& v)
@@ -50,7 +50,7 @@ struct Packet {
         if (v.index < -1 || v.index > 254)
             return false;
         return Byte(static_cast<uint8_t>(v.index)) &&
-            Byte(static_cast<uint8_t>(v.available ? 1 : 0));
+            Byte(Wire::ReasonCode(v.availability));
     }
 
     bool Text(const wchar_t* text)
@@ -79,7 +79,7 @@ bool EncodeSnapshot(const ControllerView& v, Packet& p)
         !p.Byte(static_cast<uint8_t>(v.acquisition)))
         return false;
 
-    // Field order is the documented v1 protocol, not native struct layout.
+    // Field order is the documented remote protocol, not native struct layout.
     const CheckboxView checks[] = {
         v.reflexProbing, v.overrideEnable, v.forceBoost, v.countReflexSleep,
         v.fgProbing, v.fgForceAutoOn, v.fgMultiplierOverride, v.fgOverrideOff,
@@ -109,10 +109,10 @@ bool EncodeSnapshot(const ControllerView& v, Packet& p)
         if (!p.U32(v.refreshChoices[i]))
             return false;
     }
-    if (!p.Byte(static_cast<uint8_t>(v.overrideFpsAvailable ? 1 : 0)) ||
+    if (!p.Byte(Wire::ReasonCode(v.overrideFpsAvailability)) ||
         !p.Text(v.overrideFps) || !p.Text(v.reflexLabel) ||
         !p.Text(v.fgLabel) || !p.Text(v.presentLabel) ||
-        !p.Text(v.syntheticLabel) || !p.Text(v.wrappedLabel))
+        !p.Text(v.syntheticLabel) || !p.Text(v.wrappedLabel) || !p.U32(v.wrappedFunctionBits))
         return false;
 
     const uint32_t payload = static_cast<uint32_t>(p.size - Wire::kHeaderBytes);

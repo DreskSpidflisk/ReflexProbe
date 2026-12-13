@@ -48,12 +48,13 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\Common\Protocol.h" />
+    <ClInclude Include="..\Common\WrappedFunctions.h" />
     <ClInclude Include="..\Common\ControlDescriptions.h" />
     <ClInclude Include="..\Common\Version.h" />
     <ClInclude Include="ControllerInternal.h" />
     <ClInclude Include="ControllerView.h" />
     <ClInclude Include="RemoteListener.h" Condition="'$(ReflexProbeRemote)'=='true'" />
-    <ClInclude Include="..\Common\RemoteProtocol.h" Condition="'$(ReflexProbeRemote)'=='true'" />
+    <ClInclude Include="..\Common\RemoteProtocol.h" />
     <ClInclude Include="..\Common\RemoteEndpoint.h" Condition="'$(ReflexProbeRemote)'=='true'" />
     <ClInclude Include="ResourceIds.h" />
   </ItemGroup>

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Common/ControlDescriptions.h"
+#include "../Common/RemoteProtocol.h"
 #include <algorithm>
 #include <string>
 #include <string_view>
@@ -69,12 +70,12 @@ inline size_t NameColumns(size_t panel)
     return longest + 2;
 }
 inline std::string FormatRow(size_t panel, Ui::Field field,
-    const std::string& value, bool available)
+    const std::string& value, ReflexProbeRemoteProtocol::Availability availability)
 {
     std::string line = RowName(field);
     const auto width = NameColumns(panel);
     if (line.size() < width) line.append(width - line.size(), ' ');
-    return line + value + (available ? "" : "  [unavailable]");
+    return line + value + ReflexProbeRemoteProtocol::AvailabilitySuffix(availability);
 }
 
 // A splitter may use spare space, but cannot make an otherwise complete

@@ -6,8 +6,9 @@
 
 namespace Rpr {
 
-struct Check { bool checked = false, available = false; };
-struct Choice { int index = -1; bool available = false; };
+using ReflexProbeRemoteProtocol::Availability;
+struct Check { bool checked = false; Availability availability = Availability::Unavailable; };
+struct Choice { int index = -1; Availability availability = Availability::Unavailable; };
 struct Snapshot {
     unsigned acquisition = 0;
     std::array<Check, 24> checks{};
@@ -15,8 +16,9 @@ struct Snapshot {
     uint32_t refreshHz = 0;
     std::array<uint32_t, 11> refreshChoices{};
     size_t refreshCount = 0;
-    bool fpsAvailable = false;
+    Availability fpsAvailability = Availability::Unavailable;
     std::array<std::string, 6> texts{};
+    uint32_t wrappedFunctionBits = 0;
 };
 
 // Bounded stream assembly; accepts split/coalesced TCP frames. A complete

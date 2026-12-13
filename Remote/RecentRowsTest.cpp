@@ -1,5 +1,6 @@
 #include "RecentRows.h"
 #include "Presentation.h"
+#include "../Common/WrappedFunctions.h"
 #include <cstdlib>
 #include <iostream>
 
@@ -43,11 +44,27 @@ int main()
     Require(std::string(P::RadioValue(true, true)) == "(invalid)");
     Require(P::NameColumns(0) == P::NameColumns(1) &&
         P::NameColumns(1) == P::NameColumns(2));
-    Require(P::FormatRow(3, Ui::Field::MenuOff, "Off", false).find("Menu Detection") != std::string::npos);
-    Require(P::FormatRow(3, Ui::Field::MenuOff, "Off", false).find("[unavailable]") != std::string::npos);
+    Require(P::FormatRow(3, Ui::Field::MenuOff, "Off", ReflexProbeRemoteProtocol::Availability::Unavailable).find("Menu Detection") != std::string::npos);
+    Require(P::FormatRow(3, Ui::Field::MenuOff, "Off", ReflexProbeRemoteProtocol::Availability::Unavailable).find("[unavailable]") != std::string::npos);
     Require(P::MaximumOperationalHeight(650, 30, 480, 100, 180) == 140);
     Require(P::MaximumOperationalHeight(500, 30, 480, 100, 180) == 100);
     Require(P::MaximumOperationalHeight(1000, 30, 480, 100, 180) == 180);
+    namespace Wire = ReflexProbeRemoteProtocol;
+    using A = Wire::Availability;
+    Require(Wire::ResolveAvailability(false, false) == A::Unavailable);
+    Require(Wire::ResolveAvailability(false, true) == A::Unavailable);
+    Require(Wire::ResolveAvailability(true, true) == A::Locked);
+    Require(Wire::ResolveAvailability(true, false) == A::Available);
+    Require(Wire::CombineAvailability(A::Locked, A::Locked) == A::Locked);
+    Require(Wire::CombineAvailability(A::Locked, A::Unavailable) == A::Unavailable);
+    Require(!Wire::IsAvailable(static_cast<A>(127)));
+    Require(P::FormatRow(3, Ui::Field::MenuOff, "Off", A::Locked).find("[locked]") != std::string::npos);
+    Require(P::FormatRow(3, Ui::Field::MenuOff, "Off", static_cast<A>(127)).find("[unavailable]") != std::string::npos);
+    Require(ReflexProbeProtocol::WrappedFunctionCount == 30);
+    for (unsigned i = 0; i < ReflexProbeProtocol::WrappedFunctionCount; ++i) {
+        const std::string name = ReflexProbeProtocol::kWrappedFunctionNamesUtf8[i];
+        Require(std::wstring(name.begin(), name.end()) == ReflexProbeProtocol::kWrappedFunctionNames[i]);
+    }
     Rpr::RecentRows rows;
     const auto t = Rpr::RecentRows::Time{} + 10s;
     for (std::size_t i = 0; i < Rpr::RecentRows::Count; ++i) {
