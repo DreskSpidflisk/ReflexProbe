@@ -330,7 +330,10 @@ void CleanupTarget();
 void UpdateAcquisitionControls();
 
 void SetChildFont(HWND child, HFONT font);
-void AppendStatus(const wchar_t* text);
+// Newly emitted formatted diagnostics, including Raw Debug batches.
+void AppendLiveStatus(const wchar_t* text);
+// Local-only restoration of the startup banner after Clear.
+void ReplayStartupDiagnostics();
 bool AppendTextBufferLineAtQpc(TextBuffer& buffer, const wchar_t* text, LONGLONG eventQpc);
 void FreeTextBuffer(TextBuffer& buffer);
 void AppendDisplayLineAtQpc(const wchar_t* text, LONGLONG eventQpc);

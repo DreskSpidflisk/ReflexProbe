@@ -72,8 +72,7 @@ void ClearCaptureHistory()
         SetWindowTextW(g_app.status, L"");
         // Restore only the startup banner, applying fresh timestamps to each line.
         // No captured events, session history or Clear marker are replayed.
-        if (g_app.startupDiagnostics.data)
-            AppendDisplayLineAtQpc(g_app.startupDiagnostics.data, 0);
+        ReplayStartupDiagnostics();
     }
 }
 
@@ -1619,7 +1618,7 @@ void PollSharedState()
 
     if (rawDebug) {
         if (rawBatchSuccess && rawBatch.length) {
-            AppendStatus(rawBatch.data);
+            AppendLiveStatus(rawBatch.data);
         } else if (!rawBatchSuccess && !g_app.rawUiBatchWarningShown) {
             g_app.rawUiBatchWarningShown = true;
             AppendStatusLine(L"WARNING: Live Raw debug UI batching ran out of temporary RAM. The bounded binary Raw debug capture remains active.");

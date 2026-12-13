@@ -67,7 +67,7 @@ size_t TrimStatusHistory(size_t incomingChars)
     return removeChars;
 }
 
-void AppendStatus(const wchar_t* text)
+static void AppendStatus(const wchar_t* text)
 {
     if (!g_app.status || !text)
         return;
@@ -102,6 +102,13 @@ void AppendStatus(const wchar_t* text)
         SetStatusCaretToEnd();
         SendMessageW(g_app.status, EM_SCROLLCARET, 0, 0);
     }
+}
+
+void AppendLiveStatus(const wchar_t* text)
+{
+    // One boundary for newly emitted, already formatted diagnostics.
+    // Local history trimming and replay deliberately bypass it.
+    AppendStatus(text);
 }
 
 void AppendStatusCount(const wchar_t* text, size_t count)
@@ -268,10 +275,10 @@ bool AppendTextBufferLineAtQpc(TextBuffer& buffer, const wchar_t* text, LONGLONG
     return true;
 }
 
-void AppendDisplayLineAtQpc(const wchar_t* text, LONGLONG eventQpc)
+static const wchar_t* FormatDisplayLine(const wchar_t* text, LONGLONG eventQpc)
 {
     if (!text)
-        return;
+        return nullptr;
 
     // Build one contiguous append instead of three EDIT operations per line.
     // The scratch buffer is reusable and lives in the controller only.
@@ -279,8 +286,19 @@ void AppendDisplayLineAtQpc(const wchar_t* text, LONGLONG eventQpc)
     scratch.length = 0;
     if (scratch.data)
         scratch.data[0] = 0;
-    if (AppendTextBufferLineAtQpc(scratch, text, eventQpc) && scratch.data)
-        AppendStatus(scratch.data);
+    return AppendTextBufferLineAtQpc(scratch, text, eventQpc) ? scratch.data : nullptr;
+}
+
+void AppendDisplayLineAtQpc(const wchar_t* text, LONGLONG eventQpc)
+{
+    if (const wchar_t* formatted = FormatDisplayLine(text, eventQpc))
+        AppendLiveStatus(formatted);
+}
+
+void ReplayStartupDiagnostics()
+{
+    if (const wchar_t* formatted = FormatDisplayLine(g_app.startupDiagnostics.data, 0))
+        AppendStatus(formatted);
 }
 
 void AppendDisplayLine(const wchar_t* text)
