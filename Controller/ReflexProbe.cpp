@@ -1220,27 +1220,20 @@ void LayoutControls(int clientWidth, int clientHeight)
     if (argumentsWidth < minimumArgumentsWidth)
         argumentsWidth = minimumArgumentsWidth;
     int minimumGameWidth = 50;
-#ifdef REFLEXPROBE_REMOTE
     if (g_app.listeningMode)
         minimumGameWidth = MeasurePlainLabelWidth(g_app.gameLabel) + inputGap +
             MeasureInlineCheckboxWidth(g_app.listeningMode);
-#endif
     if (argumentsWidth > editWidth - minimumGameWidth)
         argumentsWidth = editWidth - minimumGameWidth;
     const int gameWidth = editWidth - argumentsWidth;
     const int browseX = kMargin + gameWidth + inputGap;
     const int argumentsX = browseX + kBrowseWidth + inputGap;
-#ifdef REFLEXPROBE_REMOTE
     const int gameLabelWidth = MeasurePlainLabelWidth(g_app.gameLabel);
     if (g_app.gameLabel)
         MoveWindow(g_app.gameLabel, kMargin, 12, gameLabelWidth, 20, TRUE);
     if (g_app.listeningMode)
         MoveWindow(g_app.listeningMode, kMargin + gameLabelWidth + inputGap,
             11, MeasureInlineCheckboxWidth(g_app.listeningMode), 22, TRUE);
-#else
-    if (g_app.gameLabel)
-        MoveWindow(g_app.gameLabel, kMargin, 12, gameWidth, 20, TRUE);
-#endif
     if (g_app.gamePath)
         MoveWindow(g_app.gamePath, kMargin, 34, gameWidth, 24, TRUE);
     if (g_app.browse)
@@ -1784,12 +1777,13 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         SetChildFont(g_app.enableHotkeys, font);
         Button_SetCheck(g_app.enableHotkeys, BST_UNCHECKED);
 
-#ifdef REFLEXPROBE_REMOTE
         g_app.listeningMode = CreateWindowExW(0, L"BUTTON", L"Listening Mode",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_LISTENING_MODE), g_app.instance, nullptr);
         SetChildFont(g_app.listeningMode, font);
         Button_SetCheck(g_app.listeningMode, BST_UNCHECKED);
+#ifndef REFLEXPROBE_REMOTE
+        EnableWindow(g_app.listeningMode, FALSE);
 #endif
 
         g_app.currentState = CreateWindowExW(0, L"STATIC",

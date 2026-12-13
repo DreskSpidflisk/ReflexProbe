@@ -72,10 +72,8 @@ enum ControlId : int {
     IDC_WRAPPED_INVENTORY,
     IDC_ENABLE_HOTKEYS,
     IDC_FG_SYNTHETIC_INPUTS,
-    IDC_STATUS_ZOOM
-#ifdef REFLEXPROBE_REMOTE
-    , IDC_LISTENING_MODE
-#endif
+    IDC_STATUS_ZOOM,
+    IDC_LISTENING_MODE
 };
 
 struct FgPolicy {
@@ -231,9 +229,7 @@ struct AppState {
     HWND launch = nullptr;
     HWND watch = nullptr;
     HWND enableHotkeys = nullptr;
-#ifdef REFLEXPROBE_REMOTE
     HWND listeningMode = nullptr;
-#endif
     HWND currentState = nullptr;
     HWND fgState = nullptr;
     HWND syntheticState = nullptr;

@@ -1,8 +1,10 @@
 # ReflexProbe Remote
 
 **Status:** development branch, initial read-only loopback listener and
-protocol inspector. Controller networking is opt-in and not yet validated
-on Windows. The FLTK client is not implemented yet.
+protocol inspector. Controller networking is included by default in
+development builds; Listening Mode remains off at startup. The initial
+loopback inspector and dropdown behavior have been tested on Windows.
+The FLTK client is not implemented yet.
 
 ReflexProbe Remote (RPR) is an optional companion to the existing
 standalone ReflexProbe controller. The intended executable is
@@ -13,7 +15,8 @@ standalone ReflexProbe controller. The intended executable is
 - The controller remains a standalone Win32 application. No mandatory
   network layer, browser, or change to the injected DLL is planned.
 - Remote support is to be conditionally compiled into the controller
-  using an opt-in MSBuild property. Listening Mode is off at startup.
+  using the MSBuild property ReflexProbeRemote (true by default during
+  development). Listening Mode is off at startup.
   Disabled means no listening sockets, network worker, additional
   polling or serialization. Disabling it closes connections.
 - The client lives here in `Remote/` and builds independently with
@@ -77,16 +80,16 @@ change. No client executable is expected at this stage.
 
 ## Initial listener checkpoint
 
-From a Visual Studio Developer Command Prompt, build the solution with
-the remote option explicitly enabled:
+Ordinary Visual Studio Debug and Release builds now include remote
+support. To explicitly exclude it, use a Developer Command Prompt:
 
-    msbuild ReflexProbe.sln /t:Rebuild /p:Configuration=Release /p:Platform=x64 /p:ReflexProbeRemote=true
+    msbuild ReflexProbe.sln /t:Rebuild /p:Configuration=Release /p:Platform=x64 /p:ReflexProbeRemote=false
 
-The ordinary build leaves the option false. Use Rebuild when switching
-the property, since the output paths are shared.
-
-The enabled controller has a Listening Mode checkbox next to the Game
-Executable caption. It starts unchecked and binds only to 127.0.0.1:52191
+Use Rebuild when switching the property, since the output paths are
+shared. The Listening Mode checkbox is in the same position next to
+the Game Executable caption in both builds. It is unchecked at startup
+and disabled in a build without remote support. A supported build binds
+only to 127.0.0.1:52191
 when enabled. The existing 50 ms timer is retained while listening,
 including idle. No network worker or second timer is added. Unchecking
 closes the listener and peer, releases Winsock, and restores the normal

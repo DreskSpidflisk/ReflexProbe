@@ -23,7 +23,7 @@
     <OutDir>$(SolutionDir)bin\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(SolutionDir)obj\ReflexProbe\$(Platform)\$(Configuration)\</IntDir>
     <TargetName>ReflexProbe</TargetName>
-    <ReflexProbeRemote Condition="'$(ReflexProbeRemote)'==''">false</ReflexProbeRemote>
+    <ReflexProbeRemote Condition="'$(ReflexProbeRemote)'==''">true</ReflexProbeRemote>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile><WarningLevel>Level4</WarningLevel><TreatWarningAsError>true</TreatWarningAsError><SDLCheck>true</SDLCheck><PreprocessorDefinitions>_DEBUG;UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp17</LanguageStandard><AdditionalIncludeDirectories>..\Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
