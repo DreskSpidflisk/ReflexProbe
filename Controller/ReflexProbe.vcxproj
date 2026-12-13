@@ -40,6 +40,7 @@
   <ItemGroup>
     <ClCompile Include="Capture.cpp" />
     <ClCompile Include="ControllerView.cpp" />
+    <ClCompile Include="RemoteListener.cpp" Condition="'$(ReflexProbeRemote)'=='true'" />
     <ClCompile Include="PresentationCapture.cpp" />
     <ClCompile Include="Process.cpp" />
     <ClCompile Include="ReflexProbe.cpp" />
