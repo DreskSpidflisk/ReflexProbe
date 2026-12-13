@@ -4,8 +4,10 @@
 protocol inspector. Controller networking is included by default in
 development builds; Listening Mode remains off at startup. The initial
 loopback inspector and dropdown behavior have been tested on Windows.
-The native client has been built on Linux; this LAN/approval milestone
-requires Windows rebuild and real two-machine validation.
+The native client has been built on Linux. The Windows controller and
+read-only LAN state synchronization have been tested together by the
+maintainer on Windows and Linux. The subsequent client-only presentation
+changes require a new GUI build and visual validation.
 
 ReflexProbe Remote (RPR) is an optional companion to the existing
 standalone ReflexProbe controller. The intended executable is
@@ -170,6 +172,27 @@ private-network scope, not public access. No firewall rules are created
 by ReflexProbe. No remote commands, acquisition or log streaming are
 implemented. No new runtime dependency has been added.
 
-The Linux static FLTK build and existing core decoder tests were validated
-before this milestone. Windows compilation and actual LAN integration of
-these changes still require validation.
+The Linux static FLTK build, Windows compilation, and live read-only LAN
+integration were validated before the client-only presentation update.
+
+## Client presentation
+
+Operational state is split into two equal-width text panes: Reflex/FG
+on the left, Present/Synthetic FG Inputs on the right. Acquisition and
+wrapped-function count remain separate. Drag the horizontal divider
+to change the allocation between operational state and configuration.
+The operational height is retained on ordinary window growth; the
+configuration pane receives the additional space. Long lines wrap at
+the available width, avoiding FLTK's unwrapped horizontal scrollbar
+when vertical scrolling is required.
+
+Configuration rows retain their aligned monospace presentation. Changed
+values or availability are temporarily bold for 1.5 seconds per row,
+independently of other changes. The first snapshot of a connection is
+a baseline, not a change. Highlights expire even when no further
+snapshots arrive, and clear when disconnected. Operational state is
+not highlighted. No network protocol or controller changes are needed.
+
+The recent-row timing tests are independent of FLTK and run alongside
+the core decoder tests. The GUI layout and font rendering still need
+visual validation.
