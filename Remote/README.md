@@ -4,7 +4,8 @@
 protocol inspector. Controller networking is included by default in
 development builds; Listening Mode remains off at startup. The initial
 loopback inspector and dropdown behavior have been tested on Windows.
-The FLTK client is not implemented yet.
+A minimal native read-only client is implemented; GUI builds and live
+client integration have not yet been validated.
 
 ReflexProbe Remote (RPR) is an optional companion to the existing
 standalone ReflexProbe controller. The intended executable is
@@ -106,4 +107,49 @@ The inspector prints one JSON line per binary snapshot for easy inspection
 (JSON is not the network format). It sends no application data. Test idle
 configuration changes, acquisition state, disconnect/reconnect, and
 Listening Mode off. Unchanged state should produce no extra lines.
-The final FLTK/C++ client and non-loopback access remain future work.
+The Python inspector remains useful for protocol diagnostics.
+
+## Native client checkpoint
+
+The native client uses C++17, CMake 3.16 or newer, and FLTK 1.4 with
+its CMake package configuration. FLTK is supplied separately; there
+is no automatic dependency download or vendored library. The client
+uses the static FLTK core target, with the platform libraries required
+by that FLTK build. No FLTK dependency is added to the controller.
+
+From the repository root, with a compiler, CMake, Ninja and FLTK
+installed or built:
+
+    cmake -S Remote -B build-rpr -G Ninja -DCMAKE_BUILD_TYPE=Release
+    cmake --build build-rpr
+    ctest --test-dir build-rpr --output-on-failure
+
+If FLTK is not discovered automatically, pass
+`-DFLTK_DIR=/path/to/directory/containing/FLTKConfig.cmake`.
+On Windows use an x64 Visual Studio Developer Command Prompt for
+the Ninja build with MSVC. The executable is ReflexProbeRemote
+(.exe on Windows).
+
+To build and test just the dependency-free core, without FLTK:
+
+    cmake -S Remote -B build-rpr-core -G Ninja -DRPR_BUILD_GUI=OFF -DCMAKE_BUILD_TYPE=Release
+    cmake --build build-rpr-core
+    ctest --test-dir build-rpr-core --output-on-failure
+
+The first GUI is a read-only text presentation, not the final interactive
+control layout. It displays actual controller values and availability,
+acquisition state, and all five operational labels. Connect explicitly;
+on disconnect, retain the last display and mark it stale. Reconnect
+explicitly for fresh state. No commands or log subscription are sent.
+The client polls its nonblocking socket only while connecting/connected;
+no separate thread is used. The initial connection/snapshot deadline is
+five seconds. There is no established-session heartbeat in v1.
+
+The endpoint is still fixed loopback. A real server/client integration
+test therefore requires both applications on the same Windows machine.
+Linux compilation and decoder tests can proceed separately, but connecting
+to the Windows gaming PC across the LAN is not supported yet.
+
+The core has been compiled and its decoder tests passed on Linux.
+FLTK compilation, Windows client compilation, actual client networking
+and GUI layout still require validation.
