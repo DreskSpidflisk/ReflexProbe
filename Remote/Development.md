@@ -1,0 +1,177 @@
+# ReflexProbe Remote — engineering checkpoint
+
+**December 13, 2026 — read-only LAN milestone**
+
+Implementation checkpoint: [`f0e473b`](https://github.com/DreskSpidflisk/ReflexProbe/commit/f0e473b9ed3775d53b3e844411fc73eaffeee7ad),
+branch `remote-control`. This is a development checkpoint, not a new
+product release. Remote protocol v2 is independent of controller/DLL
+IPC v32. Product version and release v1.1.1 are unchanged.
+
+## Source map and ownership
+
+| Source | Responsibility |
+| --- | --- |
+| `Common/ControlDescriptions.h` | Shared native/client captions, fixed choices, stable field identities and explicit group order |
+| `Common/WrappedFunctions.h` | Shared function inventory identities and wide/narrow names |
+| `Common/RemoteProtocol.h` | Remote version, framing limits and extensible availability reasons |
+| `Common/RemoteEndpoint.h` | Numeric IPv4 and port validation |
+| `Controller/ControllerView.*` | On-demand authoritative controller snapshot, including accepted choices and actual control availability |
+| `Controller/ReflexProbe.cpp` | Native controller UI, availability decisions, listener lifecycle and peer approval |
+| `Controller/RemoteListener.*` | Bounded, nonblocking read-only listener and snapshot serialization |
+| `Remote/Snapshot.*` | Portable snapshot decoder and bounded TCP stream assembly |
+| `Remote/Connection.*` | Portable connection lifecycle, deadlines and socket polling |
+| `Remote/Main.cpp` | Native FLTK client interface, rendering and interaction |
+| `Remote/Presentation.h` | Logical display rows, radio-pair consolidation, formatting and splitter constraints |
+| `Remote/RecentRows.h` | Independent per-field highlight deadlines |
+| `Remote/CoreTest.cpp`, `Remote/RecentRowsTest.cpp` | Dependency-free C++ tests |
+| `Remote/inspect_state.py` | Standard-library protocol inspector and self-test |
+
+The controller owns configuration and lifecycle state. The client
+presents that state; it does not reconstruct the controller's policy
+rules from telemetry. Captions and field identity are shared, while
+native control order and remote panel order reflect their respective
+layouts. Wire order is not presentation order.
+
+Current wire representation: see [Protocol.md](Protocol.md). Version
+changes should reflect actual incompatible changes, not cosmetic
+presentation revisions. New availability reason codes fit the existing
+seven-bit space; unknown reasons are non-editable. The current inventory
+occupies four extra payload bytes compared with v1.
+
+## Runtime and resource constraints
+
+- No mandatory network service or worker thread. With Listening Mode
+  off, no listener or peer sockets, remote polling or snapshot
+  serialization. Remote support can be excluded at build time.
+- The controller reuses its existing nominal 50 ms timer, including
+  while idle if listening. The client polls on its UI thread only
+  while connecting or connected.
+- One explicitly bound IPv4 endpoint and one peer. Local approval is
+  specific to the accepted connection, not reusable based on its IP.
+  No unsolicited modal dialog interrupts gameplay.
+- At most one accept, one receive probe and one send per controller
+  timer service. No encoding before peer approval. One retained
+  bounded frame (maximum 4,108 bytes), plus a temporary candidate for
+  comparison. No queue of superseded snapshots. Send a complete
+  snapshot only when its serialized state changes.
+- TCP connection deadline 5 seconds, initial snapshot deadline 65
+  seconds after connection, LAN approval deadline 60 seconds, pending
+  server send deadline 5 seconds. No established-session heartbeat.
+  A quiet connection does not prove the other application is responsive.
+- No inbound application requests are accepted in v2. No remote logs
+  or capture history. No paths, executable arguments or process IDs
+  are transmitted. No new capture persistence.
+- Local approval is not authentication or encryption. Current use is
+  strictly trusted LAN/loopback. Do not expose the development endpoint
+  publicly. The source address is informational.
+- The Linux GUI build intentionally uses X11-only static FLTK and
+  static C++ compiler runtimes, not an embedded browser or an
+  application framework service. Platform system-library dependencies
+  remain. Reproducible configuration is in [README.md](README.md).
+
+These are architectural constraints, not measured CPU, memory or latency
+benchmarks.
+
+## UI invariants
+
+- Preserve separation between configured values and effective operational
+  state. Do not imply a game consumed a changed policy from a UI update.
+- Use authoritative controller availability. Configuration-disabled
+  controls are unavailable; acquisition-restricted controls are locked.
+  Prerequisites take precedence if both conditions apply.
+- Preserve shared captions and logical within-group order. Exclusive
+  choices appear as one value rather than redundant selected/not-selected
+  rows. There are 30 underlying fields and 27 configuration rows.
+- The native main window's Tab/Shift+Tab follows the logical control
+  order and skips disabled controls; radio focus alone must not change
+  settings. Arrow keys deliberately select an enabled radio alternative.
+  Open dropdowns and modal dialogs retain native handling. The remote
+  read-only setting panes are not editable widgets.
+- Retain two operational panes and four independent configuration panels.
+  Only the horizontal operational/configuration divider is draggable.
+  Keep useful space for configuration; wrap long rows rather than add
+  a spurious horizontal scrollbar.
+- Highlight a changed displayed configuration row for 1.5 seconds
+  independently of other rows. Include availability changes. Do not
+  highlight baseline snapshots or operational labels. Do not require
+  another incoming snapshot to expire an existing highlight.
+- The inventory popup uses shared names and the received bitmask, with
+  no request on opening. Defer menu storage replacement until an open
+  popup closes. Inventory is observational, not actionable.
+
+## Validation record
+
+### Maintainer-confirmed native testing
+
+- Windows controller normal builds succeeded through the remote v2
+  checkpoint. Linux FLTK client builds succeeded with the static X11
+  configuration. The client was launched and connected between two
+  physical machines on the private LAN.
+- Read-only connection approval and live state/setting synchronization
+  worked. Earlier loopback testing discovered a dropdown-hover issue;
+  accepted selection tracking was corrected and subsequently retested.
+- Client layout was iterated against actual screenshots. The four-panel
+  presentation, consolidated radio choices, width and splitter behavior
+  were accepted after earlier wrapping and internal repaint problems.
+- Temporary bolding was tested and reported working well.
+- The final v2 implementation built on both systems. The maintainer
+  extensively tested the connection during acquisition and Cyberpunk
+  2077 gameplay, including game exit; the client remained connected
+  and continued showing changes. Locked/unavailable behavior was
+  reported working as designed.
+- Overall maintainer assessment: read-only functionality worked as
+  designed. This is not an exhaustive per-control test matrix.
+
+### Automated checks at implementation checkpoint
+
+The development session reported successful C++17 core and
+presentation tests (warnings treated as errors), Python inspector
+self-test and matching tested-source Git blob hashes. The tests cover:
+
+- Fragmented/coalesced frames, malformed data and version rejection.
+- Endpoint validation, snapshot field decoding and inventory bits.
+- Availability reason precedence, unknown reasons, radio consolidation,
+  shared function names and group order.
+- Highlight expiry, repeat changes, independent deadlines and baseline
+  initialization; numerical splitter constraints.
+
+Re-run these from the current checkout using the commands in the
+[build guide](README.md#tests-without-fltk). No CI result is implied.
+
+### Still unverified or not exhaustively established
+
+- Windows native remote client build and GUI behavior.
+- The compile-out controller build after all recent changes.
+- Fresh-system minimum Linux development package set and older
+  distribution runtime compatibility; final executable size and
+  dependencies should be measured for distribution.
+- Exhaustive local keyboard navigation, inventory changes during an
+  open popup, approval denial/expiry, malformed peers, slow receivers
+  and lifecycle edge cases on the final native build.
+- Quantitative timing, resource consumption and long-duration
+  reliability measurements.
+
+Do not confuse the read-only remote validation with verification of
+every game-side policy or a new game-compatibility result.
+
+## Development direction (not implemented)
+
+The next major milestone is authorized configuration control. Keep the
+present observation path intact and review authorization, protocol
+negotiation and local-controller operations before implementation.
+Read-only access must not gain control implicitly. The controller
+remains the authoritative source of availability and accepted state.
+Acquisition and target selection remain local. Do not queue edits
+while disconnected, automatically undo accepted changes, or imply
+success before authoritative state is received.
+
+Live log viewing is a separate later milestone: opt-in, live-only,
+no remote history replay; local presentation controls remain local.
+Slow consumers must not stall the controller. Multiple peers and
+optional stream integration remain separate design decisions.
+
+The desired distribution remains a native, single-file companion
+where practical, with no installation service or external GUI runtime.
+Windows linking/packaging and final Linux runtime compatibility need
+their own validation. Controller UI changes planned by the maintainer
+are intentionally deferred until remote integration is further along.

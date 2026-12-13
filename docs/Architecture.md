@@ -13,6 +13,14 @@
 
 - `Injected/SyntheticFg/`: optional Synthetic FG Inputs module, included in the normal DLL build; see [Synthetic FG isolation](SyntheticFgIsolation.md). The standalone D3D12 resource test is independent and not part of the default build.
 
+## Remote companion boundary
+
+The `remote-control` development branch has a separate controller-side
+observation transport and native client. See [Remote development](../Remote/Development.md)
+for its architecture, constraints and December 13, 2026 validation checkpoint.
+The remote protocol is independent of controller/DLL shared memory; it
+does not change the existing probe gates or policy semantics.
+
 ## Feature gates and non-regression invariants
 
 **Golden rule: shipping a probe does not activate it. With its checkbox unchecked, it must not install that probe's interception or alter another selected probe's discovery, backend ownership, or runtime behavior. Additional enabled probes must not implicitly expand an already-established Reflex interception path.**

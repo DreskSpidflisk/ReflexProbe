@@ -14,6 +14,22 @@ ReflexProbe is a Windows x64 tool for **observing and overriding NVIDIA Reflex a
 
 ReflexProbe has **no overlay and writes no capture data to disk**. Its results are game- and integration-dependent; see [Test Findings](docs/TestFindings.md) for measurements, successes, failures, and limitations, and [Architecture](docs/Architecture.md) for interception boundaries and invariants.
 
+## ReflexProbe Remote (development branch)
+
+The optional native companion, ReflexProbe Remote (RPR), is under development
+on the `remote-control` branch. The December 13, 2026 read-only LAN
+checkpoint is working between the Windows controller and Linux client.
+It displays configuration, availability reasons, operational state and
+the wrapped-function inventory, independently of the local capture log.
+It is not part of the v1.1.1 release.
+
+See [Remote build and usage](Remote/README.md),
+[development architecture and validation](Remote/Development.md), and
+[remote protocol v2](Remote/Protocol.md). Listening Mode is off by default.
+The current transport is plaintext with local peer approval, intended
+only for trusted local networks. Remote editing and live log delivery
+are not implemented at this checkpoint.
+
 ## Why ReflexProbe exists
 
 With **Reflex enabled, VSync on, and G-SYNC active**, testing at 240 Hz revealed a repeatable difference between graphics APIs:
