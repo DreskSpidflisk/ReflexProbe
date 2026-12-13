@@ -186,6 +186,16 @@ configuration pane receives the additional space. Long lines wrap at
 the available width, avoiding FLTK's unwrapped horizontal scrollbar
 when vertical scrolling is required.
 
+Configuration uses two equal-width, independently scrolling columns with
+aligned top edges: Reflex, DXGI Presentation and Controller on the left,
+DLSS Frame Generation on the right. Initial dimensions use regular/bold
+font metrics, a reserved ordinary row width, and the tallest column's
+line count, with a screen work-area cap above the minimum window size.
+Narrower windows wrap long lines without a horizontal scrollbar. The
+wrapped-function count omits the native button's dropdown glyph. Enter
+or keypad Enter in either endpoint field connects using the same path
+as Connect; it does not disconnect an established connection.
+
 Configuration rows retain their aligned monospace presentation. Changed
 values or availability are temporarily bold for 1.5 seconds per row,
 independently of other changes. The first snapshot of a connection is
