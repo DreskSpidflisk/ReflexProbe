@@ -1,11 +1,11 @@
 # ReflexProbe Remote
 
-**Status:** development branch, initial read-only loopback listener and
+**Status:** development branch, read-only loopback/LAN listener and
 protocol inspector. Controller networking is included by default in
 development builds; Listening Mode remains off at startup. The initial
 loopback inspector and dropdown behavior have been tested on Windows.
-A minimal native read-only client is implemented; GUI builds and live
-client integration have not yet been validated.
+The native client has been built on Linux; this LAN/approval milestone
+requires Windows rebuild and real two-machine validation.
 
 ReflexProbe Remote (RPR) is an optional companion to the existing
 standalone ReflexProbe controller. The intended executable is
@@ -89,9 +89,10 @@ support. To explicitly exclude it, use a Developer Command Prompt:
 Use Rebuild when switching the property, since the output paths are
 shared. The Listening Mode checkbox is in the same position next to
 the Game Executable caption in both builds. It is unchecked at startup
-and disabled in a build without remote support. A supported build binds
-only to 127.0.0.1:52191
-when enabled. The existing 50 ms timer is retained while listening,
+and disabled in a build without remote support. A supported build defaults
+to 127.0.0.1:52191; Remote setup allows changing the explicit bind address
+and port before enabling Listening Mode. Only loopback and RFC 1918
+addresses are accepted; no wildcard bind. The existing 50 ms timer is retained while listening,
 including idle. No network worker or second timer is added. Unchecking
 closes the listener and peer, releases Winsock, and restores the normal
 idle timer behavior. It does not stop an active target.
@@ -142,14 +143,33 @@ acquisition state, and all five operational labels. Connect explicitly;
 on disconnect, retain the last display and mark it stale. Reconnect
 explicitly for fresh state. No commands or log subscription are sent.
 The client polls its nonblocking socket only while connecting/connected;
-no separate thread is used. The initial connection/snapshot deadline is
-five seconds. There is no established-session heartbeat in v1.
+no separate thread is used. The TCP connection deadline is five seconds; the initial snapshot/approval
+deadline after connecting is 65 seconds. There is no established-session
+heartbeat in v1.
 
-The endpoint is still fixed loopback. A real server/client integration
-test therefore requires both applications on the same Windows machine.
-Linux compilation and decoder tests can proceed separately, but connecting
-to the Windows gaming PC across the LAN is not supported yet.
+## Read-only LAN checkpoint
 
-The core has been compiled and its decoder tests passed on Linux.
-FLTK compilation, Windows client compilation, actual client networking
-and GUI layout still require validation.
+1. On the Windows controller, while Listening Mode is off, open Remote
+   setup. Enter the controller's own private LAN IPv4 address and port
+   (52191 by default). Enable Listening Mode.
+2. On the native client, enter that same destination and port and Connect.
+3. On the controller, click Approve peer... and confirm the displayed
+   source address if it is your client. No unsolicited modal dialog is
+   opened by incoming connections. Approval expires after 60 seconds.
+   Deny with No, or use Disconnect peer after approval. A disconnected
+   client must reconnect and be approved again. Turning off Listening
+   Mode closes everything. Endpoint choices are session-only.
+4. Verify the initial snapshot, live label and setting updates, unchanged
+   state suppression, disconnect/reconnect, denial, and expiry. Loopback
+   remains compatible with the original inspector without manual approval.
+
+Local approval is not cryptographic authentication, and the traffic is
+not encrypted. Keep this milestone on a trusted LAN, not an internet
+listener or port forward. If Windows Firewall prompts, use the appropriate
+private-network scope, not public access. No firewall rules are created
+by ReflexProbe. No remote commands, acquisition or log streaming are
+implemented. No new runtime dependency has been added.
+
+The Linux static FLTK build and existing core decoder tests were validated
+before this milestone. Windows compilation and actual LAN integration of
+these changes still require validation.

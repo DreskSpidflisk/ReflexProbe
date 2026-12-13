@@ -1,4 +1,5 @@
 #include "Connection.h"
+#include "../Common/RemoteEndpoint.h"
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -40,6 +41,24 @@ int main()
     s.Reset(); auto shortFrame = frame; shortFrame.pop_back();
     Require(Feed(s, shortFrame, v, updated) && !updated && s.Pending() == shortFrame.size());
     Require(Feed(s, {frame.back()}, v, updated) && updated && !s.Pending());
-    Rpr::Connection connection; Require(!connection.Active()); connection.Stop();
+    using namespace ReflexProbeRemoteProtocol;
+    Endpoint endpoint{};
+    Require(ParseEndpoint("127.0.0.1", "52191", endpoint) &&
+        endpoint.ipv4 == 0x7f000001u && endpoint.port == 52191);
+    Require(ParseEndpoint("192.168.0.68", "1", endpoint) &&
+        endpoint.ipv4 == 0xc0a80044u && endpoint.port == 1);
+    Require(ParseEndpoint("10.255.0.1", "65535", endpoint));
+    Require(ParseEndpoint("172.16.0.1", "52191", endpoint));
+    Require(ParseEndpoint("172.31.255.254", "52191", endpoint));
+    for (const char* host : {"", "localhost", "0.0.0.0", "8.8.8.8", "172.32.0.1",
+            "192.168.0.256", "192.168.00.1", "192.168.1", "192.168.0.1 ",
+            "192.168.0.1.2", "192.168..1", "::1", "99999999999999999999.0.0.1"})
+        Require(!ParseEndpoint(host, "52191", endpoint));
+    for (const char* port : {"", "0", "65536", "-1", "52191 ", "99999999999999999", "abc"})
+        Require(!ParseEndpoint("127.0.0.1", port, endpoint));
+    Rpr::Connection connection; Require(!connection.Active());
+    Require(!connection.Start("0.0.0.0", "52191") && !connection.Active());
+    Require(!connection.Start("127.0.0.1", "0") && !connection.Active());
+    connection.Stop();
     std::cout << "RPR core tests passed\n";
 }

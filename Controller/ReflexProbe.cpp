@@ -649,6 +649,97 @@ void UpdateAcquisitionControls()
 }
 
 #ifdef REFLEXPROBE_REMOTE
+namespace {
+using ReflexProbeRemoteProtocol::Endpoint;
+Endpoint remoteEndpoint{};
+constexpr int kRemoteActionWidth = 116;
+
+INT_PTR CALLBACK RemoteEndpointDialog(HWND dialog, UINT message, WPARAM wParam, LPARAM)
+{
+    if (message == WM_INITDIALOG) {
+        char host[16]{};
+        sprintf_s(host, "%u.%u.%u.%u",
+            static_cast<unsigned>(remoteEndpoint.ipv4 >> 24),
+            static_cast<unsigned>((remoteEndpoint.ipv4 >> 16) & 255u),
+            static_cast<unsigned>((remoteEndpoint.ipv4 >> 8) & 255u),
+            static_cast<unsigned>(remoteEndpoint.ipv4 & 255u));
+        SetDlgItemTextA(dialog, IDC_REMOTE_BIND_ADDRESS, host);
+        SetDlgItemInt(dialog, IDC_REMOTE_BIND_PORT, remoteEndpoint.port, FALSE);
+        SendDlgItemMessageW(dialog, IDC_REMOTE_BIND_ADDRESS, EM_SETLIMITTEXT, 31, 0);
+        SendDlgItemMessageW(dialog, IDC_REMOTE_BIND_PORT, EM_SETLIMITTEXT, 15, 0);
+        return TRUE;
+    }
+    if (message == WM_COMMAND) {
+        if (LOWORD(wParam) == IDCANCEL) {
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+        }
+        if (LOWORD(wParam) == IDOK) {
+            char host[32]{}, port[16]{};
+            GetDlgItemTextA(dialog, IDC_REMOTE_BIND_ADDRESS, host, static_cast<int>(_countof(host)));
+            GetDlgItemTextA(dialog, IDC_REMOTE_BIND_PORT, port, static_cast<int>(_countof(port)));
+            Endpoint candidate{};
+            if (!ReflexProbeRemoteProtocol::ParseEndpoint(host, port, candidate)) {
+                MessageBoxW(dialog, L"Enter a numeric loopback or private LAN IPv4 address "
+                    L"and a TCP port from 1 to 65535.", L"ReflexProbe Remote", MB_ICONWARNING);
+                return TRUE;
+            }
+            remoteEndpoint = candidate;
+            EndDialog(dialog, IDOK);
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+} // namespace
+
+void RefreshRemoteControls()
+{
+    if (!g_app.remoteAction)
+        return;
+    const auto peer = ReadRemotePeer();
+    const int mode = !RemoteListening() ? 0 :
+        peer.state == RemotePeerState::Pending ? 2 :
+        peer.state == RemotePeerState::Approved ? 3 : 1;
+    static int previous = -1;
+    if (mode == previous)
+        return;
+    previous = mode;
+    constexpr const wchar_t* captions[] = {
+        L"Remote setup...", L"Waiting for peer", L"Approve peer...", L"Disconnect peer"
+    };
+    SetWindowTextW(g_app.remoteAction, captions[mode]);
+    EnableWindow(g_app.remoteAction, mode != 1);
+}
+
+void HandleRemoteAction(HWND window)
+{
+    if (!RemoteListening()) {
+        if (DialogBoxParamW(g_app.instance, MAKEINTRESOURCEW(IDD_REMOTE_ENDPOINT),
+                window, RemoteEndpointDialog, 0) == -1)
+            MessageBoxW(window, L"Could not open Remote setup.", L"ReflexProbe Remote", MB_ICONWARNING);
+        return;
+    }
+    const auto peer = ReadRemotePeer();
+    if (peer.state == RemotePeerState::Pending) {
+        wchar_t prompt[256]{};
+        swprintf_s(prompt, L"Allow read-only observation from %ls?\n\n"
+            L"Only approve your own trusted LAN client. This connection is not encrypted.",
+            peer.address);
+        const int result = MessageBoxW(window, prompt, L"ReflexProbe Remote",
+            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2);
+        // The modal dialog pumps messages. The socket ID prevents a stale
+        // approval or denial from affecting a newly accepted connection.
+        if (result == IDYES)
+            ApproveRemotePeer(peer.id);
+        else
+            DisconnectRemotePeer(peer.id);
+    } else if (peer.state == RemotePeerState::Approved) {
+        DisconnectRemotePeer(peer.id);
+    }
+    RefreshRemoteControls();
+}
+
 void StopListeningMode()
 {
     StopRemoteListener();
@@ -656,6 +747,7 @@ void StopListeningMode()
         Button_SetCheck(g_app.listeningMode, BST_UNCHECKED);
     if (!g_app.process && g_app.window)
         KillTimer(g_app.window, kPollTimer);
+    RefreshRemoteControls();
 }
 
 void SetListeningMode(HWND window, bool enabled)
@@ -666,11 +758,10 @@ void SetListeningMode(HWND window, bool enabled)
     }
 
     int error = 0;
-    if (!StartRemoteListener(error)) {
+    if (!StartRemoteListener(remoteEndpoint, error)) {
         StopListeningMode();
         wchar_t line[160]{};
-        swprintf_s(line, L"Could not listen on 127.0.0.1:%u (Winsock error %d).",
-            static_cast<unsigned>(ReflexProbeRemoteProtocol::kPort), error);
+        swprintf_s(line, L"Could not start the configured listener (Winsock error %d).", error);
         MessageBoxW(window, line, L"ReflexProbe Remote", MB_ICONWARNING);
         return;
     }
@@ -679,6 +770,7 @@ void SetListeningMode(HWND window, bool enabled)
         MessageBoxW(window, L"Could not start the Listening Mode timer.",
             L"ReflexProbe Remote", MB_ICONWARNING);
     }
+    RefreshRemoteControls();
 }
 #endif
 
@@ -1223,6 +1315,10 @@ void LayoutControls(int clientWidth, int clientHeight)
     if (g_app.listeningMode)
         minimumGameWidth = MeasurePlainLabelWidth(g_app.gameLabel) + inputGap +
             MeasureInlineCheckboxWidth(g_app.listeningMode);
+#ifdef REFLEXPROBE_REMOTE
+    if (g_app.remoteAction)
+        minimumGameWidth += inputGap + kRemoteActionWidth;
+#endif
     if (argumentsWidth > editWidth - minimumGameWidth)
         argumentsWidth = editWidth - minimumGameWidth;
     const int gameWidth = editWidth - argumentsWidth;
@@ -1234,6 +1330,11 @@ void LayoutControls(int clientWidth, int clientHeight)
     if (g_app.listeningMode)
         MoveWindow(g_app.listeningMode, kMargin + gameLabelWidth + inputGap,
             11, MeasureInlineCheckboxWidth(g_app.listeningMode), 22, TRUE);
+#ifdef REFLEXPROBE_REMOTE
+    if (g_app.remoteAction)
+        MoveWindow(g_app.remoteAction, kMargin + gameLabelWidth + 2 * inputGap +
+            MeasureInlineCheckboxWidth(g_app.listeningMode), 10, kRemoteActionWidth, 24, TRUE);
+#endif
     if (g_app.gamePath)
         MoveWindow(g_app.gamePath, kMargin, 34, gameWidth, 24, TRUE);
     if (g_app.browse)
@@ -1784,6 +1885,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         Button_SetCheck(g_app.listeningMode, BST_UNCHECKED);
 #ifndef REFLEXPROBE_REMOTE
         EnableWindow(g_app.listeningMode, FALSE);
+#else
+        g_app.remoteAction = CreateWindowExW(0, L"BUTTON", L"Remote setup...",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_REMOTE_ACTION), g_app.instance, nullptr);
+        SetChildFont(g_app.remoteAction, font);
+        RefreshRemoteControls();
 #endif
 
         g_app.currentState = CreateWindowExW(0, L"STATIC",
@@ -2031,6 +2138,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 SetFgHotkeysEnabled(window, Button_GetCheck(g_app.enableHotkeys) == BST_CHECKED);
             return 0;
 #ifdef REFLEXPROBE_REMOTE
+        case IDC_REMOTE_ACTION:
+            if (HIWORD(wParam) == BN_CLICKED)
+                HandleRemoteAction(window);
+            return 0;
         case IDC_LISTENING_MODE:
             if (HIWORD(wParam) == BN_CLICKED)
                 SetListeningMode(window, Button_GetCheck(g_app.listeningMode) == BST_CHECKED);
@@ -2079,6 +2190,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                     swprintf_s(line, L"Listening Mode stopped: Winsock error %d.", error);
                     AppendStatusLine(line);
                 }
+                RefreshRemoteControls();
             }
 #endif
             return 0;

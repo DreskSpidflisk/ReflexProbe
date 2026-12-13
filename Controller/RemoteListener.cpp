@@ -127,10 +127,15 @@ struct Listener {
     Packet packet{};
     size_t sent = 0;
     ULONGLONG queuedAt = 0;
+    ULONGLONG acceptedAt = 0;
+    bool localOnly = true;
+    RemotePeerView view{};
 };
 
 Listener* listener = nullptr;
 constexpr ULONGLONG kSendDeadlineMs = 5000;
+constexpr ULONGLONG kApprovalDeadlineMs = 60000;
+uint64_t nextPeerId = 0;
 
 void DropPeer()
 {
@@ -140,6 +145,8 @@ void DropPeer()
     listener->packet.size = 0;
     listener->sent = 0;
     listener->queuedAt = 0;
+    listener->acceptedAt = 0;
+    listener->view = {};
 }
 
 bool Nonblocking(SOCKET socket)
@@ -150,9 +157,13 @@ bool Nonblocking(SOCKET socket)
 
 } // namespace
 
-bool StartRemoteListener(int& error)
+bool StartRemoteListener(const Wire::Endpoint& endpoint, int& error)
 {
     error = 0;
+    if (!Wire::IsDevelopmentAddress(endpoint.ipv4) || !endpoint.port) {
+        error = WSAEINVAL;
+        return false;
+    }
     if (listener)
         return true;
     Listener* state = new (std::nothrow) Listener{};
@@ -178,8 +189,9 @@ bool StartRemoteListener(int& error)
     const BOOL exclusive = TRUE;
     sockaddr_in address{};
     address.sin_family = AF_INET;
-    address.sin_port = htons(Wire::kPort);
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = htons(endpoint.port);
+    address.sin_addr.s_addr = htonl(endpoint.ipv4);
+    state->localOnly = Wire::IsLoopback(endpoint.ipv4);
     if (state->listening == INVALID_SOCKET ||
         setsockopt(state->listening, SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
             reinterpret_cast<const char*>(&exclusive), static_cast<int>(sizeof(exclusive))) == SOCKET_ERROR ||
@@ -211,6 +223,31 @@ bool RemoteListening()
     return listener != nullptr;
 }
 
+RemotePeerView ReadRemotePeer()
+{
+    return listener ? listener->view : RemotePeerView{};
+}
+
+bool ApproveRemotePeer(uint64_t id)
+{
+    if (!listener || listener->view.state != RemotePeerState::Pending ||
+        listener->view.id != id)
+        return false;
+    if (GetTickCount64() - listener->acceptedAt >= kApprovalDeadlineMs) {
+        DropPeer();
+        return false;
+    }
+    listener->view.state = RemotePeerState::Approved;
+    return true;
+}
+
+void DisconnectRemotePeer(uint64_t id)
+{
+    if (listener && listener->view.state != RemotePeerState::None &&
+        listener->view.id == id)
+        DropPeer();
+}
+
 bool PumpRemoteListener(int& error)
 {
     error = 0;
@@ -219,15 +256,28 @@ bool PumpRemoteListener(int& error)
 
     // At most one accept, one receive probe and one send per poll.
     // There is no command parser, blocking I/O or network worker.
-    const SOCKET incoming = accept(listener->listening, nullptr, nullptr);
+    sockaddr_in peerAddress{};
+    int peerLength = static_cast<int>(sizeof(peerAddress));
+    const SOCKET incoming = accept(listener->listening,
+        reinterpret_cast<sockaddr*>(&peerAddress), &peerLength);
     if (incoming != INVALID_SOCKET) {
         const BOOL noDelay = TRUE;
-        if (listener->peer != INVALID_SOCKET || !Nonblocking(incoming) ||
+        wchar_t peerText[16]{};
+        if (listener->peer != INVALID_SOCKET ||
+            peerAddress.sin_family != AF_INET ||
+            !Wire::IsDevelopmentAddress(ntohl(peerAddress.sin_addr.s_addr)) ||
+            !InetNtopW(AF_INET, &peerAddress.sin_addr, peerText, _countof(peerText)) ||
+            !Nonblocking(incoming) ||
             setsockopt(incoming, IPPROTO_TCP, TCP_NODELAY,
                 reinterpret_cast<const char*>(&noDelay), static_cast<int>(sizeof(noDelay))) == SOCKET_ERROR) {
             closesocket(incoming);
         } else {
             listener->peer = incoming;
+            listener->acceptedAt = GetTickCount64();
+            listener->view.id = ++nextPeerId;
+            wcscpy_s(listener->view.address, peerText);
+            listener->view.state = listener->localOnly ?
+                RemotePeerState::Approved : RemotePeerState::Pending;
         }
     } else {
         const int result = WSAGetLastError();
@@ -244,6 +294,13 @@ bool PumpRemoteListener(int& error)
     if (received >= 0 || WSAGetLastError() != WSAEWOULDBLOCK) {
         // EOF, socket error, or any inbound application data.
         DropPeer();
+        return true;
+    }
+
+    // A LAN peer receives no application data until the local user approves.
+    if (listener->view.state == RemotePeerState::Pending) {
+        if (GetTickCount64() - listener->acceptedAt >= kApprovalDeadlineMs)
+            DropPeer();
         return true;
     }
 

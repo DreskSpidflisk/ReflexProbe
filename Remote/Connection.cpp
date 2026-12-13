@@ -13,6 +13,7 @@
 #include <cerrno>
 #endif
 #include "Connection.h"
+#include "../Common/RemoteEndpoint.h"
 #include <chrono>
 
 namespace Rpr {
@@ -67,9 +68,12 @@ bool Connection::Fail(const std::string& reason)
     impl_.reset(); status_ = reason; return false;
 }
 
-bool Connection::Start()
+bool Connection::Start(const char* host, const char* port)
 {
     if (impl_) return true;
+    ReflexProbeRemoteProtocol::Endpoint endpoint{};
+    if (!ReflexProbeRemoteProtocol::ParseEndpoint(host, port, endpoint))
+        return Fail("Invalid IPv4 address or port");
     impl_ = std::make_unique<Impl>();
 #ifdef _WIN32
     WSADATA data{};
@@ -87,14 +91,15 @@ bool Connection::Start()
     if (!Nonblocking(c.socket)) return Fail(ErrorText("Nonblocking setup failed", Error()));
     sockaddr_in address{};
     address.sin_family = AF_INET;
-    address.sin_port = htons(ReflexProbeRemoteProtocol::kPort);
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = htons(endpoint.port);
+    address.sin_addr.s_addr = htonl(endpoint.ipv4);
     if (connect(c.socket, reinterpret_cast<const sockaddr*>(&address), static_cast<SockLen>(sizeof(address))) != 0) {
         const int error = Error();
         if (!Pending(error)) return Fail(ErrorText("Connect failed", error));
         c.connecting = true;
     }
-    status_ = c.connecting ? "Connecting" : "Waiting for initial snapshot";
+    if (!c.connecting) c.deadline = Clock::now() + std::chrono::seconds(65);
+    status_ = c.connecting ? "Connecting" : "Awaiting snapshot / approval";
     return true;
 }
 
@@ -105,7 +110,8 @@ bool Connection::Poll(Snapshot& latest, bool& updated)
     updated = false;
     if (!impl_) return false;
     auto& c = *impl_;
-    if (c.initial && Clock::now() >= c.deadline) return Fail("Initial connection/snapshot timed out");
+    if (c.initial && Clock::now() >= c.deadline)
+        return Fail(c.connecting ? "Connection timed out" : "Snapshot / approval timed out");
     if (c.connecting) {
         fd_set writes, errors;
         FD_ZERO(&writes); FD_ZERO(&errors);
@@ -127,7 +133,8 @@ bool Connection::Poll(Snapshot& latest, bool& updated)
             return Fail(ErrorText("Connect status failed", Error()));
         if (result) return Fail(ErrorText("Connect failed", result));
         c.connecting = false;
-        status_ = "Waiting for initial snapshot";
+        c.deadline = Clock::now() + std::chrono::seconds(65);
+        status_ = "Awaiting snapshot / approval";
     }
     if (!c.stream.Space()) return Fail("Invalid frame size");
     const auto count = recv(c.socket, reinterpret_cast<char*>(c.stream.WritePtr()),

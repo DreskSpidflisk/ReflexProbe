@@ -1,13 +1,20 @@
 # ReflexProbe Remote protocol v1 (development)
 
 This is an independent versioned protocol, not the controller/DLL IPC
-protocol. It is currently observation-only. The server binds IPv4 TCP
-127.0.0.1:52191 exclusively, only when Listening Mode is checked. One
-client is accepted; additional clients are closed. There is no LAN
-exposure or authentication in this milestone. Other local processes can
-connect. No client application data is accepted; sending any bytes or
-closing the connection causes the server to disconnect that peer.
-Do not publish or forward this development endpoint.
+protocol. It is currently observation-only. The server binds one explicitly
+configured loopback or RFC 1918 IPv4 address and TCP port (default
+127.0.0.1:52191), only when Listening Mode is checked. One client is
+accepted; additional clients are closed. Loopback retains immediate
+read-only observation by local processes. A LAN peer is held pending
+for up to 60 seconds; no snapshot is encoded or sent before explicit
+local approval of that particular connection. Denial, expiry, or local
+disconnect closes the peer. Disabling Listening Mode closes both sockets.
+
+Local approval is not cryptographic authentication. The IP address is
+not a proof of identity, traffic is plaintext, and neither side verifies
+the other cryptographically. Use only a trusted LAN; do not publish or
+forward this development endpoint. No client application data is accepted;
+sending any bytes or closing the connection disconnects that peer.
 
 ## Framing
 
@@ -79,7 +86,7 @@ included. This is not a native C++ structure or a generic RPC format.
 The controller sends an initial snapshot and then complete snapshots
 only when the serialized representation differs. It samples with the
 existing nominal 50 ms controller timer while Listening Mode is on,
-including idle; no snapshot is encoded without a connected peer.
+including idle; no snapshot is encoded without an approved peer.
 
 Network operations are nonblocking and bounded to at most one accept,
 one receive probe and one send per tick. No worker thread is created.
@@ -89,5 +96,7 @@ snapshot reflects the latest state. A pending packet exceeding five
 seconds is abandoned by disconnecting the peer. TCP may buffer already
 accepted bytes in the OS. The client treats connection loss as stale
 state and must explicitly reconnect. No heartbeats or automatic
-reconnection are implemented in v1; an idle connection is not a guarantee
+reconnection are implemented in v1; the native client has a five-second
+TCP connection deadline and a separate 65-second initial snapshot/approval
+deadline. An idle connection is not a guarantee
 that the remote application is responsive.

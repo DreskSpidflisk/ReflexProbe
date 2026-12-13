@@ -5,14 +5,14 @@
 
 namespace Rpr {
 
-// Single UI thread, loopback only. No outgoing application messages.
+// Single UI thread, numeric development endpoints. No outgoing application messages.
 class Connection {
 public:
     Connection();
     ~Connection();
     Connection(const Connection&) = delete;
     Connection& operator=(const Connection&) = delete;
-    bool Start();
+    bool Start(const char* host, const char* port);
     void Stop();
     bool Active() const { return static_cast<bool>(impl_); }
     bool Poll(Snapshot& latest, bool& updated);

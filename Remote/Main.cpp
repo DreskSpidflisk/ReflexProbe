@@ -3,6 +3,7 @@
 #include <FL/Fl_Box.H>
 #include <FL/Fl_Button.H>
 #include <FL/Fl_Double_Window.H>
+#include <FL/Fl_Input.H>
 #include <FL/Fl_Text_Buffer.H>
 #include <FL/Fl_Text_Display.H>
 
@@ -24,9 +25,14 @@ class ClientWindow {
 public:
     ClientWindow() : window_(740, 620, "ReflexProbe Remote") {
         window_.begin();
-        new Fl_Box(12, 10, 218, 26, "127.0.0.1:52191 | read-only");
-        button_ = new Fl_Button(240, 10, 112, 26, "Connect");
-        status_ = new Fl_Box(364, 10, 364, 26, "Disconnected");
+        host_ = new Fl_Input(62, 10, 144, 26, "IPv4:");
+        host_->value("127.0.0.1");
+        host_->maximum_size(31);
+        port_ = new Fl_Input(250, 10, 64, 26, "Port:");
+        port_->value("52191");
+        port_->maximum_size(15);
+        button_ = new Fl_Button(326, 10, 104, 26, "Connect");
+        status_ = new Fl_Box(442, 10, 286, 26, "Disconnected");
         status_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         auto* heading = new Fl_Box(12, 44, 716, 22, "Operational state");
         heading->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
@@ -46,7 +52,7 @@ public:
         button_->callback(Toggle, this);
         window_.callback(Close, this);
         labels_.text("No snapshot received.");
-        settings_.text("Connect to a local ReflexProbe controller in Listening Mode.");
+        settings_.text("Connect to a ReflexProbe controller in Listening Mode. LAN connections require local approval.");
     }
     ~ClientWindow() { Fl::remove_timeout(Tick, this); }
     void Show() { window_.show(); }
@@ -55,6 +61,8 @@ private:
     Rpr::Snapshot snapshot_;
     Fl_Text_Buffer labels_, settings_;
     Fl_Double_Window window_;
+    Fl_Input* host_ = nullptr;
+    Fl_Input* port_ = nullptr;
     Fl_Button* button_ = nullptr;
     Fl_Box* status_ = nullptr;
     bool haveSnapshot_ = false, stale_ = false;
@@ -64,6 +72,8 @@ private:
         std::string text = connection_.Status();
         if (haveSnapshot_ && stale_) text += " | state stale";
         if (text != statusText_) { statusText_ = text; status_->copy_label(text.c_str()); }
+        if (connection_.Active()) { host_->deactivate(); port_->deactivate(); }
+        else { host_->activate(); port_->activate(); }
         const char* caption = connection_.Active() ? "Disconnect" : "Connect";
         if (std::string(button_->label()) != caption) button_->copy_label(caption);
     }
@@ -115,7 +125,7 @@ private:
         Fl::remove_timeout(Tick, data);
         self.stale_ = self.haveSnapshot_;
         if (self.connection_.Active()) self.connection_.Stop();
-        else if (self.connection_.Start()) Fl::add_timeout(0.0, Tick, data);
+        else if (self.connection_.Start(self.host_->value(), self.port_->value())) Fl::add_timeout(0.0, Tick, data);
         self.RefreshStatus();
     }
     static void Close(Fl_Widget*, void* data) {
