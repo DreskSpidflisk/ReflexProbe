@@ -1998,9 +1998,29 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         break;
 
-    case WM_CLOSE:
+    case WM_CLOSE: {
+        // The modal dialog pumps messages; ignore nested close requests.
+        static bool confirmingClose = false;
+        if (confirmingClose)
+            return 0;
+
+        // A signaled process has already exited, even if the next poll
+        // has not yet cleared the controller's handle.
+        if (g_app.process && WaitForSingleObject(g_app.process, 0) != WAIT_OBJECT_0) {
+            confirmingClose = true;
+            const int answer = MessageBoxW(window,
+                L"ReflexProbe is still attached to a running process. "
+                L"Closing ReflexProbe may leave the target in an unstable state.\n\n"
+                L"Close anyway?",
+                L"ReflexProbe", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
+            confirmingClose = false;
+            if (answer != IDYES)
+                return 0;
+        }
+
         DestroyWindow(window);
         return 0;
+    }
 
     case WM_DESTROY:
         UnregisterFgHotkeys(window);
