@@ -1651,12 +1651,14 @@ void LayoutControls(int clientWidth, int clientHeight)
 #ifdef REFLEXPROBE_REMOTE
     if (g_app.remoteAction) {
         const int actionWidth = RemoteActionWidth();
-        const int actionX = clientWidth - kMargin - actionWidth;
         const int statusWidth = RemoteStatusWidth();
-        const int statusX = actionX - inputGap - statusWidth;
-        MoveWindow(g_app.remoteAction, actionX, 10, actionWidth, 24, TRUE);
+        const int statusX = clientWidth - kMargin - statusWidth;
+        const int actionX = statusX - inputGap - actionWidth;
+        // Native pushbutton text sits three pixels below the adjacent
+        // static captions at the original top-row position.
+        MoveWindow(g_app.remoteAction, actionX, 7, actionWidth, 24, TRUE);
         MoveWindow(g_app.remoteStatus, statusX, 12, statusWidth, 20, TRUE);
-        MoveWindow(g_app.remoteDivider, statusX - inputGap - 2, 12, 2, 18, TRUE);
+        MoveWindow(g_app.remoteDivider, actionX - inputGap - 2, 12, 2, 18, TRUE);
     }
 #endif
     if (g_app.arguments)
@@ -2191,7 +2193,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             WS_CHILD | WS_VISIBLE | SS_ETCHEDVERT,
             0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
         g_app.remoteStatus = CreateWindowExW(0, L"STATIC", L"Not listening",
-            WS_CHILD | WS_VISIBLE | SS_RIGHT,
+            WS_CHILD | WS_VISIBLE | SS_LEFT,
             0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
         SetChildFont(g_app.remoteStatus, font);
         g_app.remoteAction = CreateWindowExW(0, L"BUTTON", L"Remote Management",
