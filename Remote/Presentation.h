@@ -10,29 +10,14 @@ namespace Rpr::Presentation {
 
 namespace Ui = ReflexProbeUi;
 
-// Keep native control identities and group order intact. The remote
-// presentation coalesces each exclusive pair into a single logical row.
-struct RadioPair {
-    Ui::Field off, on;
-    const char* caption;
-};
-inline constexpr RadioPair RadioPairs[] = {
-    {Ui::Field::MenuOff, Ui::Field::MenuOn, "Menu Detection"},
-    {Ui::Field::RetentionOff, Ui::Field::RetentionOn, "FG Resource Retention"},
-    {Ui::Field::TearingOff, Ui::Field::TearingOn, "ALLOW_TEARING"}
-};
+// Native identities, logical control types and radio pairs are shared.
+using Ui::RadioPair;
+using Ui::RadioPairs;
+using Ui::FindRadio;
 
-constexpr const RadioPair* FindRadio(Ui::Field field)
-{
-    for (const auto& pair : RadioPairs)
-        if (field == pair.off || field == pair.on) return &pair;
-    return nullptr;
-}
 constexpr bool DisplayField(Ui::Field field)
 {
-    if (field == Ui::Field::Hotkeys) return false; // reserved wire slot; no current UI
-    const auto* pair = FindRadio(field);
-    return !pair || field == pair->off;
+    return Ui::IsDisplayedField(field);
 }
 constexpr size_t RowCount(size_t panel)
 {

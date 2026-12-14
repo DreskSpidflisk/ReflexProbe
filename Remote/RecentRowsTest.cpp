@@ -37,6 +37,29 @@ int main()
     Require(P::RowCount(0) == 6 && P::RowCount(1) == 5 &&
         P::RowCount(2) == 1 && P::RowCount(3) == 14);
     Require(!P::DisplayField(Ui::Field::Hotkeys));
+    Require(Ui::ValidControlKinds());
+    using K = Ui::ControlKind;
+    std::size_t checks = 0, choices = 0, numeric = 0, radios = 0, continuations = 0, hidden = 0;
+    for (std::size_t i = 0; i < Ui::FieldCount; ++i) {
+        const auto field = static_cast<Ui::Field>(i);
+        switch (Ui::Kind(field)) {
+        case K::Checkbox: ++checks; break;
+        case K::Choice: ++choices; break;
+        case K::Numeric: ++numeric; break;
+        case K::Radio: ++radios; break;
+        case K::RadioContinuation: ++continuations; break;
+        case K::Hidden: ++hidden; break;
+        default: Require(false);
+        }
+        Require(P::DisplayField(field) == Ui::IsDisplayedField(field));
+    }
+    Require(checks == 17 && choices == 5 && numeric == 1 &&
+        radios == 3 && continuations == 3 && hidden == 1);
+    Require(Ui::Kind(Ui::Field::Hotkeys) == K::Hidden);
+    Require(Ui::Kind(Ui::Field::CaptureMode) == K::Choice);
+    Require(Ui::Kind(Ui::Field::Fps) == K::Numeric);
+    Require(Ui::Kind(Ui::Field::Count) == K::Invalid &&
+        !P::DisplayField(Ui::Field::Count));
     for (const auto& pair : P::RadioPairs) {
         Require(P::DisplayField(pair.off) && !P::DisplayField(pair.on));
         Require(P::FindRadio(pair.off) == &pair && P::FindRadio(pair.on) == &pair);

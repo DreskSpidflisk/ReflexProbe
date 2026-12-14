@@ -115,6 +115,64 @@ inline constexpr Description Descriptions[] = {
 };
 constexpr const Description& Describe(Field field) { return Descriptions[Index(field)]; }
 
+// Logical presentation controls; field identities and wire order remain
+// independent of the number and type of widgets shown by either UI.
+struct RadioPair {
+    Field off, on;
+    const char* caption;
+};
+inline constexpr RadioPair RadioPairs[] = {
+    {Field::MenuOff, Field::MenuOn, "Menu Detection"},
+    {Field::RetentionOff, Field::RetentionOn, "FG Resource Retention"},
+    {Field::TearingOff, Field::TearingOn, "ALLOW_TEARING"}
+};
+
+constexpr const RadioPair* FindRadio(Field field)
+{
+    for (const auto& pair : RadioPairs)
+        if (field == pair.off || field == pair.on) return &pair;
+    return nullptr;
+}
+
+enum class ControlKind { Invalid, Hidden, Checkbox, Choice, Numeric, Radio, RadioContinuation };
+
+constexpr ControlKind Kind(Field field)
+{
+    if (Index(field) >= FieldCount) return ControlKind::Invalid;
+    if (field == Field::Hotkeys) return ControlKind::Hidden;
+    if (const auto* pair = FindRadio(field))
+        return field == pair->off ? ControlKind::Radio : ControlKind::RadioContinuation;
+    if (field == Field::Fps) return ControlKind::Numeric;
+    return Index(field) < CheckCount ? ControlKind::Checkbox : ControlKind::Choice;
+}
+
+constexpr bool IsDisplayedField(Field field)
+{
+    const auto kind = Kind(field);
+    return kind != ControlKind::Invalid && kind != ControlKind::Hidden &&
+        kind != ControlKind::RadioContinuation;
+}
+
+// This checks presentation consistency, not permissions or availability.
+constexpr bool ValidControlKinds()
+{
+    for (std::size_t i = 0; i < FieldCount; ++i) {
+        const auto field = static_cast<Field>(i);
+        const auto kind = Kind(field);
+        const bool radio = kind == ControlKind::Radio || kind == ControlKind::RadioContinuation;
+        if (Describe(field).radio != radio) return false;
+        if (kind == ControlKind::Invalid) return false;
+    }
+    for (const auto& pair : RadioPairs) {
+        if (Index(pair.off) >= CheckCount || Index(pair.on) >= CheckCount ||
+            pair.off == pair.on || FindRadio(pair.off) != &pair ||
+            FindRadio(pair.on) != &pair || Kind(pair.off) != ControlKind::Radio ||
+            Kind(pair.on) != ControlKind::RadioContinuation) return false;
+    }
+    return true;
+}
+static_assert(ValidControlKinds(), "Logical controls must match stable field descriptions");
+
 inline constexpr Field ReflexFields[] = {
     Field::ReflexProbing, Field::ReflexLimit, Field::Refresh, Field::Fps, Field::ForceBoost, Field::CountSleep
 };

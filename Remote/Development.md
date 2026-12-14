@@ -222,6 +222,44 @@ Windows controller and dialog behavior, and native Linux/Windows FLTK
 client builds have not been run for this follow-up. Rebuild both and
 validate before treating this as a native checkpoint.
 
+## December 14, 2026: Configuration milestone, Phase A
+
+The maintainer accepted the native Remote Management layout at
+`ef4197d`, including the button/status alignment at minimum window
+width, and approved the next milestone. Keep the existing four-panel
+client layout for both access levels.
+
+Decisions for this milestone:
+
+- The controller remains authoritative. The last accepted edit wins;
+  there is no ownership, conflict arbitration, general cooldown or
+  batch/apply button. A future setting-specific cooldown would be a
+  separate feature.
+- Preserve existing control availability, prerequisites, acquisition
+  restrictions, forced states and logging semantics. Do not introduce
+  a second implementation of local policy behavior in the client.
+- Use real FLTK controls and one layout for observation and editing.
+  Shared captions, stable field identities, logical widget types,
+  groups and radio pairing belong in Common/ControlDescriptions.h.
+  Presentation metadata is not authorization.
+- Numeric edit text and accepted controller configuration are distinct.
+  The native custom FPS edit currently commits on focus loss; avoid
+  treating partially entered text as accepted configuration.
+- Target selection/acquisition, peer management, hotkeys, log history
+  and local presentation preferences remain outside this milestone.
+- Stale state remains visible but non-editable. Do not replay edits
+  after disconnect or imply that accepted configuration is already
+  effective in the target.
+
+Phase A shares logical control descriptions with the existing read-only
+presentation and adds classification tests. There are 26 logical visible
+rows (17 checkboxes, five ordinary choices, one numeric edit, three radio
+pairs), three radio continuations and one hidden hotkey field. Stable
+field IDs and snapshot layout are unchanged. No native event handlers,
+listener, transport, protocol version or injected DLL are changed.
+Remote remains observation-only. This is a source-level preparation
+checkpoint, not validation of configuration writes.
+
 ## Development direction (not implemented)
 
 After validating the v3 multi-peer observation and authorization checkpoint,
