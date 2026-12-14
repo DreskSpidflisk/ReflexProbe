@@ -1,8 +1,8 @@
 # ReflexProbe Remote protocol v4 (development)
 
 This is an independent versioned protocol, not the controller/DLL IPC
-protocol. It is currently observation-only, including for peers assigned
-read-write access. The server binds an explicitly chosen loopback,
+protocol. Configuration edits are accepted only from approved read-write
+peers; the native client GUI remains observation-only for now. The server binds an explicitly chosen loopback,
 RFC 1918 IPv4 address or all IPv4 interfaces (0.0.0.0), and a TCP port
 (default 52191), only after Start Listening. Accepted peer addresses
 remain limited to loopback and RFC 1918 IPv4. The wildcard is not a
@@ -18,9 +18,11 @@ peers. Stop Listening closes every peer and the listener.
 
 Local approval is not cryptographic authentication. TCP traffic is
 unencrypted, and the source address is not proof of identity. Network
-security is the operator's responsibility. No client application data
-is accepted at the Phase B checkpoint, regardless of assigned access;
-sending any bytes or closing the connection disconnects that peer.
+security is the operator's responsibility. Pending peers and approved
+peers that have not received an initial snapshot cannot send application
+data. Read-only requests with valid framing are denied without changing
+configuration. Malformed requests and pipelined requests disconnect the
+offending peer.
 
 ## Framing
 
@@ -41,9 +43,8 @@ There is no client hello: the server sends the initial approved snapshot
 and the client checks its version before issuing any requests. The server
 must check the version of every request when request handling is enabled.
 Versions 1 through 4 are incompatible; rebuild both ends together.
-Phase B implements codecs only for message types 2 and 3. The live
-transport still accepts snapshots only; Phase C must integrate requests,
-results, permissions and authoritative state ordering.
+Phase C integrates message types 2 and 3 in the controller and client
+connection layer; FLTK interaction remains a separate milestone.
 
 ## Snapshot payload
 
@@ -113,7 +114,7 @@ are the actual controller strings, not independently inferred state.
 No process identifiers, paths, executable arguments or log history are
 included. This is not a native C++ structure or a generic RPC format.
 
-## Configuration messages (codec implemented; transport not enabled)
+## Configuration messages
 
 The shared schema in Common/RemoteSettings.h encodes one explicit edit
 at a time. Field IDs are the stable Common/ControlDescriptions.h IDs,
@@ -144,35 +145,49 @@ a u8 outcome: 0 Accepted, 1 Unchanged, 2 Denied, 3 Unavailable,
 4 Locked, 5 InvalidValue, 6 Failed. The result reports a controller
 decision, never a guarantee of effective game-side state.
 
-The planned integration must check current peer access and control
-availability at execution time, validate dynamic values, and reuse
-local setting semantics. Malformed messages are not executable.
-A requester receives authoritative state before its correlated result
-(including no-op and rejected edits); other peers receive the normal
-change-driven snapshots. IDs are connection-local; use one outstanding
-request per client, no replay or queued edits on disconnect. The last
-accepted edit wins. These are integration requirements, not behavior
-implemented at this checkpoint.
+Current peer access and control availability are checked at execution
+time, dynamic values are validated and existing native setting commit
+paths are used. Malformed messages disconnect the peer; well-formed
+requests that fail dynamic validation receive InvalidValue. Native
+configuration dropdown browsing and modal dialogs temporarily produce
+Locked to avoid committing transient local UI state. Remote validation
+and allocation failures do not open modal warnings. The FPS edit is
+committed even if its visible text matches, since visible text may not
+yet represent committed policy.
+
+A requester receives an authoritative snapshot before its correlated
+result (including no-op and rejected edits); other peers receive normal
+change-driven snapshots. The snapshot reflects the latest controller
+state, including any other edits accepted in the same poll. IDs are
+connection-local; one outstanding request per client, no replay or
+queued edits on disconnect. The last accepted edit wins. An Accepted
+result is not an assertion that a later edit has not already superseded
+that value, nor that the game has adopted the policy.
 
 ## Delivery
 
 The controller sends each approved peer an initial snapshot and then
-complete snapshots only when that peer's serialized representation
-differs. It samples using the existing nominal 50 ms controller timer
+complete snapshots when that peer's serialized representation differs
+or a request result needs a preceding snapshot. It samples using the existing nominal 50 ms controller timer
 while listening, including idle. No snapshot is encoded
 without an approved peer that is ready for a new frame. The common
 controller view is read and serialized at most once per tick; the
 trailing access byte is set per peer.
 
 Network operations are nonblocking and bounded to at most one accept
-per tick, one receive probe per occupied slot and one send per approved
-peer. The starting slot rotates. No worker thread or second timer is
-created. Each peer retains one fixed-size packet (maximum 4,108 bytes)
-for comparison and partial writes; the common temporary candidate is
-shared. While a packet is partially sent it is immutable. Newer state
-is not queued; the next complete snapshot reflects the latest state
-and access. A pending packet exceeding five seconds is abandoned by
-disconnecting only that peer. TCP may buffer accepted bytes in the OS.
+per tick, one receive per occupied slot, one complete request per peer
+per tick and one scatter/gather send per approved peer. The starting
+slot rotates. No worker thread or second timer is created. Each peer
+retains one fixed-size snapshot packet (maximum 4,108 bytes) and two
+80-byte request/result frame buffers. The common temporary candidate is
+shared. Partial frames are immutable. A result can follow its snapshot
+in the same send, and an existing partial snapshot is completed first.
+Newer state is not queued; the next complete snapshot reflects current
+state and access. A partial inbound request or outbound packet exceeding
+five seconds disconnects only that peer. The native client abandons an
+unanswered request after 15 seconds by disconnecting; its outcome may be
+unknown, and it is never retried automatically. TCP may buffer accepted
+bytes in the OS.
 
 The client treats connection loss as stale state and must explicitly
 reconnect. No heartbeat or automatic reconnection is implemented.

@@ -19,6 +19,7 @@
 namespace Rpr {
 namespace {
 using Clock = std::chrono::steady_clock;
+namespace Wire = ReflexProbeRemoteProtocol;
 #ifdef _WIN32
 using Socket = SOCKET;
 using SockLen = int;
@@ -51,6 +52,13 @@ struct Connection::Impl {
     bool connecting = false, initial = true;
     Clock::time_point deadline = Clock::now() + std::chrono::seconds(5);
     Stream stream;
+    Wire::Access access = Wire::Access::Pending;
+    Wire::SettingFrame request{};
+    size_t sent = 0;
+    uint32_t nextId = 0, outstanding = 0;
+    bool snapshotAfterSend = false;
+    Clock::time_point requestDeadline{};
+    Wire::SettingResult result{};
 #ifdef _WIN32
     bool started = false;
 #endif
@@ -67,7 +75,12 @@ Connection::~Connection() = default;
 
 bool Connection::Fail(const std::string& reason)
 {
-    impl_.reset(); status_ = reason; return false;
+    status_ = reason;
+    if (impl_ && impl_->outstanding && impl_->sent &&
+        reason.find("outcome unknown") == std::string::npos)
+        status_ += " | setting outcome unknown";
+    impl_.reset();
+    return false;
 }
 
 bool Connection::Start(const char* host, const char* port)
@@ -107,6 +120,29 @@ bool Connection::Start(const char* host, const char* port)
 
 void Connection::Stop() { impl_.reset(); status_ = "Disconnected"; }
 
+bool Connection::RequestSetting(ReflexProbeUi::Field field, uint32_t value, std::string_view fps)
+{
+    if (!impl_ || impl_->initial || impl_->connecting ||
+        impl_->access != Wire::Access::ReadWrite || impl_->outstanding || impl_->result.id)
+        return false;
+    auto& c = *impl_;
+    if (++c.nextId == 0) ++c.nextId;
+    if (!Wire::EncodeSettingRequest({c.nextId, field, value, fps}, c.request)) return false;
+    c.outstanding = c.nextId;
+    c.sent = 0;
+    c.snapshotAfterSend = false;
+    c.requestDeadline = Clock::now() + std::chrono::seconds(15);
+    return true;
+}
+bool Connection::SettingPending() const { return impl_ && impl_->outstanding != 0; }
+bool Connection::TakeSettingResult(Wire::SettingResult& result)
+{
+    if (!impl_ || !impl_->result.id) return false;
+    result = impl_->result;
+    impl_->result = {};
+    return true;
+}
+
 bool Connection::Poll(Snapshot& latest, bool& updated)
 {
     updated = false;
@@ -138,6 +174,24 @@ bool Connection::Poll(Snapshot& latest, bool& updated)
         c.deadline = Clock::now() + std::chrono::seconds(ReflexProbeRemoteProtocol::kInitialSnapshotSeconds);
         status_ = "Awaiting approval";
     }
+    if (c.outstanding && Clock::now() >= c.requestDeadline)
+        return Fail("Setting request timed out; outcome unknown");
+    if (c.outstanding && c.sent < c.request.size) {
+#ifdef _WIN32
+        constexpr int flags = 0;
+#else
+        constexpr int flags = MSG_NOSIGNAL;
+#endif
+        const auto sent = send(c.socket,
+            reinterpret_cast<const char*>(c.request.bytes.data() + c.sent),
+            static_cast<int>(c.request.size - c.sent), flags);
+        if (sent > 0) c.sent += static_cast<size_t>(sent);
+        else if (!sent) return Fail("Setting send failed");
+        else {
+            const int e = Error();
+            if (!Pending(e) && !Interrupted(e)) return Fail(ErrorText("Setting send failed", e));
+        }
+    }
     if (!c.stream.Space()) return Fail("Invalid frame size");
     const auto count = recv(c.socket, reinterpret_cast<char*>(c.stream.WritePtr()),
         static_cast<int>(c.stream.Space()), 0);
@@ -150,14 +204,28 @@ bool Connection::Poll(Snapshot& latest, bool& updated)
     }
     if (!count) return Fail(c.stream.Pending() ? "Disconnected mid-frame" :
         c.initial ? "Connection rejected or closed" : "Server disconnected");
-    if (!c.stream.Commit(static_cast<size_t>(count), latest, updated)) {
+    Wire::SettingResult result{};
+    bool snapshotBeforeResult = false;
+    if (!c.stream.Commit(static_cast<size_t>(count), latest, updated, &result, &snapshotBeforeResult)) {
         updated = false;
         return Fail("Invalid or incompatible RPR frame");
     }
+    if (result.id && (!c.outstanding || result.id != c.outstanding ||
+        c.sent != c.request.size || (!c.snapshotAfterSend && !snapshotBeforeResult))) {
+        updated = false;
+        return Fail("Unexpected setting result");
+    }
     if (updated) {
         c.initial = false;
+        c.access = latest.access;
+        if (c.outstanding && c.sent == c.request.size) c.snapshotAfterSend = true;
         status_ = latest.access == ReflexProbeRemoteProtocol::Access::ReadWrite ?
             "Connected | Read-write | Unencrypted" : "Connected | Read-only | Unencrypted";
+    }
+    if (result.id) {
+        c.result = result;
+        c.outstanding = 0;
+        c.request.size = c.sent = 0;
     }
     return true;
 }

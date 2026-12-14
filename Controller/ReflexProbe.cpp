@@ -37,6 +37,40 @@ constexpr wchar_t kWindowClass[] = L"ReflexProbeControlWindow";
 AppState g_app;
 namespace Ui = ReflexProbeUi;
 
+constexpr int kSettingControlIds[] = {
+    IDC_REFLEX_PROBING,
+    IDC_OVERRIDE_ENABLE,
+    IDC_FORCE_BOOST,
+    IDC_COUNT_REFLEX_SLEEP,
+    IDC_FG_PROBING,
+    IDC_FG_FORCE_AUTO_ON,
+    IDC_FG_MULTIPLIER_OVERRIDE,
+    IDC_FG_OVERRIDE_OFF_AFTER_ON,
+    IDC_FG_MENU_OVERRIDE,
+    IDC_FG_MENU_OFF,
+    IDC_FG_MENU_ON,
+    IDC_FG_RETENTION_OVERRIDE,
+    IDC_FG_RETENTION_OFF,
+    IDC_FG_RETENTION_ON,
+    IDC_FG_WRAP_GET_STATE,
+    IDC_FG_INPUT_TRACE,
+    IDC_FG_SYNTHETIC_INPUTS,
+    IDC_FG_DETAILED_DIAGNOSTICS,
+    IDC_PRESENTATION_PROBING,
+    IDC_PRESENTATION_SYNC_OVERRIDE,
+    IDC_PRESENTATION_TEARING_OVERRIDE,
+    IDC_PRESENTATION_TEARING_OFF,
+    IDC_PRESENTATION_TEARING_ON,
+    IDC_ENABLE_HOTKEYS,
+    IDC_OVERRIDE_REFRESH_CHOICE,
+    IDC_FG_MULTIPLIER_CHOICE,
+    IDC_FG_OFF_MODE_CHOICE,
+    IDC_PRESENTATION_SYNC_CHOICE,
+    IDC_CAPTURE_MODE,
+    IDC_OVERRIDE_FPS,
+};
+static_assert(_countof(kSettingControlIds) == Ui::FieldCount);
+
 constexpr int kBrowseWidth = 96;
 constexpr int kAcquisitionButtonWidth = 116;
 constexpr int kAcquisitionButtonHeight = 28;
@@ -211,6 +245,28 @@ void InitializeReflexLimitChoice(HWND window)
     UpdateAcquisitionControls();
 }
 
+bool ParseCustomFps(const wchar_t* fpsText, uint32_t& frameLimitUs)
+{
+    wchar_t* end = nullptr;
+    const double fps = wcstod(fpsText, &end);
+    if (end == fpsText || !_finite(fps) || fps < 0.0)
+        return false;
+
+    if (fps == 0.0) {
+        frameLimitUs = 0;
+        return true;
+    }
+
+    double interval = 1000000.0 / fps;
+    if (interval < 1.0)
+        interval = 1.0;
+    if (interval > 4294967295.0)
+        interval = 4294967295.0;
+
+    frameLimitUs = static_cast<uint32_t>(interval + 0.5);
+    return true;
+}
+
 bool ParseOverrideFromUi(bool& enabled, uint32_t& frameLimitUs, wchar_t* error, size_t errorCount)
 {
     enabled = Button_GetCheck(g_app.overrideEnable) == BST_CHECKED;
@@ -227,25 +283,10 @@ bool ParseOverrideFromUi(bool& enabled, uint32_t& frameLimitUs, wchar_t* error, 
     wchar_t fpsText[64]{};
     GetWindowTextW(g_app.overrideFps, fpsText, static_cast<int>(_countof(fpsText)));
 
-    wchar_t* end = nullptr;
-    const double fps = wcstod(fpsText, &end);
-    if (end == fpsText || !_finite(fps) || fps < 0.0) {
+    if (!ParseCustomFps(fpsText, frameLimitUs)) {
         swprintf_s(error, errorCount, L"Override FPS must be zero or a positive number.");
         return false;
     }
-
-    if (fps == 0.0) {
-        frameLimitUs = 0;
-        return true;
-    }
-
-    double interval = 1000000.0 / fps;
-    if (interval < 1.0)
-        interval = 1.0;
-    if (interval > 4294967295.0)
-        interval = 4294967295.0;
-
-    frameLimitUs = static_cast<uint32_t>(interval + 0.5);
     return true;
 }
 
@@ -482,17 +523,18 @@ void ApplyFgMultiplierHotkey(int multiplier)
     CommitFgUiChange(true);
 }
 
-void ApplyPolicyToShared(bool logFrameLimit, bool logBoost)
+bool ApplyPolicyToShared(bool logFrameLimit, bool logBoost, bool showError = true)
 {
     if (!g_app.shared)
-        return;
+        return true;
 
     bool enabled = false;
     uint32_t frameLimitUs = 0;
     wchar_t error[256]{};
     if (!ParseOverrideFromUi(enabled, frameLimitUs, error, _countof(error))) {
-        MessageBoxW(g_app.window, error, L"ReflexProbe", MB_ICONWARNING);
-        return;
+        if (showError)
+            MessageBoxW(g_app.window, error, L"ReflexProbe", MB_ICONWARNING);
+        return false;
     }
 
     const bool forceBoostWhenOn = Button_GetCheck(g_app.forceBoost) == BST_CHECKED;
@@ -502,7 +544,7 @@ void ApplyPolicyToShared(bool logFrameLimit, bool logBoost)
     InterlockedExchange(&g_app.shared->forceBoostWhenOn, forceBoostWhenOn ? 1 : 0);
     InterlockedIncrement(&g_app.shared->configSequence);
     if (g_app.captureMode == CaptureModeBootstrapOnly)
-        return;
+        return true;
 
     wchar_t line[320]{};
     if (logFrameLimit) {
@@ -523,14 +565,15 @@ void ApplyPolicyToShared(bool logFrameLimit, bool logBoost)
             wcscpy_s(line, L"Force Boost when Reflex On disabled. Reflex mode requests will pass through unchanged.");
         AppendStatusLine(line);
     }
+    return true;
 }
-void CommitReflexLimitUiChange(bool refreshSelection, bool refreshAvailability)
+bool CommitReflexLimitUiChange(bool refreshSelection, bool refreshAvailability, bool showError = true)
 {
     if (refreshSelection)
         UpdateReflexLimitSelection();
     if (refreshAvailability)
         UpdateAcquisitionControls();
-    ApplyPolicyToShared(true, false);
+    return ApplyPolicyToShared(true, false, showError);
 }
 
 void CommitProbeSelectionUiChange()
@@ -676,6 +719,153 @@ void UpdateAcquisitionControls()
 }
 
 #ifdef REFLEXPROBE_REMOTE
+// Only the stable settings catalogue is addressable. No general native
+// message dispatch or acquisition commands are exposed.
+namespace {
+using Outcome = ReflexProbeRemoteProtocol::SettingOutcome;
+HWND SettingControl(Ui::Field field)
+{
+    return Ui::Index(field) < Ui::FieldCount
+        ? GetDlgItem(g_app.window, kSettingControlIds[Ui::Index(field)]) : nullptr;
+}
+Outcome SettingAvailability(Ui::Field field)
+{
+    const HWND control = SettingControl(field);
+    if (control && IsWindowEnabled(control)) return Outcome::Accepted;
+    return RecordedControlAvailability(field) == ReflexProbeRemoteProtocol::Availability::Locked
+        ? Outcome::Locked : Outcome::Unavailable;
+}
+bool LocalChoiceOpen()
+{
+    const HWND choices[] = {g_app.overrideRefreshChoice, g_app.fgMultiplierChoice,
+        g_app.fgOffModeChoice, g_app.presentationSyncChoice, g_app.captureModeChoice};
+    for (HWND choice : choices)
+        if (choice && SendMessageW(choice, CB_GETDROPPEDSTATE, 0, 0)) return true;
+    return false;
+}
+bool CurrentCustomFpsValid()
+{
+    wchar_t text[64]{};
+    GetWindowTextW(g_app.overrideFps, text, static_cast<int>(_countof(text)));
+    uint32_t ignored = 0;
+    return ParseCustomFps(text, ignored);
+}
+}
+
+ReflexProbeRemoteProtocol::SettingOutcome ApplyRemoteSetting(
+    const ReflexProbeRemoteProtocol::SettingRequest& request)
+{
+    namespace Wire = ReflexProbeRemoteProtocol;
+    using F = Ui::Field;
+    if (!Wire::ValidSettingRequest(request)) return Outcome::InvalidValue;
+    // Native modal dialogs and open dropdowns may expose transient UI
+    // state. Do not publish a hover selection as an accepted setting.
+    if (!g_app.window || !IsWindowEnabled(g_app.window) || LocalChoiceOpen())
+        return Outcome::Locked;
+    const auto field = request.field;
+    auto available = SettingAvailability(field);
+    if (available != Outcome::Accepted) return available;
+    HWND control = SettingControl(field);
+    const auto value = request.value;
+
+    if (field == F::CaptureMode) {
+        const auto mode = static_cast<CaptureMode>(value);
+        if (g_app.captureMode == mode) return Outcome::Unchanged;
+        return SetCaptureMode(mode, false) ? Outcome::Accepted : Outcome::Failed;
+    }
+    if (field == F::Diagnostics) {
+        const bool detailed = value != 0;
+        if (g_app.fgDetailedDiagnostics == detailed) return Outcome::Unchanged;
+        return SetFgDetailedDiagnostics(detailed) ? Outcome::Accepted : Outcome::Failed;
+    }
+    if (field == F::Fps) {
+        wchar_t text[Wire::kMaxFpsText + 1]{};
+        for (size_t i = 0; i < request.fps.size(); ++i)
+            text[i] = static_cast<wchar_t>(request.fps[i]);
+        uint32_t ignored = 0;
+        if (!ParseCustomFps(text, ignored)) return Outcome::InvalidValue;
+        if (!SetWindowTextW(control, text)) return Outcome::Failed;
+        // Visible text is not necessarily already committed. Even matching
+        // text must go through the normal FPS commit path.
+        return CommitReflexLimitUiChange(false, false, false)
+            ? Outcome::Accepted : Outcome::Failed;
+    }
+    if (Ui::Kind(field) == Ui::ControlKind::Choice) {
+        LRESULT index = static_cast<LRESULT>(value);
+        if (field == F::Multiplier) index -= 2;
+        if (field == F::Refresh) {
+            index = CB_ERR;
+            const LRESULT count = SendMessageW(control, CB_GETCOUNT, 0, 0);
+            for (LRESULT i = 0; i < count; ++i) {
+                const LRESULT item = SendMessageW(control, CB_GETITEMDATA, i, 0);
+                if (item != CB_ERR && static_cast<uint32_t>(item) == value) {
+                    index = i;
+                    break;
+                }
+            }
+            if (index == CB_ERR) return Outcome::InvalidValue;
+        }
+        if (index < 0 || index >= SendMessageW(control, CB_GETCOUNT, 0, 0))
+            return Outcome::InvalidValue;
+        if (SendMessageW(control, CB_GETCURSEL, 0, 0) == index)
+            return Outcome::Unchanged;
+        if (field == F::Refresh && value == 0) {
+            uint32_t ignored = 0;
+            if (!ParseCustomFps(g_app.customOverrideFps, ignored)) return Outcome::InvalidValue;
+        }
+        if (SendMessageW(control, CB_SETCURSEL, index, 0) == CB_ERR)
+            return Outcome::Failed;
+        RecordControllerViewChoice(control);
+        if (field == F::Refresh)
+            return CommitReflexLimitUiChange(true, true, false) ? Outcome::Accepted : Outcome::Failed;
+        if (field == F::SyncInterval) CommitPresentationUiChange(false);
+        else CommitFgUiChange(false);
+        return Outcome::Accepted;
+    }
+    if (const auto* pair = Ui::FindRadio(field)) {
+        available = SettingAvailability(pair->on);
+        if (available != Outcome::Accepted) return available;
+        const HWND on = SettingControl(pair->on);
+        const bool desired = value != 0;
+        if ((Button_GetCheck(control) == BST_CHECKED) == !desired &&
+            (Button_GetCheck(on) == BST_CHECKED) == desired)
+            return Outcome::Unchanged;
+        Button_SetCheck(control, desired ? BST_UNCHECKED : BST_CHECKED);
+        Button_SetCheck(on, desired ? BST_CHECKED : BST_UNCHECKED);
+        if (field == F::TearingOff) CommitPresentationUiChange(true);
+        else CommitFgUiChange(true);
+        return Outcome::Accepted;
+    }
+    const bool checked = value != 0;
+    if ((Button_GetCheck(control) == BST_CHECKED) == checked) return Outcome::Unchanged;
+    // Preflight the same numeric parser before a shared-policy commit can
+    // display a local validation dialog. Leave the native draft untouched.
+    if (!g_app.overrideRefreshHz &&
+        ((field == F::ReflexLimit && checked) ||
+         (field == F::ForceBoost && g_app.shared &&
+          Button_GetCheck(g_app.overrideEnable) == BST_CHECKED)) &&
+        !CurrentCustomFpsValid()) return Outcome::InvalidValue;
+    Button_SetCheck(control, checked ? BST_CHECKED : BST_UNCHECKED);
+    switch (field) {
+    case F::ReflexProbing: case F::FgProbing: case F::PresentationProbing:
+        CommitProbeSelectionUiChange(); break;
+    case F::ReflexLimit:
+        return CommitReflexLimitUiChange(false, true, false) ? Outcome::Accepted : Outcome::Failed;
+    case F::ForceBoost:
+        return ApplyPolicyToShared(false, true, false) ? Outcome::Accepted : Outcome::Failed;
+    case F::CountSleep: case F::GetState: case F::InputTrace: break;
+    case F::Synthetic:
+        UpdateAcquisitionControls(); UpdateSyntheticStatusLabel(); break;
+    case F::SyncOverride: case F::TearingOverride:
+        CommitPresentationUiChange(true); break;
+    case F::ForceAuto: case F::MultiplierOverride: case F::FgOffOverride:
+    case F::MenuOverride: case F::RetentionOverride:
+        CommitFgUiChange(true); break;
+    default: return Outcome::InvalidValue;
+    }
+    return Outcome::Accepted;
+}
+
 void RefreshRemoteControls();
 void SetListeningMode(HWND window, bool enabled);
 namespace {
@@ -2636,39 +2826,6 @@ bool HandleControllerNavigation(HWND window, const MSG& message)
         if (combo && SendMessageW(combo, CB_GETDROPPEDSTATE, 0, 0))
             return false;
 
-    constexpr int ids[] = {
-        IDC_REFLEX_PROBING,
-        IDC_OVERRIDE_ENABLE,
-        IDC_FORCE_BOOST,
-        IDC_COUNT_REFLEX_SLEEP,
-        IDC_FG_PROBING,
-        IDC_FG_FORCE_AUTO_ON,
-        IDC_FG_MULTIPLIER_OVERRIDE,
-        IDC_FG_OVERRIDE_OFF_AFTER_ON,
-        IDC_FG_MENU_OVERRIDE,
-        IDC_FG_MENU_OFF,
-        IDC_FG_MENU_ON,
-        IDC_FG_RETENTION_OVERRIDE,
-        IDC_FG_RETENTION_OFF,
-        IDC_FG_RETENTION_ON,
-        IDC_FG_WRAP_GET_STATE,
-        IDC_FG_INPUT_TRACE,
-        IDC_FG_SYNTHETIC_INPUTS,
-        IDC_FG_DETAILED_DIAGNOSTICS,
-        IDC_PRESENTATION_PROBING,
-        IDC_PRESENTATION_SYNC_OVERRIDE,
-        IDC_PRESENTATION_TEARING_OVERRIDE,
-        IDC_PRESENTATION_TEARING_OFF,
-        IDC_PRESENTATION_TEARING_ON,
-        IDC_ENABLE_HOTKEYS,
-        IDC_OVERRIDE_REFRESH_CHOICE,
-        IDC_FG_MULTIPLIER_CHOICE,
-        IDC_FG_OFF_MODE_CHOICE,
-        IDC_PRESENTATION_SYNC_CHOICE,
-        IDC_CAPTURE_MODE,
-        IDC_OVERRIDE_FPS,
-    };
-    static_assert(_countof(ids) == Ui::FieldCount);
     HWND stops[Ui::FieldCount + 16]{};
     size_t count = 0;
     auto add = [&](HWND child) { if (child) stops[count++] = child; };
@@ -2684,7 +2841,7 @@ bool HandleControllerNavigation(HWND window, const MSG& message)
     for (size_t index : nativeGroups) {
         const auto& group = Ui::Groups[index];
         for (size_t i = 0; i < group.count; ++i)
-            add(GetDlgItem(window, ids[Ui::Index(group.fields[i])]));
+            add(GetDlgItem(window, kSettingControlIds[Ui::Index(group.fields[i])]));
     }
     add(g_app.launch);
     add(g_app.watch);

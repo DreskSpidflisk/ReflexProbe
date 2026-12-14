@@ -92,22 +92,32 @@ bool Decode(const uint8_t* data, size_t size, Snapshot& out)
 }
 } // namespace
 
-bool Stream::Commit(size_t count, Snapshot& latest, bool& updated)
+bool Stream::Commit(size_t count, Snapshot& latest, bool& updated,
+    Wire::SettingResult* result, bool* snapshotBeforeResult)
 {
     updated = false;
+    if (result) *result = {};
+    if (snapshotBeforeResult) *snapshotBeforeResult = false;
     if (count > Space()) return false;
     used_ += count;
     size_t consumed = 0;
     while (used_ - consumed >= Wire::kHeaderBytes) {
         const uint8_t* p = bytes_.data() + consumed;
         const uint32_t n = Little(p + 8, 4);
+        const auto type = Little(p + 6, 2);
         if (std::memcmp(p, "RPR1", 4) != 0 || Little(p + 4, 2) != Wire::kVersion ||
-            Little(p + 6, 2) != Wire::kSnapshot || !n || n > Wire::kMaxPayload)
+            !n || n > Wire::kMaxPayload ||
+            (type != Wire::kSnapshot && (type != Wire::kSettingResult || !result || n != 5)))
             return false;
         const size_t frame = Wire::kHeaderBytes + n;
         if (frame > used_ - consumed) break;
-        if (!Decode(p + Wire::kHeaderBytes, n, latest)) return false;
-        updated = true;
+        if (type == Wire::kSnapshot) {
+            if (!Decode(p + Wire::kHeaderBytes, n, latest)) return false;
+            updated = true;
+        } else {
+            if (result->id || !Wire::DecodeSettingResult(p, frame, *result)) return false;
+            if (snapshotBeforeResult) *snapshotBeforeResult = updated;
+        }
         consumed += frame;
     }
     if (consumed) {

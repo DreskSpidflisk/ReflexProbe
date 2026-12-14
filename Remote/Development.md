@@ -283,6 +283,33 @@ produced an executable, so neither is counted as a passing test.
 Full CTest, the Python inspector self-test and native builds were not
 run for this checkpoint. No live requests have been tested.
 
+## December 14, 2026: Configuration milestone, Phase C
+
+The maintainer reported successful native builds and basic observation
+tests at Phase B (`35a0f2f`). Phase C integrates the existing v4 setting
+messages in the controller and client connection layer.
+
+The controller checks current peer permission and native availability,
+uses the existing local commit helpers, handles the three radio pairs
+as logical edits and checks refresh membership and FPS validity.
+Local error dialogs retain their existing behavior; remote failures
+return a result. Native modal dialogs and open configuration dropdowns
+temporarily reject remote edits as Locked rather than committing
+transient local selections. No general edit ownership or cooldown is
+introduced. The request result is preceded by a fresh snapshot, even
+when unchanged or denied. Other peers remain change-driven. One
+outstanding request per client, bounded partial I/O, no replay, no
+additional threads or timers. The FLTK GUI remains unchanged.
+
+Phase C adds portable mixed-frame decoding and bounded request header
+tests. The implementation was source-reviewed, but the development
+build container could not retrieve the repository for compilation.
+Portable CTest and native builds have not been run for this checkpoint.
+Native controller application, permission transitions, multi-peer
+request ordering and gameplay behavior require validation. The GUI
+still has no edit controls, so native observation is not a test of
+request application. No injected DLL changes.
+
 ## Development direction (not implemented)
 
 After validating the v3 multi-peer observation and authorization checkpoint,

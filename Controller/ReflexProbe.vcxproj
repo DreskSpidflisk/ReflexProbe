@@ -55,6 +55,7 @@
     <ClInclude Include="ControllerView.h" />
     <ClInclude Include="RemoteListener.h" Condition="'$(ReflexProbeRemote)'=='true'" />
     <ClInclude Include="..\Common\RemoteProtocol.h" />
+    <ClInclude Include="..\Common\RemoteSettings.h" Condition="'$(ReflexProbeRemote)'=='true'" />
     <ClInclude Include="..\Common\RemoteEndpoint.h" Condition="'$(ReflexProbeRemote)'=='true'" />
     <ClInclude Include="..\Common\RemoteAdmission.h" Condition="'$(ReflexProbeRemote)'=='true'" />
     <ClInclude Include="ResourceIds.h" />

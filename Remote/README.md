@@ -10,10 +10,10 @@ and Windows. The Windows controller and Linux client have been built
 and tested together by the maintainer. The Windows **client** build is
 not yet validated. This development feature is not in release v1.1.1.
 
-**Current development checkpoint:** protocol v4 retains the validated
-v3 observation and peer-management behavior, and adds portable codecs
-for future setting requests and results. The live transport is still
-observation-only. Rebuild both applications.
+**Current development checkpoint:** protocol v4 implements authorized
+configuration requests and results in the controller and native client
+connection layer. The native client GUI remains observation-only until
+the interactive-controls milestone. Rebuild both applications.
 
 Current capabilities:
 
@@ -26,9 +26,11 @@ Current capabilities:
 - Observe from up to eight peers; independently approve, promote,
   demote or disconnect each in Remote Management.
 
-Both access levels remain observation-only at this checkpoint.
-Remote editing, live logs, cryptographic authentication, encryption
-and automatic reconnection are **not implemented**.
+The controller accepts configuration requests only from approved
+read-write peers. The GUI does not yet expose these edits; both access
+levels still display the same observation interface. Live logs,
+cryptographic authentication, encryption and automatic reconnection
+are **not implemented**.
 See [development architecture and validation](Development.md) and
 [binary protocol v4](Protocol.md).
 
@@ -171,7 +173,7 @@ security is the operator's responsibility.
    connection is read-only; subsequent loopback connections require
    approval while that automatic connection remains present.
 5. The client receives its permission and current snapshot. Both
-   permission levels are observation-only until command support is added.
+   permission levels display the same view until interactive controls are added.
 
 The modeless management window may remain open during normal operation.
 It is movable and initially fixed-size. Local permission actions

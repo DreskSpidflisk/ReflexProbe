@@ -8,6 +8,7 @@ namespace ReflexProbeController {
 
 using ReflexProbeRemoteProtocol::Availability;
 void RecordControlAvailability(ReflexProbeUi::Field field, Availability reason);
+Availability RecordedControlAvailability(ReflexProbeUi::Field field);
 
 // A local, on-demand view of the controller, not a wire format. Values and
 // availability reflect the existing controls, including temporarily forced

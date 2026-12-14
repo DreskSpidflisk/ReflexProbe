@@ -116,6 +116,18 @@ inline bool HeaderMatches(const uint8_t* p, size_t size, uint16_t type)
 }
 } // namespace SettingsDetail
 
+// Once the header is available, determine a single bounded request frame.
+inline bool RequestFrameLength(const uint8_t* p, size_t available, size_t& length)
+{
+    if (!p || available < kHeaderBytes || p[0] != 'R' || p[1] != 'P' || p[2] != 'R' || p[3] != '1' ||
+        SettingsDetail::Get(p + 4, 2) != kVersion ||
+        SettingsDetail::Get(p + 6, 2) != kSettingRequest) return false;
+    const auto payload = SettingsDetail::Get(p + 8, 4);
+    if (payload <= kSettingPrefix || payload > kSettingPrefix + kMaxFpsText) return false;
+    length = kHeaderBytes + payload;
+    return true;
+}
+
 inline bool EncodeSettingRequest(const SettingRequest& request, SettingFrame& frame)
 {
     frame.size = 0;

@@ -88,6 +88,12 @@ void RecordControlAvailability(ReflexProbeUi::Field field, Availability reason)
     reasons[ReflexProbeUi::Index(field)] = reason;
 }
 
+Availability RecordedControlAvailability(ReflexProbeUi::Field field)
+{
+    return ReflexProbeUi::Index(field) < ReflexProbeUi::FieldCount
+        ? reasons[ReflexProbeUi::Index(field)] : Availability::Unavailable;
+}
+
 ControllerView ReadControllerView()
 {
     namespace Ui = ReflexProbeUi;

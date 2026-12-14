@@ -1162,7 +1162,7 @@ void SetCaptureSelection(CaptureMode mode)
         SendMessageW(g_app.captureModeChoice, CB_SETCURSEL, static_cast<WPARAM>(mode), 0);
 }
 
-bool SetCaptureMode(CaptureMode mode)
+bool SetCaptureMode(CaptureMode mode, bool showError)
 {
     switch (mode) {
     case CaptureModeStateChanges:
@@ -1182,9 +1182,10 @@ bool SetCaptureMode(CaptureMode mode)
     // Consume already-published events under the old capture policy.
     PollSharedState();
     if (mode == CaptureModeRawDebug && !EnsureRawDebugBuffer()) {
-        MessageBoxW(g_app.window,
-            L"Could not allocate the bounded Raw debug capture buffer.",
-            L"ReflexProbe", MB_ICONERROR);
+        if (showError)
+            MessageBoxW(g_app.window,
+                L"Could not allocate the bounded Raw debug capture buffer.",
+                L"ReflexProbe", MB_ICONERROR);
         SetCaptureSelection(g_app.captureMode);
         return false;
     }

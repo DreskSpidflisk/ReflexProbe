@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Common/RemoteProtocol.h"
+#include "../Common/RemoteSettings.h"
 #include <array>
 #include <string>
 
@@ -30,7 +31,9 @@ public:
     size_t Space() const { return bytes_.size() - used_; }
     size_t Pending() const { return used_; }
     void Reset() { used_ = 0; }
-    bool Commit(size_t count, Snapshot& latest, bool& updated);
+    bool Commit(size_t count, Snapshot& latest, bool& updated,
+        ReflexProbeRemoteProtocol::SettingResult* result = nullptr,
+        bool* snapshotBeforeResult = nullptr);
 private:
     std::array<uint8_t, ReflexProbeRemoteProtocol::kMaxFrame> bytes_{};
     size_t used_ = 0;

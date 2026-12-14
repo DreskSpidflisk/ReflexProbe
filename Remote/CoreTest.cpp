@@ -59,6 +59,38 @@ int main()
     Require(Feed(s, {frame.back()}, v, updated) && updated && !s.Pending());
     using namespace ReflexProbeRemoteProtocol;
     Require(v.access == Access::ReadOnly);
+    SettingFrame resultFrame{};
+    Require(EncodeSettingResult({7, SettingOutcome::Accepted}, resultFrame));
+    SettingResult result{};
+    Bytes combined = frame;
+    combined.insert(combined.end(), resultFrame.bytes.begin(),
+        resultFrame.bytes.begin() + resultFrame.size);
+    s.Reset();
+    for (size_t i = 0; i < combined.size(); ++i) {
+        *s.WritePtr() = combined[i];
+        Require(s.Commit(1, v, updated, &result));
+        Require(updated == (i + 1 == frame.size()));
+        Require(result.id == (i + 1 == combined.size() ? 7u : 0u));
+    }
+    s.Reset();
+    std::memcpy(s.WritePtr(), combined.data(), combined.size());
+    bool snapshotBeforeResult = false;
+    Require(s.Commit(combined.size(), v, updated, &result, &snapshotBeforeResult) && updated &&
+        result.id == 7 && result.outcome == SettingOutcome::Accepted && !s.Pending() && snapshotBeforeResult);
+    Bytes reversed(resultFrame.bytes.begin(), resultFrame.bytes.begin() + resultFrame.size);
+    reversed.insert(reversed.end(), frame.begin(), frame.end());
+    s.Reset();
+    std::memcpy(s.WritePtr(), reversed.data(), reversed.size());
+    Require(s.Commit(reversed.size(), v, updated, &result, &snapshotBeforeResult) && updated &&
+        result.id == 7 && !snapshotBeforeResult);
+    Bytes duplicate = combined;
+    duplicate.insert(duplicate.end(), resultFrame.bytes.begin(), resultFrame.bytes.begin() + resultFrame.size);
+    s.Reset();
+    std::memcpy(s.WritePtr(), duplicate.data(), duplicate.size());
+    Require(!s.Commit(duplicate.size(), v, updated, &result));
+    s.Reset();
+    Require(!Feed(s, Bytes(resultFrame.bytes.begin(), resultFrame.bytes.begin() + resultFrame.size), v, updated));
+    Require(v.access == Access::ReadOnly);
     AdmissionSlot slots[kMaxPeers]{};
     Require(Admit(slots, 1, true) == Admission::AutomaticReadOnly);
     slots[0] = {true, 1, Access::ReadOnly, true};

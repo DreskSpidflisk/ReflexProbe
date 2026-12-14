@@ -2,6 +2,7 @@
 
 #include "../Common/RemoteEndpoint.h"
 #include "../Common/RemoteProtocol.h"
+#include "../Common/RemoteSettings.h"
 
 namespace ReflexProbeController {
 
@@ -10,6 +11,9 @@ bool StartRemoteListener(const ReflexProbeRemoteProtocol::Endpoint& endpoint, in
 void StopRemoteListener();
 bool RemoteListening();
 bool PumpRemoteListener(int& error);
+// Controller-thread only; caller checks current peer permission.
+ReflexProbeRemoteProtocol::SettingOutcome ApplyRemoteSetting(
+    const ReflexProbeRemoteProtocol::SettingRequest& request);
 
 struct RemotePeerView {
     uint64_t id = 0;

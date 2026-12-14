@@ -52,6 +52,12 @@ int main()
     Require(W::EncodeSettingRequest({1, F::Refresh, 0, {}}, frame));
     Require(W::EncodeSettingRequest({1, F::MenuOff, 1, {}}, frame));
     const auto good = frame;
+    size_t length = 0;
+    Require(W::RequestFrameLength(good.bytes.data(), good.size, length) && length == good.size);
+    for (size_t n = 0; n < W::kHeaderBytes; ++n)
+        Require(!W::RequestFrameLength(good.bytes.data(), n, length));
+    auto badHeader = good; badHeader.bytes[8] = 255;
+    Require(!W::RequestFrameLength(badHeader.bytes.data(), badHeader.size, length));
     for (size_t n = 0; n < good.size; ++n)
         Require(!W::DecodeSettingRequest(good.bytes.data(), n, out));
     Require(!W::DecodeSettingRequest(nullptr, good.size, out));

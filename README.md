@@ -27,11 +27,12 @@ See [Remote build and usage](Remote/README.md),
 [development architecture and validation](Remote/Development.md), and
 [remote protocol v4](Remote/Protocol.md). Listening is off by default.
 The current development extends observation to eight peers with local
-permission management and v4 configuration codecs (writes not enabled).
+permission management and v4 configuration request handling.
+The client GUI remains observation-only at this checkpoint.
 TCP is unencrypted;
 local approval is not cryptographic authentication. Network security is
-the operator's responsibility. Remote editing and live log delivery are
-not implemented at this checkpoint.
+the operator's responsibility. Interactive remote editing and live
+log delivery are not exposed in the GUI at this checkpoint.
 
 ## Why ReflexProbe exists
 

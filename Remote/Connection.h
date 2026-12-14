@@ -5,7 +5,7 @@
 
 namespace Rpr {
 
-// Single UI thread, numeric development endpoints. No outgoing application messages.
+// Single UI thread, numeric development endpoints; one outstanding setting edit.
 class Connection {
 public:
     Connection();
@@ -16,6 +16,10 @@ public:
     void Stop();
     bool Active() const { return static_cast<bool>(impl_); }
     bool Poll(Snapshot& latest, bool& updated);
+    bool RequestSetting(ReflexProbeUi::Field field, uint32_t value = 0,
+        std::string_view fps = {});
+    bool SettingPending() const;
+    bool TakeSettingResult(ReflexProbeRemoteProtocol::SettingResult& result);
     const std::string& Status() const { return status_; }
 private:
     struct Impl;
