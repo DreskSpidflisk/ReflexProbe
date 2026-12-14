@@ -1,20 +1,24 @@
-# ReflexProbe Remote protocol v2 (development)
+# ReflexProbe Remote protocol v3 (development)
 
 This is an independent versioned protocol, not the controller/DLL IPC
-protocol. It is currently observation-only. The server binds one explicitly
-configured loopback or RFC 1918 IPv4 address and TCP port (default
-127.0.0.1:52191), only when Listening Mode is checked. One client is
-accepted; additional clients are closed. Loopback retains immediate
-read-only observation by local processes. A LAN peer is held pending
-for up to 60 seconds; no snapshot is encoded or sent before explicit
-local approval of that particular connection. Denial, expiry, or local
-disconnect closes the peer. Disabling Listening Mode closes both sockets.
+protocol. It is currently observation-only, including for peers assigned
+read-write access. The server binds one explicitly configured loopback
+or RFC 1918 IPv4 address and TCP port (default 127.0.0.1:52191), only
+when Listening Mode is checked.
 
-Local approval is not cryptographic authentication. The IP address is
-not a proof of identity, traffic is plaintext, and neither side verifies
-the other cryptographically. Use only a trusted LAN; do not publish or
-forward this development endpoint. No client application data is accepted;
-sending any bytes or closing the connection disconnects that peer.
+Up to eight connections are retained, including at most four pending
+peers and at most one pending peer per source IPv4 address. A pending
+peer receives no application data until local approval; the deadline
+is 120 seconds from acceptance. A loopback listener may automatically
+approve one read-only connection at a time; additional connections
+require approval. Denial, expiry and local disconnect close individual
+peers. Disabling Listening Mode closes every peer and the listener.
+
+Local approval is not cryptographic authentication. TCP traffic is
+unencrypted, and the source address is not proof of identity. Network
+security is the operator's responsibility. No client application data
+is accepted in v3, regardless of assigned access; sending any bytes or
+closing the connection disconnects that peer.
 
 ## Framing
 
@@ -25,15 +29,15 @@ The fixed 12-byte header is:
 | Offset | Size | Field |
 | --- | ---: | --- |
 | 0 | 4 | ASCII magic RPR1 |
-| 4 | 2 | Protocol version (2) |
+| 4 | 2 | Protocol version (3) |
 | 6 | 2 | Message type (1 = complete controller snapshot) |
 | 8 | 4 | Payload length in bytes, 1–4096 |
 
 The receiver must reject unsupported versions/types, invalid lengths,
 truncated frames, malformed UTF-8 and malformed snapshot fields.
 There is no client hello in this read-only version: compatibility is
-checked by the receiving client on the initial frame. Version 1 and 2
-are incompatible; rebuild both ends together. A future protocol
+checked by the receiving client on the initial frame. Versions 1, 2
+and 3 are incompatible; rebuild both ends together. A future protocol
 with client requests will need negotiation and authorization.
 
 ## Snapshot payload
@@ -76,6 +80,11 @@ Fields follow each other without padding, in the exact order below.
    and names are defined in Common/WrappedFunctions.h; bit positions match
    the existing controller/DLL inventory. Unknown bits remain visible as
    unnamed entries. No request is needed to display the inventory.
+9. u8 assigned connection access (1 Read-only, 2 Read-write). Other
+   values are invalid; pending peers do not receive snapshots. The
+   permission is authoritative server state, not a client request.
+   Changing only access produces a new snapshot for that peer.
+   Version 3 adds exactly one payload byte to v2.
 
 Availability reason codes: 0 = available, 1 = unavailable (configuration
 prerequisite), 2 = locked (acquisition lifecycle), 3–127 reserved for future
@@ -83,7 +92,7 @@ non-editable reasons. An unknown reason is treated as unavailable without
 rejecting the frame. The controller uses the same decision for native
 control enablement and the published reason; prerequisites take precedence
 when a setting would be disabled even while idle. No per-setting bytes
-were added; the inventory adds exactly four payload bytes.
+were added in v2; the inventory added exactly four payload bytes.
 
 The FPS string is visible edit text, not necessarily a committed policy.
 Dropdown indices report accepted selections, not temporary hover
@@ -97,20 +106,26 @@ included. This is not a native C++ structure or a generic RPC format.
 
 ## Delivery
 
-The controller sends an initial snapshot and then complete snapshots
-only when the serialized representation differs. It samples with the
-existing nominal 50 ms controller timer while Listening Mode is on,
-including idle; no snapshot is encoded without an approved peer.
+The controller sends each approved peer an initial snapshot and then
+complete snapshots only when that peer's serialized representation
+differs. It samples using the existing nominal 50 ms controller timer
+while Listening Mode is on, including idle. No snapshot is encoded
+without an approved peer that is ready for a new frame. The common
+controller view is read and serialized at most once per tick; the
+trailing access byte is set per peer.
 
-Network operations are nonblocking and bounded to at most one accept,
-one receive probe and one send per tick. No worker thread is created.
-One fixed-size packet is retained for comparison and partial writes.
-While it is pending, newer state is not queued; the next complete
-snapshot reflects the latest state. A pending packet exceeding five
-seconds is abandoned by disconnecting the peer. TCP may buffer already
-accepted bytes in the OS. The client treats connection loss as stale
-state and must explicitly reconnect. No heartbeats or automatic
-reconnection are implemented in v2; the native client has a five-second
-TCP connection deadline and a separate 65-second initial snapshot/approval
-deadline. An idle connection is not a guarantee
-that the remote application is responsive.
+Network operations are nonblocking and bounded to at most one accept
+per tick, one receive probe per occupied slot and one send per approved
+peer. The starting slot rotates. No worker thread or second timer is
+created. Each peer retains one fixed-size packet (maximum 4,108 bytes)
+for comparison and partial writes; the common temporary candidate is
+shared. While a packet is partially sent it is immutable. Newer state
+is not queued; the next complete snapshot reflects the latest state
+and access. A pending packet exceeding five seconds is abandoned by
+disconnecting only that peer. TCP may buffer accepted bytes in the OS.
+
+The client treats connection loss as stale state and must explicitly
+reconnect. No heartbeat or automatic reconnection is implemented.
+The native client has a five-second TCP connection deadline and a
+separate 125-second initial snapshot/approval deadline. An idle
+connection is not proof that the remote application is responsive.

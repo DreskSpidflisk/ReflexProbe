@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Development-only, read-only RPR v2 client. Python standard library only."""
+"""Development-only, read-only RPR v3 client. Python standard library only."""
 import argparse
 import json
 import socket
@@ -7,7 +7,7 @@ import struct
 import sys
 
 PORT = 52191
-VERSION = 2
+VERSION = 3
 HEADER = struct.Struct('<4sHHI')
 MAX_PAYLOAD = 4096
 CHECKS = (
@@ -105,6 +105,10 @@ def decode_snapshot(payload):
         if '\x00' in state[name]:
             raise ProtocolError('Embedded NUL in text')
     state['wrappedFunctionBits'] = number(4)
+    access = number(1)
+    if access not in (1, 2):
+        raise ProtocolError('Invalid access')
+    state['access'] = ('read-only', 'read-write')[access - 1]
     if offset != len(payload):
         raise ProtocolError('Unexpected trailing snapshot data')
     return state
@@ -117,9 +121,11 @@ def self_test():
     for value in text:
         encoded = value.encode('utf-8')
         payload += struct.pack('<H', len(encoded)) + encoded
-    payload += struct.pack('<I', 0x20000001)
+    payload += struct.pack('<IB', 0x20000001, 1)
     expected = decode_snapshot(payload)
     assert expected['acquisition'] == 'Active'
+    assert expected['access'] == 'read-only'
+    assert decode_snapshot(payload[:-1] + b'\x02')['access'] == 'read-write'
     assert expected['reflexProbing'] == {'checked': True, 'available': True,
                                          'availability': 'available', 'availabilityCode': 0}
     assert expected['overrideEnable']['availability'] == 'locked'
@@ -131,7 +137,7 @@ def self_test():
     assert expected['wrappedFunctionBits'] == 0x20000001
     assert expected['refreshChoices'] == [0, 165]
     assert expected['reflexLabel'] == text[1]
-    for bad in (payload[:-1], payload + b'\x00', b'\x03' + payload[1:]):
+    for bad in (payload[:-1], payload + b'\x00', b'\x03' + payload[1:], payload[:-1] + b'\x00', payload[:-1] + b'\x03'):
         try:
             decode_snapshot(bad)
         except ProtocolError:
@@ -154,6 +160,7 @@ def self_test():
     assert read_frame(source) == expected
     assert read_frame(source) is None
     for bad in (frame[:-1], HEADER.pack(b'RPR1', 1, 1, len(payload)),
+                HEADER.pack(b'RPR1', 2, 1, len(payload)),
                 HEADER.pack(b'RPR1', VERSION, 1, MAX_PAYLOAD + 1)):
         try:
             read_frame(Fragmented(bad))
@@ -161,7 +168,7 @@ def self_test():
             pass
         else:
             raise AssertionError('Malformed frame accepted')
-    print('RPR v2 decoder self-test passed.')
+    print('RPR v3 decoder self-test passed.')
 
 
 def main():
@@ -173,13 +180,14 @@ def main():
         return 0
     try:
         with socket.create_connection(('127.0.0.1', PORT), timeout=5) as sock:
-            sock.settimeout(None)
-            print('Connected; waiting for snapshots.', file=sys.stderr, flush=True)
+            sock.settimeout(125)
+            print('Connected; waiting for snapshots / approval.', file=sys.stderr, flush=True)
             while True:
                 state = read_frame(sock)
                 if state is None:
                     print('Disconnected; last state is stale.', file=sys.stderr)
                     return 0
+                sock.settimeout(None)
                 print(json.dumps(state, ensure_ascii=True), flush=True)
     except KeyboardInterrupt:
         return 0

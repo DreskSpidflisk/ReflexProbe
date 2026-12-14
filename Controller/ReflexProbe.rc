@@ -41,7 +41,22 @@ BEGIN
     EDITTEXT IDC_REMOTE_BIND_ADDRESS, 90, 8, 138, 14, ES_AUTOHSCROLL
     LTEXT "TCP port:", -1, 8, 30, 78, 12
     EDITTEXT IDC_REMOTE_BIND_PORT, 90, 28, 54, 14, ES_AUTOHSCROLL
-    LTEXT "Loopback or private LAN address only. LAN peers require local approval. Traffic is not encrypted.", -1, 8, 48, 220, 28
+    LTEXT "Numeric loopback or private LAN IPv4. TCP is unencrypted.", -1, 8, 48, 220, 28
     DEFPUSHBUTTON "OK", IDOK, 118, 83, 52, 14
     PUSHBUTTON "Cancel", IDCANCEL, 176, 83, 52, 14
+END
+
+IDD_REMOTE_PEERS DIALOGEX 0, 0, 290, 198
+STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Remote Peer Management"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "TCP Not Listening", IDC_REMOTE_PEER_ENDPOINT, 8, 8, 274, 12
+    CONTROL "", IDC_REMOTE_PEER_LIST, "SysListView32", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | 0x0001 | 0x0004 | 0x0008, 8, 24, 274, 108
+    LTEXT "", IDC_REMOTE_PEER_COUNT, 8, 136, 274, 12
+    LTEXT "Observation only in this build, regardless of assigned access.", -1, 8, 150, 274, 12
+    PUSHBUTTON "Read-only", IDC_REMOTE_PEER_READ_ONLY, 8, 168, 62, 18
+    PUSHBUTTON "Read-write", IDC_REMOTE_PEER_READ_WRITE, 76, 168, 62, 18
+    PUSHBUTTON "Disconnect", IDC_REMOTE_PEER_DISCONNECT, 144, 168, 66, 18
+    PUSHBUTTON "Close", IDCANCEL, 230, 168, 52, 18
 END

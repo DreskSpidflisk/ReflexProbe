@@ -6,6 +6,7 @@
 #ifdef REFLEXPROBE_REMOTE
 #include "RemoteListener.h"
 #include "../Common/RemoteProtocol.h"
+#include <commctrl.h>
 #endif
 
 #include <windowsx.h>
@@ -660,10 +661,17 @@ void UpdateAcquisitionControls()
 }
 
 #ifdef REFLEXPROBE_REMOTE
+void RefreshRemoteControls();
 namespace {
 using ReflexProbeRemoteProtocol::Endpoint;
+using ReflexProbeRemoteProtocol::Access;
+namespace Wire = ReflexProbeRemoteProtocol;
 Endpoint remoteEndpoint{};
-constexpr int kRemoteActionWidth = 116;
+constexpr int kRemoteActionWidth = 130;
+HWND peerDialog = nullptr;
+RemotePeersView renderedPeers{};
+bool refreshingPeers = false;
+bool peerDialogInitialized = false;
 
 INT_PTR CALLBACK RemoteEndpointDialog(HWND dialog, UINT message, WPARAM wParam, LPARAM)
 {
@@ -702,25 +710,187 @@ INT_PTR CALLBACK RemoteEndpointDialog(HWND dialog, UINT message, WPARAM wParam, 
     }
     return FALSE;
 }
+
+const RemotePeerView* PeerById(const RemotePeersView& view, uint64_t id)
+{
+    for (size_t i = 0; i < view.count; ++i)
+        if (view.peers[i].id == id) return &view.peers[i];
+    return nullptr;
+}
+uint64_t RowId(HWND list, int row)
+{
+    LVITEMW item{};
+    item.mask = LVIF_PARAM;
+    item.iItem = row;
+    return ListView_GetItem(list, &item) ? static_cast<uint64_t>(item.lParam) : 0;
+}
+uint64_t SelectedPeer(HWND dialog)
+{
+    HWND list = GetDlgItem(dialog, IDC_REMOTE_PEER_LIST);
+    const int row = ListView_GetNextItem(list, -1, LVNI_SELECTED);
+    return row < 0 ? 0 : RowId(list, row);
+}
+void UpdatePeerButtons(HWND dialog)
+{
+    const auto peers = ReadRemotePeers();
+    const auto* peer = PeerById(peers, SelectedPeer(dialog));
+    EnableWindow(GetDlgItem(dialog, IDC_REMOTE_PEER_READ_ONLY),
+        peer && peer->access != Access::ReadOnly);
+    EnableWindow(GetDlgItem(dialog, IDC_REMOTE_PEER_READ_WRITE),
+        peer && peer->access != Access::ReadWrite);
+    EnableWindow(GetDlgItem(dialog, IDC_REMOTE_PEER_DISCONNECT), peer != nullptr);
+}
+void SetPeerRowAccess(HWND list, int row, Access access)
+{
+    wchar_t pending[] = L"Pending", connected[] = L"Connected";
+    wchar_t none[] = L"-", ro[] = L"Read-only", rw[] = L"Read-write";
+    ListView_SetItemText(list, row, 1, access == Access::Pending ? pending : connected);
+    ListView_SetItemText(list, row, 2, access == Access::Pending ? none :
+        access == Access::ReadOnly ? ro : rw);
+}
+void RefreshPeerDialog(const RemotePeersView& peers, size_t pending)
+{
+    if (!peerDialog) return;
+    const bool listening = RemoteListening();
+    static bool previousListening = false;
+    const bool initial = !peerDialogInitialized;
+    bool changed = initial || listening != previousListening ||
+        renderedPeers.count != peers.count;
+    if (!changed) {
+        for (size_t i = 0; i < peers.count; ++i) {
+            const auto* old = PeerById(renderedPeers, peers.peers[i].id);
+            if (!old || old->access != peers.peers[i].access) { changed = true; break; }
+        }
+    }
+    if (!changed) return;
+    peerDialogInitialized = true;
+    previousListening = listening;
+    wchar_t endpoint[128]{};
+    if (listening) {
+        swprintf_s(endpoint, L"TCP Listening on %u.%u.%u.%u:%u (Unencrypted)",
+            static_cast<unsigned>(remoteEndpoint.ipv4 >> 24),
+            static_cast<unsigned>((remoteEndpoint.ipv4 >> 16) & 255u),
+            static_cast<unsigned>((remoteEndpoint.ipv4 >> 8) & 255u),
+            static_cast<unsigned>(remoteEndpoint.ipv4 & 255u),
+            static_cast<unsigned>(remoteEndpoint.port));
+    } else {
+        wcscpy_s(endpoint, L"TCP Not Listening");
+    }
+    SetDlgItemTextW(peerDialog, IDC_REMOTE_PEER_ENDPOINT, endpoint);
+    wchar_t count[96]{};
+    swprintf_s(count, L"%u connected, %u pending - %u of %u peers",
+        static_cast<unsigned>(peers.count - pending), static_cast<unsigned>(pending),
+        static_cast<unsigned>(peers.count), static_cast<unsigned>(Wire::kMaxPeers));
+    SetDlgItemTextW(peerDialog, IDC_REMOTE_PEER_COUNT, count);
+
+    HWND list = GetDlgItem(peerDialog, IDC_REMOTE_PEER_LIST);
+    refreshingPeers = true;
+    // Retain surviving rows and their selection/focus. A new socket
+    // never inherits the selection of a removed row with the same address.
+    for (int row = ListView_GetItemCount(list) - 1; row >= 0; --row)
+        if (!PeerById(peers, RowId(list, row))) ListView_DeleteItem(list, row);
+    for (size_t i = 0; i < peers.count; ++i) {
+        const auto& peer = peers.peers[i];
+        int row = -1;
+        for (int n = 0; n < ListView_GetItemCount(list); ++n)
+            if (RowId(list, n) == peer.id) { row = n; break; }
+        if (row < 0) {
+            wchar_t address[32]{};
+            swprintf_s(address, L"%ls:%u", peer.address, static_cast<unsigned>(peer.port));
+            LVITEMW item{};
+            item.mask = LVIF_TEXT | LVIF_PARAM;
+            item.iItem = ListView_GetItemCount(list);
+            item.pszText = address;
+            item.lParam = static_cast<LPARAM>(peer.id);
+            row = ListView_InsertItem(list, &item);
+            if (row >= 0) SetPeerRowAccess(list, row, peer.access);
+        } else {
+            const auto* old = PeerById(renderedPeers, peer.id);
+            if (!old || old->access != peer.access) SetPeerRowAccess(list, row, peer.access);
+        }
+    }
+    refreshingPeers = false;
+    renderedPeers = peers;
+    UpdatePeerButtons(peerDialog);
+}
+INT_PTR CALLBACK PeerManagementDialog(HWND dialog, UINT message, WPARAM wParam, LPARAM lParam)
+{
+    switch (message) {
+    case WM_INITDIALOG: {
+        peerDialog = dialog;
+        renderedPeers = {};
+        HWND list = GetDlgItem(dialog, IDC_REMOTE_PEER_LIST);
+        ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+        wchar_t endpoint[] = L"Peer endpoint", state[] = L"State", access[] = L"Access";
+        wchar_t* names[] = {endpoint, state, access};
+        RECT area{};
+        GetClientRect(list, &area);
+        const int width = area.right - area.left - GetSystemMetrics(SM_CXVSCROLL);
+        const int widths[] = {width * 46 / 100, width * 27 / 100, width - width * 46 / 100 - width * 27 / 100};
+        for (int i = 0; i < 3; ++i) {
+            LVCOLUMNW column{};
+            column.mask = LVCF_TEXT | LVCF_WIDTH;
+            column.pszText = names[i];
+            column.cx = widths[i];
+            ListView_InsertColumn(list, i, &column);
+        }
+        peerDialogInitialized = false;
+        RefreshRemoteControls();
+        return TRUE;
+    }
+    case WM_NOTIFY:
+        if (!refreshingPeers && lParam &&
+            reinterpret_cast<const NMHDR*>(lParam)->idFrom == IDC_REMOTE_PEER_LIST &&
+            reinterpret_cast<const NMHDR*>(lParam)->code == LVN_ITEMCHANGED)
+            UpdatePeerButtons(dialog);
+        break;
+    case WM_COMMAND: {
+        const auto command = LOWORD(wParam);
+        if (command == IDCANCEL) { DestroyWindow(dialog); return TRUE; }
+        if (HIWORD(wParam) != BN_CLICKED) break;
+        const auto id = SelectedPeer(dialog);
+        if (command == IDC_REMOTE_PEER_READ_ONLY) SetRemotePeerAccess(id, Access::ReadOnly);
+        else if (command == IDC_REMOTE_PEER_READ_WRITE) SetRemotePeerAccess(id, Access::ReadWrite);
+        else if (command == IDC_REMOTE_PEER_DISCONNECT) DisconnectRemotePeer(id);
+        else break;
+        RefreshRemoteControls();
+        return TRUE;
+    }
+    case WM_CLOSE:
+        DestroyWindow(dialog);
+        return TRUE;
+    case WM_NCDESTROY:
+        if (peerDialog == dialog) { peerDialog = nullptr; renderedPeers = {}; peerDialogInitialized = false; }
+        break;
+    }
+    return FALSE;
+}
 } // namespace
 
 void RefreshRemoteControls()
 {
-    if (!g_app.remoteAction)
-        return;
-    const auto peer = ReadRemotePeer();
-    const int mode = !RemoteListening() ? 0 :
-        peer.state == RemotePeerState::Pending ? 2 :
-        peer.state == RemotePeerState::Approved ? 3 : 1;
-    static int previous = -1;
-    if (mode == previous)
-        return;
-    previous = mode;
-    constexpr const wchar_t* captions[] = {
-        L"Remote setup...", L"Waiting for peer", L"Approve peer...", L"Disconnect peer"
-    };
-    SetWindowTextW(g_app.remoteAction, captions[mode]);
-    EnableWindow(g_app.remoteAction, mode != 1);
+    if (!g_app.remoteAction) return;
+    const auto peers = ReadRemotePeers();
+    size_t pending = 0;
+    for (size_t i = 0; i < peers.count; ++i)
+        if (peers.peers[i].access == Access::Pending) ++pending;
+    const bool listening = RemoteListening();
+    static bool previousListening = false;
+    static size_t previousCount = Wire::kMaxPeers + 1, previousPending = 0;
+    if (listening != previousListening || peers.count != previousCount || pending != previousPending) {
+        previousListening = listening;
+        previousCount = peers.count;
+        previousPending = pending;
+        wchar_t caption[48]{};
+        if (!listening) wcscpy_s(caption, L"Remote setup...");
+        else if (pending)
+            swprintf_s(caption, L"Remote Peers (%u+%u)", static_cast<unsigned>(peers.count - pending),
+                static_cast<unsigned>(pending));
+        else
+            swprintf_s(caption, L"Remote Peers (%u)", static_cast<unsigned>(peers.count));
+        SetWindowTextW(g_app.remoteAction, caption);
+    }
+    RefreshPeerDialog(peers, pending);
 }
 
 void HandleRemoteAction(HWND window)
@@ -731,24 +901,23 @@ void HandleRemoteAction(HWND window)
             MessageBoxW(window, L"Could not open Remote setup.", L"ReflexProbe Remote", MB_ICONWARNING);
         return;
     }
-    const auto peer = ReadRemotePeer();
-    if (peer.state == RemotePeerState::Pending) {
-        wchar_t prompt[256]{};
-        swprintf_s(prompt, L"Allow read-only observation from %ls?\n\n"
-            L"Only approve your own trusted LAN client. This connection is not encrypted.",
-            peer.address);
-        const int result = MessageBoxW(window, prompt, L"ReflexProbe Remote",
-            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2);
-        // The modal dialog pumps messages. The socket ID prevents a stale
-        // approval or denial from affecting a newly accepted connection.
-        if (result == IDYES)
-            ApproveRemotePeer(peer.id);
-        else
-            DisconnectRemotePeer(peer.id);
-    } else if (peer.state == RemotePeerState::Approved) {
-        DisconnectRemotePeer(peer.id);
+    if (!peerDialog) {
+        INITCOMMONCONTROLSEX controls{sizeof(INITCOMMONCONTROLSEX), ICC_LISTVIEW_CLASSES};
+        if (!InitCommonControlsEx(&controls) ||
+            !CreateDialogParamW(g_app.instance, MAKEINTRESOURCEW(IDD_REMOTE_PEERS),
+                window, PeerManagementDialog, 0)) {
+            MessageBoxW(window, L"Could not open Remote Peer Management.", L"ReflexProbe Remote", MB_ICONWARNING);
+            return;
+        }
     }
-    RefreshRemoteControls();
+    ShowWindow(peerDialog, SW_SHOW);
+    SetForegroundWindow(peerDialog);
+}
+
+bool HandleRemotePeerNavigation(MSG& message)
+{
+    return peerDialog && (message.hwnd == peerDialog || IsChild(peerDialog, message.hwnd)) &&
+        IsDialogMessageW(peerDialog, &message);
 }
 
 void StopListeningMode()
@@ -2236,6 +2405,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 
     case WM_DESTROY:
 #ifdef REFLEXPROBE_REMOTE
+        if (peerDialog) DestroyWindow(peerDialog);
         StopListeningMode();
 #endif
         UnregisterFgHotkeys(window);
@@ -2518,6 +2688,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
 
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+#ifdef REFLEXPROBE_REMOTE
+        if (HandleRemotePeerNavigation(message)) continue;
+#endif
         if (message.message == WM_MOUSEWHEEL &&
             HandleStatusZoomWheel(message.wParam, message.lParam))
             continue;

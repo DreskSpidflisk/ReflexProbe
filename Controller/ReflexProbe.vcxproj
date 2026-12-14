@@ -35,7 +35,7 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(ReflexProbeRemote)'=='true'">
     <ClCompile><PreprocessorDefinitions>REFLEXPROBE_REMOTE;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
-    <Link><AdditionalDependencies>Ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
+    <Link><AdditionalDependencies>Ws2_32.lib;comctl32.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Capture.cpp" />
@@ -56,6 +56,7 @@
     <ClInclude Include="RemoteListener.h" Condition="'$(ReflexProbeRemote)'=='true'" />
     <ClInclude Include="..\Common\RemoteProtocol.h" />
     <ClInclude Include="..\Common\RemoteEndpoint.h" Condition="'$(ReflexProbeRemote)'=='true'" />
+    <ClInclude Include="..\Common\RemoteAdmission.h" Condition="'$(ReflexProbeRemote)'=='true'" />
     <ClInclude Include="ResourceIds.h" />
   </ItemGroup>
   <ItemGroup>

@@ -19,6 +19,7 @@ struct Snapshot {
     Availability fpsAvailability = Availability::Unavailable;
     std::array<std::string, 6> texts{};
     uint32_t wrappedFunctionBits = 0;
+    ReflexProbeRemoteProtocol::Access access = ReflexProbeRemoteProtocol::Access::Pending;
 };
 
 // Bounded stream assembly; accepts split/coalesced TCP frames. A complete

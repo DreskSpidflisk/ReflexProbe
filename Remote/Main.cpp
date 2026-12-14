@@ -389,6 +389,7 @@ public:
         button_ = new Fl_Button(326, 10, 104, 26, "Connect");
         status_ = new Fl_Box(442, 10, initial.width - Margin - 442, 26, "Disconnected");
         status_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
+        status_->tooltip("Plain TCP. Read-write permission is reported, but editing is not implemented at this checkpoint.");
         toolbar->end();
         toolbar->resizable(status_);
 
@@ -405,7 +406,7 @@ public:
         port_->callback(ConnectFromInput, this);
         window_.callback(Close, this);
         leftLabels_.text("No snapshot received.");
-        const std::string instruction = "Connect to a ReflexProbe controller in Listening Mode. LAN connections require local approval.";
+        const std::string instruction = "Connect to a ReflexProbe controller in Listening Mode. LAN connections require local approval. All sessions are observation-only at this checkpoint.";
         ApplySettings(panels_[0], instruction, std::string(instruction.size(), 'A'));
     }
     ~ClientWindow() { Fl::remove_timeout(Tick, this); }

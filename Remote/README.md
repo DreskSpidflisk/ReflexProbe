@@ -10,6 +10,11 @@ and Windows. The Windows controller and Linux client have been built
 and tested together by the maintainer. The Windows **client** build is
 not yet validated. This development feature is not in release v1.1.1.
 
+**Current development checkpoint:** protocol v3 extends the validated v2
+observation path to eight peers and connection-specific permission
+management. The v3 native integration still requires maintainer testing.
+Rebuild both applications.
+
 Current capabilities:
 
 - Observe acquisition state, all four operational labels, controller
@@ -18,13 +23,14 @@ Current capabilities:
   because of configuration dependencies.
 - Observe changes during Idle, Watching and Active states, including
   continued updates after a target exits.
-- Connect to one explicitly configured local endpoint, with local
-  approval required for a LAN peer. Disconnect without stopping the target.
+- Observe from up to eight peers; independently approve, promote,
+  demote or disconnect each in Remote Peer Management.
 
-Remote editing, live logs, cryptographic authentication, encryption,
-multiple peers, and automatic reconnection are **not implemented**.
+Both access levels remain observation-only at this checkpoint.
+Remote editing, live logs, cryptographic authentication, encryption
+and automatic reconnection are **not implemented**.
 See [development architecture and validation](Development.md) and
-[binary protocol v2](Protocol.md).
+[binary protocol v3](Protocol.md).
 
 ## Controller build
 
@@ -142,40 +148,51 @@ diagnostic, not an application runtime dependency.
 
 ## Connect
 
-Use only a trusted LAN or loopback. This development transport is
-plaintext; local approval and source IP are not cryptographic proof of
-identity. Do not expose it to the internet or forward its port.
+RPR uses unencrypted TCP. Local approval is connection-specific
+authorization, not cryptographic authentication; it does not protect
+against interception or manipulation of network traffic. Network
+security is the operator's responsibility.
 
 1. Start the Windows controller. While Listening Mode is unchecked,
    open **Remote setup...**. Enter the controller machine's own private
    IPv4 address and a port (default 52191). For local-only observation
    retain 127.0.0.1. Wildcard binds, public IPv4 addresses and hostnames
    are not accepted.
-2. Check **Listening Mode**. The adjacent button becomes **Waiting for
-   peer**. If Windows Firewall requests permission, keep access scoped
-   to the trusted private network. RPR does not create firewall rules.
-3. Start the native client. Enter that controller address and port.
+2. Check **Listening Mode**. The adjacent button becomes
+   **Remote Peers (0)**. No firewall rules are created by RPR.
+3. Start a native client and enter the controller address and port.
    Click **Connect**, or press Enter in either endpoint field.
-4. For LAN connections, the controller button becomes **Approve peer...**.
-   Click it, verify the source address, and explicitly approve your
-   own client. A pending peer receives no snapshots. Approval expires
-   after 60 seconds. Loopback connections do not require this step.
-5. The client displays **Connected (read-only)** and the current snapshot.
-   Change settings on the controller to observe the corresponding updates.
+4. Open **Remote Peer Management** with the Remote Peers button.
+   Select the pending peer by its source endpoint and choose
+   **Read-only** or **Read-write**. The first automatic loopback
+   connection is read-only; subsequent loopback connections require
+   approval while that automatic connection remains present.
+5. The client receives its permission and current snapshot. Both
+   permission levels are observation-only until command support is added.
 
-There is one peer at a time. **Disconnect peer** on the controller, or
-**Disconnect** on the client, ends the observation session. Unchecking
-Listening Mode closes the listener and the peer. Acquisition and target
-termination do not inherently end the remote connection.
+The modeless peer window may remain open during normal operation.
+It is movable and initially fixed-size. Local permission actions
+update the list immediately; connection events are detected on the
+existing nominal 50 ms controller timer. Closing the window does not
+change connections. Selecting an approved peer and choosing a different
+permission changes its access without disconnecting.
 
-After disconnection the client retains the last snapshot marked stale.
-Reconnect explicitly. Endpoint choices are session-only; no settings
-file, registry persistence or service is introduced by the remote feature.
+The listener permits at most eight peers, including at most four pending
+peers and one pending peer per source IPv4 address. Pending connections
+expire 120 seconds after acceptance. Approved connections have no idle
+deadline. The limits bound application resources; they are not a general
+network denial-of-service defense.
+
+**Disconnect** in either interface ends that individual session.
+Unchecking Listening Mode disconnects all peers and closes the listener.
+Acquisition and target termination do not inherently end any peer
+connection. After disconnection the client retains the last snapshot
+marked stale. Reconnect explicitly. Endpoint choices are session-only;
+no settings file, registry persistence or service is introduced.
 
 If the controller reports Winsock error 10049, verify that the configured
-bind address belongs to the Windows machine, not to the client. The
-native client and controller must use matching remote protocol versions;
-v1 and v2 are incompatible.
+bind address belongs to the Windows machine, not to the client.
+Remote protocol versions 1, 2 and 3 are incompatible; use matching builds.
 
 ### Loopback protocol inspection
 
@@ -188,8 +205,8 @@ python Remote/inspect_state.py
 ```
 
 The inspector prints one JSON line per binary snapshot. It sends no
-application data. JSON is not the wire format. Close any existing peer
-first.
+application data. JSON is not the wire format. The inspector also
+reports the connection's assigned access level.
 
 ## Read the interface
 

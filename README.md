@@ -25,10 +25,12 @@ It is not part of the v1.1.1 release.
 
 See [Remote build and usage](Remote/README.md),
 [development architecture and validation](Remote/Development.md), and
-[remote protocol v2](Remote/Protocol.md). Listening Mode is off by default.
-The current transport is plaintext with local peer approval, intended
-only for trusted local networks. Remote editing and live log delivery
-are not implemented at this checkpoint.
+[remote protocol v3](Remote/Protocol.md). Listening Mode is off by default.
+The current development extends observation to eight peers with local
+permission management (native v3 testing outstanding). TCP is unencrypted;
+local approval is not cryptographic authentication. Network security is
+the operator's responsibility. Remote editing and live log delivery are
+not implemented at this checkpoint.
 
 ## Why ReflexProbe exists
 

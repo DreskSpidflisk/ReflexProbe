@@ -1,10 +1,17 @@
 # ReflexProbe Remote — engineering checkpoint
 
-**December 13, 2026 — read-only LAN milestone**
+**Current development: v3 multi-peer observation and authorization**
+
+The v2 single-peer implementation remains the last maintainer-validated
+native checkpoint. The v3 changes add bounded multi-peer admission,
+modeless management and permission reporting; native validation is
+outstanding. Remote configuration requests are deliberately not implemented.
+
+### December 13, 2026 — read-only LAN milestone
 
 Implementation checkpoint: [`f0e473b`](https://github.com/DreskSpidflisk/ReflexProbe/commit/f0e473b9ed3775d53b3e844411fc73eaffeee7ad),
 branch `remote-control`. This is a development checkpoint, not a new
-product release. Remote protocol v2 is independent of controller/DLL
+product release. The remote protocol is independent of controller/DLL
 IPC v32. Product version and release v1.1.1 are unchanged.
 
 ## Source map and ownership
@@ -15,6 +22,7 @@ IPC v32. Product version and release v1.1.1 are unchanged.
 | `Common/WrappedFunctions.h` | Shared function inventory identities and wide/narrow names |
 | `Common/RemoteProtocol.h` | Remote version, framing limits and extensible availability reasons |
 | `Common/RemoteEndpoint.h` | Numeric IPv4 and port validation |
+| `Common/RemoteAdmission.h` | Bounded admission policy, independent of sockets/UI |
 | `Controller/ControllerView.*` | On-demand authoritative controller snapshot, including accepted choices and actual control availability |
 | `Controller/ReflexProbe.cpp` | Native controller UI, availability decisions, listener lifecycle and peer approval |
 | `Controller/RemoteListener.*` | Bounded, nonblocking read-only listener and snapshot serialization |
@@ -36,7 +44,8 @@ Current wire representation: see [Protocol.md](Protocol.md). Version
 changes should reflect actual incompatible changes, not cosmetic
 presentation revisions. New availability reason codes fit the existing
 seven-bit space; unknown reasons are non-editable. The current inventory
-occupies four extra payload bytes compared with v1.
+occupied four extra payload bytes compared with v1. Version 3 appends
+one per-peer access byte, without changing other fields.
 
 ## Runtime and resource constraints
 
@@ -46,24 +55,30 @@ occupies four extra payload bytes compared with v1.
 - The controller reuses its existing nominal 50 ms timer, including
   while idle if listening. The client polls on its UI thread only
   while connecting or connected.
-- One explicitly bound IPv4 endpoint and one peer. Local approval is
-  specific to the accepted connection, not reusable based on its IP.
-  No unsolicited modal dialog interrupts gameplay.
-- At most one accept, one receive probe and one send per controller
-  timer service. No encoding before peer approval. One retained
-  bounded frame (maximum 4,108 bytes), plus a temporary candidate for
-  comparison. No queue of superseded snapshots. Send a complete
-  snapshot only when its serialized state changes.
-- TCP connection deadline 5 seconds, initial snapshot deadline 65
-  seconds after connection, LAN approval deadline 60 seconds, pending
+- One explicitly bound IPv4 endpoint, at most eight peers including
+  four pending peers, and one pending peer per source IPv4 address.
+  One automatically approved read-only loopback connection at a time.
+  Approved peers have no per-address cap beyond total capacity.
+  Local approval is specific to the accepted connection, not reusable
+  based on its IP. No unsolicited modal interrupts gameplay.
+- At most one accept per tick, one receive probe per occupied slot and
+  one send per approved peer. Rotate the starting slot. Read and encode
+  common controller state at most once per tick, only when an approved
+  peer is ready for another frame. One retained bounded frame per
+  peer (maximum 4,108 bytes), plus one temporary common candidate.
+  No queue of superseded snapshots. Send only changed complete frames.
+- TCP connection deadline 5 seconds, initial snapshot deadline 125
+  seconds after connection, approval deadline 120 seconds, pending
   server send deadline 5 seconds. No established-session heartbeat.
   A quiet connection does not prove the other application is responsive.
-- No inbound application requests are accepted in v2. No remote logs
-  or capture history. No paths, executable arguments or process IDs
-  are transmitted. No new capture persistence.
-- Local approval is not authentication or encryption. Current use is
-  strictly trusted LAN/loopback. Do not expose the development endpoint
-  publicly. The source address is informational.
+- No inbound application requests are accepted in v3, even from
+  read-write peers. No remote logs or capture history. No paths,
+  executable arguments or process IDs are transmitted.
+- Plain TCP with explicit per-connection authorization. No encryption,
+  obfuscation, cryptographic authentication or persistent credentials.
+  State this concisely in the GUI and documentation; the operator
+  determines the network environment. Admission limits bound our
+  own resources rather than attempting to provide a network firewall.
 - The Linux GUI build intentionally uses X11-only static FLTK and
   static C++ compiler runtimes, not an embedded browser or an
   application framework service. Platform system-library dependencies
@@ -100,6 +115,22 @@ benchmarks.
   popup closes. Inventory is observational, not actionable.
 
 ## Validation record
+
+### v3 native validation (outstanding)
+
+Rebuild the controller and client together. Validate ordinary one-peer
+observation first, then concurrent peers (including same-address peers),
+permission changes without disconnecting, modeless keyboard/focus behavior,
+independent disconnection, pending limits/expiry, loopback automatic
+approval, target exit and Listening Mode shutdown. Ensure unaffected
+clients continue receiving state. No write requests are expected or
+accepted. The admission and access-decoding unit tests have been extended;
+source changes are not themselves a native runtime result.
+A standalone C++17 admission-policy harness passed with the exact
+candidate RemoteAdmission.h and RemoteProtocol.h Git blob hashes verified
+and GCC warnings treated as errors. The full client/core test suite and
+Windows integration have not been executed in the editing environment.
+
 
 ### Maintainer-confirmed native testing
 
@@ -156,7 +187,8 @@ every game-side policy or a new game-compatibility result.
 
 ## Development direction (not implemented)
 
-The next major milestone is authorized configuration control. Keep the
+After validating the v3 multi-peer observation and authorization checkpoint,
+the next major milestone is authorized configuration control. Keep the
 present observation path intact and review authorization, protocol
 negotiation and local-controller operations before implementation.
 Read-only access must not gain control implicitly. The controller
@@ -167,8 +199,8 @@ success before authoritative state is received.
 
 Live log viewing is a separate later milestone: opt-in, live-only,
 no remote history replay; local presentation controls remain local.
-Slow consumers must not stall the controller. Multiple peers and
-optional stream integration remain separate design decisions.
+Slow consumers must not stall the controller. Optional stream integration
+remains a separate design decision.
 
 The desired distribution remains a native, single-file companion
 where practical, with no installation service or external GUI runtime.

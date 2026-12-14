@@ -5,6 +5,7 @@
 #include "ControllerView.h"
 #include "RemoteListener.h"
 #include "../Common/RemoteProtocol.h"
+#include "../Common/RemoteAdmission.h"
 
 #include <cstring>
 #include <cwchar>
@@ -112,7 +113,8 @@ bool EncodeSnapshot(const ControllerView& v, Packet& p)
     if (!p.Byte(Wire::ReasonCode(v.overrideFpsAvailability)) ||
         !p.Text(v.overrideFps) || !p.Text(v.reflexLabel) ||
         !p.Text(v.fgLabel) || !p.Text(v.presentLabel) ||
-        !p.Text(v.syntheticLabel) || !p.Text(v.wrappedLabel) || !p.U32(v.wrappedFunctionBits))
+        !p.Text(v.syntheticLabel) || !p.Text(v.wrappedLabel) || !p.U32(v.wrappedFunctionBits) ||
+        !p.Byte(0)) // per-peer access byte is filled before sending
         return false;
 
     const uint32_t payload = static_cast<uint32_t>(p.size - Wire::kHeaderBytes);
@@ -121,40 +123,93 @@ bool EncodeSnapshot(const ControllerView& v, Packet& p)
     return true;
 }
 
-struct Listener {
-    SOCKET listening = INVALID_SOCKET;
-    SOCKET peer = INVALID_SOCKET;
+struct Peer {
+    SOCKET socket = INVALID_SOCKET;
     Packet packet{};
     size_t sent = 0;
     ULONGLONG queuedAt = 0;
     ULONGLONG acceptedAt = 0;
-    bool localOnly = true;
+    uint32_t ipv4 = 0;
+    bool automatic = false;
     RemotePeerView view{};
 };
-
+struct Listener {
+    SOCKET listening = INVALID_SOCKET;
+    Peer peers[Wire::kMaxPeers]{};
+    size_t first = 0;
+    bool localOnly = true;
+};
 Listener* listener = nullptr;
 constexpr ULONGLONG kSendDeadlineMs = 5000;
-constexpr ULONGLONG kApprovalDeadlineMs = 60000;
+constexpr ULONGLONG kApprovalDeadlineMs = Wire::kApprovalSeconds * 1000ULL;
 uint64_t nextPeerId = 0;
 
-void DropPeer()
+void DropPeer(Peer& peer)
 {
-    if (listener->peer != INVALID_SOCKET)
-        closesocket(listener->peer);
-    listener->peer = INVALID_SOCKET;
-    listener->packet.size = 0;
-    listener->sent = 0;
-    listener->queuedAt = 0;
-    listener->acceptedAt = 0;
-    listener->view = {};
+    if (peer.socket != INVALID_SOCKET) closesocket(peer.socket);
+    // No need to clear old packet bytes; size zero invalidates them.
+    peer.socket = INVALID_SOCKET;
+    peer.packet.size = 0;
+    peer.sent = 0;
+    peer.queuedAt = 0;
+    peer.acceptedAt = 0;
+    peer.ipv4 = 0;
+    peer.automatic = false;
+    peer.view = {};
 }
-
+Peer* FindPeer(uint64_t id)
+{
+    if (!listener || !id) return nullptr;
+    for (auto& peer : listener->peers)
+        if (peer.socket != INVALID_SOCKET && peer.view.id == id) return &peer;
+    return nullptr;
+}
 bool Nonblocking(SOCKET socket)
 {
     u_long yes = 1;
     return ioctlsocket(socket, FIONBIO, &yes) == 0;
 }
-
+bool AcceptOne(int& error)
+{
+    sockaddr_in address{};
+    int length = static_cast<int>(sizeof(address));
+    const SOCKET incoming = accept(listener->listening, reinterpret_cast<sockaddr*>(&address), &length);
+    if (incoming == INVALID_SOCKET) {
+        const int result = WSAGetLastError();
+        if (result == WSAEWOULDBLOCK || result == WSAECONNRESET) return true;
+        error = result;
+        return false;
+    }
+    const uint32_t ip = ntohl(address.sin_addr.s_addr);
+    Wire::AdmissionSlot slots[Wire::kMaxPeers]{};
+    Peer* free = nullptr;
+    for (size_t i = 0; i < Wire::kMaxPeers; ++i) {
+        auto& peer = listener->peers[i];
+        slots[i] = {peer.socket != INVALID_SOCKET, peer.ipv4, peer.view.access, peer.automatic};
+        if (!slots[i].occupied && !free) free = &peer;
+    }
+    const auto admission = Wire::Admit(slots, ip, listener->localOnly);
+    const BOOL noDelay = TRUE;
+    wchar_t peerText[16]{};
+    if (!free || admission == Wire::Admission::Reject ||
+        address.sin_family != AF_INET || !Wire::IsDevelopmentAddress(ip) ||
+        !InetNtopW(AF_INET, &address.sin_addr, peerText, _countof(peerText)) ||
+        !Nonblocking(incoming) ||
+        setsockopt(incoming, IPPROTO_TCP, TCP_NODELAY,
+            reinterpret_cast<const char*>(&noDelay), static_cast<int>(sizeof(noDelay))) == SOCKET_ERROR) {
+        closesocket(incoming);
+        return true;
+    }
+    free->socket = incoming;
+    free->acceptedAt = GetTickCount64();
+    free->ipv4 = ip;
+    free->automatic = admission == Wire::Admission::AutomaticReadOnly;
+    free->view.id = ++nextPeerId;
+    wcscpy_s(free->view.address, peerText);
+    free->view.port = ntohs(address.sin_port);
+    free->view.access = free->automatic ? Wire::Access::ReadOnly : Wire::Access::Pending;
+    return true;
+}
 } // namespace
 
 bool StartRemoteListener(const Wire::Endpoint& endpoint, int& error)
@@ -198,7 +253,7 @@ bool StartRemoteListener(const Wire::Endpoint& endpoint, int& error)
         !Nonblocking(state->listening) ||
         bind(state->listening, reinterpret_cast<const sockaddr*>(&address),
             static_cast<int>(sizeof(address))) == SOCKET_ERROR ||
-        listen(state->listening, 1) == SOCKET_ERROR) {
+        listen(state->listening, static_cast<int>(Wire::kMaxPeers)) == SOCKET_ERROR) {
         error = WSAGetLastError();
         StopRemoteListener();
         return false;
@@ -210,7 +265,7 @@ void StopRemoteListener()
 {
     if (!listener)
         return;
-    DropPeer();
+    for (auto& peer : listener->peers) DropPeer(peer);
     if (listener->listening != INVALID_SOCKET)
         closesocket(listener->listening);
     delete listener;
@@ -223,112 +278,91 @@ bool RemoteListening()
     return listener != nullptr;
 }
 
-RemotePeerView ReadRemotePeer()
+RemotePeersView ReadRemotePeers()
 {
-    return listener ? listener->view : RemotePeerView{};
+    RemotePeersView result{};
+    if (listener) {
+        for (const auto& peer : listener->peers)
+            if (peer.socket != INVALID_SOCKET) result.peers[result.count++] = peer.view;
+    }
+    return result;
 }
-
-bool ApproveRemotePeer(uint64_t id)
+bool SetRemotePeerAccess(uint64_t id, Wire::Access access)
 {
-    if (!listener || listener->view.state != RemotePeerState::Pending ||
-        listener->view.id != id)
-        return false;
-    if (GetTickCount64() - listener->acceptedAt >= kApprovalDeadlineMs) {
-        DropPeer();
+    auto* peer = FindPeer(id);
+    if (!peer || !Wire::Approved(access)) return false;
+    if (peer->view.access == Wire::Access::Pending &&
+        GetTickCount64() - peer->acceptedAt >= kApprovalDeadlineMs) {
+        DropPeer(*peer);
         return false;
     }
-    listener->view.state = RemotePeerState::Approved;
+    peer->view.access = access;
     return true;
 }
-
 void DisconnectRemotePeer(uint64_t id)
 {
-    if (listener && listener->view.state != RemotePeerState::None &&
-        listener->view.id == id)
-        DropPeer();
+    if (auto* peer = FindPeer(id)) DropPeer(*peer);
 }
-
 bool PumpRemoteListener(int& error)
 {
     error = 0;
-    if (!listener)
-        return true;
+    if (!listener) return true;
 
-    // At most one accept, one receive probe and one send per poll.
-    // There is no command parser, blocking I/O or network worker.
-    sockaddr_in peerAddress{};
-    int peerLength = static_cast<int>(sizeof(peerAddress));
-    const SOCKET incoming = accept(listener->listening,
-        reinterpret_cast<sockaddr*>(&peerAddress), &peerLength);
-    if (incoming != INVALID_SOCKET) {
-        const BOOL noDelay = TRUE;
-        wchar_t peerText[16]{};
-        if (listener->peer != INVALID_SOCKET ||
-            peerAddress.sin_family != AF_INET ||
-            !Wire::IsDevelopmentAddress(ntohl(peerAddress.sin_addr.s_addr)) ||
-            !InetNtopW(AF_INET, &peerAddress.sin_addr, peerText, _countof(peerText)) ||
-            !Nonblocking(incoming) ||
-            setsockopt(incoming, IPPROTO_TCP, TCP_NODELAY,
-                reinterpret_cast<const char*>(&noDelay), static_cast<int>(sizeof(noDelay))) == SOCKET_ERROR) {
-            closesocket(incoming);
-        } else {
-            listener->peer = incoming;
-            listener->acceptedAt = GetTickCount64();
-            listener->view.id = ++nextPeerId;
-            wcscpy_s(listener->view.address, peerText);
-            listener->view.state = listener->localOnly ?
-                RemotePeerState::Approved : RemotePeerState::Pending;
+    // Reap disconnected/expired peers before admission; no application
+    // input is permitted, even for a peer designated read-write.
+    const size_t first = listener->first;
+    listener->first = (first + 1) % Wire::kMaxPeers;
+    for (size_t i = 0; i < Wire::kMaxPeers; ++i) {
+        auto& peer = listener->peers[(first + i) % Wire::kMaxPeers];
+        if (peer.socket == INVALID_SOCKET) continue;
+        char byte = 0;
+        const int received = recv(peer.socket, &byte, 1, 0);
+        if (received >= 0 || WSAGetLastError() != WSAEWOULDBLOCK ||
+            (peer.view.access == Wire::Access::Pending &&
+             GetTickCount64() - peer.acceptedAt >= kApprovalDeadlineMs))
+            DropPeer(peer);
+    }
+    if (!AcceptOne(error)) return false;
+
+    // Avoid even the temporary packet initialization with no approved peer.
+    bool haveApproved = false;
+    for (const auto& peer : listener->peers)
+        if (peer.socket != INVALID_SOCKET && Wire::Approved(peer.view.access)) {
+            haveApproved = true;
+            break;
         }
-    } else {
-        const int result = WSAGetLastError();
-        if (result != WSAEWOULDBLOCK && result != WSAECONNRESET) {
-            error = result;
-            return false;
+    if (!haveApproved) return true;
+
+    Packet common{};
+    bool encoded = false, valid = false;
+    for (size_t i = 0; i < Wire::kMaxPeers; ++i) {
+        auto& peer = listener->peers[(first + i) % Wire::kMaxPeers];
+        if (peer.socket == INVALID_SOCKET || !Wire::Approved(peer.view.access)) continue;
+        if (peer.sent == peer.packet.size) {
+            // Read/serialize the controller once, lazily, only if a peer
+            // can accept a new frame. Keep each peer's partial frame immutable.
+            if (!encoded) {
+                valid = EncodeSnapshot(ReadControllerView(), common);
+                encoded = true;
+            }
+            if (!valid) { DropPeer(peer); continue; }
+            common.data[common.size - 1] = static_cast<uint8_t>(peer.view.access);
+            if (common.size == peer.packet.size &&
+                std::memcmp(common.data, peer.packet.data, common.size) == 0) continue;
+            peer.packet = common;
+            peer.sent = 0;
+            peer.queuedAt = GetTickCount64();
         }
-    }
-    if (listener->peer == INVALID_SOCKET)
-        return true;
-
-    char byte = 0;
-    const int received = recv(listener->peer, &byte, 1, 0);
-    if (received >= 0 || WSAGetLastError() != WSAEWOULDBLOCK) {
-        // EOF, socket error, or any inbound application data.
-        DropPeer();
-        return true;
-    }
-
-    // A LAN peer receives no application data until the local user approves.
-    if (listener->view.state == RemotePeerState::Pending) {
-        if (GetTickCount64() - listener->acceptedAt >= kApprovalDeadlineMs)
-            DropPeer();
-        return true;
-    }
-
-    if (listener->sent == listener->packet.size) {
-        Packet current{};
-        if (!EncodeSnapshot(ReadControllerView(), current)) {
-            DropPeer();
-            return true;
+        if (GetTickCount64() - peer.queuedAt >= kSendDeadlineMs) {
+            DropPeer(peer);
+            continue;
         }
-        if (current.size == listener->packet.size &&
-            std::memcmp(current.data, listener->packet.data, current.size) == 0)
-            return true;
-        listener->packet = current;
-        listener->sent = 0;
-        listener->queuedAt = GetTickCount64();
+        const int sent = send(peer.socket,
+            reinterpret_cast<const char*>(peer.packet.data + peer.sent),
+            static_cast<int>(peer.packet.size - peer.sent), 0);
+        if (sent > 0) peer.sent += static_cast<size_t>(sent);
+        else if (sent == 0 || WSAGetLastError() != WSAEWOULDBLOCK) DropPeer(peer);
     }
-
-    if (GetTickCount64() - listener->queuedAt >= kSendDeadlineMs) {
-        DropPeer();
-        return true;
-    }
-    const int sent = send(listener->peer,
-        reinterpret_cast<const char*>(listener->packet.data + listener->sent),
-        static_cast<int>(listener->packet.size - listener->sent), 0);
-    if (sent > 0)
-        listener->sent += static_cast<size_t>(sent);
-    else if (sent == 0 || WSAGetLastError() != WSAEWOULDBLOCK)
-        DropPeer();
     return true;
 }
 

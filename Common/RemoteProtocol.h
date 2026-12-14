@@ -6,12 +6,20 @@
 namespace ReflexProbeRemoteProtocol {
 
 // Independent of the controller/DLL shared-memory protocol.
-constexpr uint16_t kVersion = 2;
+constexpr uint16_t kVersion = 3;
 constexpr uint16_t kSnapshot = 1;
 constexpr uint16_t kPort = 52191;
 constexpr size_t kHeaderBytes = 12;
 constexpr size_t kMaxPayload = 4096;
 constexpr size_t kMaxFrame = kHeaderBytes + kMaxPayload;
+constexpr size_t kMaxPeers = 8;
+constexpr size_t kMaxPendingPeers = 4;
+constexpr uint32_t kApprovalSeconds = 120;
+constexpr uint32_t kInitialSnapshotSeconds = kApprovalSeconds + 5;
+
+// Pending is local admission state only; snapshots carry ReadOnly or ReadWrite.
+enum class Access : uint8_t { Pending = 0, ReadOnly = 1, ReadWrite = 2 };
+constexpr bool Approved(Access a) { return a == Access::ReadOnly || a == Access::ReadWrite; }
 
 // Seven bits are reserved for availability reason codes. Unknown
 // reasons are non-editable and do not require a framing revision.

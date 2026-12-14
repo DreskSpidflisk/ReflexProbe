@@ -1,5 +1,6 @@
 #include "Connection.h"
 #include "../Common/RemoteEndpoint.h"
+#include "../Common/RemoteAdmission.h"
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -11,7 +12,7 @@ void Require(bool result) { if (!result) { std::cerr << "RPR core test failed\n"
 void Append(Bytes& b, uint32_t v, size_t n) { for (size_t i = 0; i < n; ++i) b.push_back(static_cast<uint8_t>(v >> (8*i))); }
 Bytes Frame()
 {
-    Bytes b = {'R','P','R','1',2,0,1,0,0,0,0,0,2};
+    Bytes b = {'R','P','R','1',3,0,1,0,0,0,0,0,2};
     b.insert(b.end(), 24, 1);
     b[14] = 5; // checked, locked
     b[15] = 14; // unchecked, unknown reason 7
@@ -19,7 +20,7 @@ Bytes Frame()
     Append(b, 165, 4); b.push_back(2); Append(b, 165, 4); Append(b, 0, 4); b.push_back(1);
     const char* texts[] = {"157.778", "Reflex: On \xe2\x86\x92 On + Boost", "FG", "Present", "Synthetic", "Wrapped"};
     for (auto t : texts) { const auto n = std::strlen(t); Append(b, static_cast<uint32_t>(n), 2); b.insert(b.end(), t, t+n); }
-    Append(b, 0x20000001u, 4);
+    Append(b, 0x20000001u, 4); b.push_back(1);
     const auto n = static_cast<uint32_t>(b.size()-12);
     for (size_t i = 0; i < 4; ++i) b[8+i] = static_cast<uint8_t>(n >> (8*i));
     return b;
@@ -42,14 +43,36 @@ int main()
     Require(v.fpsAvailability == Rpr::Availability::Unavailable && v.wrappedFunctionBits == 0x20000001u);
     Bytes pair = frame; pair.insert(pair.end(), frame.begin(), frame.end());
     Require(Feed(s, pair, v, updated) && updated && !s.Pending());
-    for (size_t index : {size_t(0), size_t(4), size_t(6), size_t(9), size_t(12), size_t(38), frame.size()-5}) {
+    for (size_t index : {size_t(0), size_t(4), size_t(6), size_t(9), size_t(12), size_t(38), frame.size()-6}) {
         auto bad = frame; bad[index] = 255; s.Reset(); Require(!Feed(s, bad, v, updated));
     }
     auto v1 = frame; v1[4] = 1; s.Reset(); Require(!Feed(s, v1, v, updated));
+    auto v2 = frame; v2[4] = 2; s.Reset(); Require(!Feed(s, v2, v, updated));
+    auto rw = frame; rw.back() = 2; s.Reset();
+    Require(Feed(s, rw, v, updated) && updated && v.access == ReflexProbeRemoteProtocol::Access::ReadWrite);
+    for (uint8_t access : {uint8_t(0), uint8_t(3), uint8_t(255)}) {
+        auto bad = frame; bad.back() = access; s.Reset(); Require(!Feed(s, bad, v, updated));
+    }
     s.Reset(); auto shortFrame = frame; shortFrame.pop_back();
     Require(Feed(s, shortFrame, v, updated) && !updated && s.Pending() == shortFrame.size());
     Require(Feed(s, {frame.back()}, v, updated) && updated && !s.Pending());
     using namespace ReflexProbeRemoteProtocol;
+    Require(v.access == Access::ReadOnly);
+    AdmissionSlot slots[kMaxPeers]{};
+    Require(Admit(slots, 1, true) == Admission::AutomaticReadOnly);
+    slots[0] = {true, 1, Access::ReadOnly, true};
+    Require(Admit(slots, 1, true) == Admission::Pending);
+    slots[1] = {true, 1, Access::Pending, false};
+    Require(Admit(slots, 1, true) == Admission::Reject);
+    Require(Admit(slots, 2, false) == Admission::Pending);
+    slots[2] = {true, 2, Access::Pending, false};
+    slots[3] = {true, 3, Access::Pending, false};
+    slots[4] = {true, 4, Access::Pending, false};
+    Require(Admit(slots, 5, false) == Admission::Reject);
+    slots[1].access = Access::ReadWrite;
+    Require(Admit(slots, 1, true) == Admission::Pending);
+    for (size_t i = 0; i < kMaxPeers; ++i) slots[i] = {true, 1, Access::ReadOnly, false};
+    Require(Admit(slots, 2, false) == Admission::Reject);
     Endpoint endpoint{};
     Require(ParseEndpoint("127.0.0.1", "52191", endpoint) &&
         endpoint.ipv4 == 0x7f000001u && endpoint.port == 52191);

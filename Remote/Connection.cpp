@@ -98,7 +98,7 @@ bool Connection::Start(const char* host, const char* port)
         if (!Pending(error)) return Fail(ErrorText("Connect failed", error));
         c.connecting = true;
     }
-    if (!c.connecting) c.deadline = Clock::now() + std::chrono::seconds(65);
+    if (!c.connecting) c.deadline = Clock::now() + std::chrono::seconds(ReflexProbeRemoteProtocol::kInitialSnapshotSeconds);
     status_ = c.connecting ? "Connecting" : "Awaiting snapshot / approval";
     return true;
 }
@@ -133,7 +133,7 @@ bool Connection::Poll(Snapshot& latest, bool& updated)
             return Fail(ErrorText("Connect status failed", Error()));
         if (result) return Fail(ErrorText("Connect failed", result));
         c.connecting = false;
-        c.deadline = Clock::now() + std::chrono::seconds(65);
+        c.deadline = Clock::now() + std::chrono::seconds(ReflexProbeRemoteProtocol::kInitialSnapshotSeconds);
         status_ = "Awaiting snapshot / approval";
     }
     if (!c.stream.Space()) return Fail("Invalid frame size");
@@ -148,7 +148,11 @@ bool Connection::Poll(Snapshot& latest, bool& updated)
         updated = false;
         return Fail("Invalid or incompatible RPR frame");
     }
-    if (updated) { c.initial = false; status_ = "Connected (read-only)"; }
+    if (updated) {
+        c.initial = false;
+        status_ = latest.access == ReflexProbeRemoteProtocol::Access::ReadWrite ?
+            "Read-write | Unencrypted" : "Read-only | Unencrypted";
+    }
     return true;
 }
 

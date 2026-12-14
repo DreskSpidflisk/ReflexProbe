@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../Common/RemoteEndpoint.h"
+#include "../Common/RemoteProtocol.h"
 
 namespace ReflexProbeController {
 
@@ -8,20 +9,22 @@ namespace ReflexProbeController {
 bool StartRemoteListener(const ReflexProbeRemoteProtocol::Endpoint& endpoint, int& error);
 void StopRemoteListener();
 bool RemoteListening();
-// Bounded nonblocking service. False denotes a listener failure.
 bool PumpRemoteListener(int& error);
 
-enum class RemotePeerState { None, Pending, Approved };
 struct RemotePeerView {
-    RemotePeerState state = RemotePeerState::None;
     uint64_t id = 0;
     wchar_t address[16]{};
+    uint16_t port = 0;
+    ReflexProbeRemoteProtocol::Access access = ReflexProbeRemoteProtocol::Access::Pending;
+};
+struct RemotePeersView {
+    RemotePeerView peers[ReflexProbeRemoteProtocol::kMaxPeers]{};
+    size_t count = 0;
 };
 
-// The ID identifies a particular accepted socket, not an IP address.
-// A stale decision cannot approve a replacement connection.
-RemotePeerView ReadRemotePeer();
-bool ApproveRemotePeer(uint64_t id);
+// IDs identify particular accepted sockets, not IP addresses or array slots.
+RemotePeersView ReadRemotePeers();
+bool SetRemotePeerAccess(uint64_t id, ReflexProbeRemoteProtocol::Access access);
 void DisconnectRemotePeer(uint64_t id);
 
 } // namespace ReflexProbeController
