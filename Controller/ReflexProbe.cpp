@@ -825,7 +825,7 @@ INT_PTR CALLBACK PeerManagementDialog(HWND dialog, UINT message, WPARAM wParam, 
         wchar_t* names[] = {endpoint, state, access};
         RECT area{};
         GetClientRect(list, &area);
-        const int width = area.right - area.left - GetSystemMetrics(SM_CXVSCROLL);
+        const int width = area.right - area.left;
         const int widths[] = {width * 46 / 100, width * 27 / 100, width - width * 46 / 100 - width * 27 / 100};
         for (int i = 0; i < 3; ++i) {
             LVCOLUMNW column{};

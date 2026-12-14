@@ -170,6 +170,19 @@ public:
         redraw();
     }
 
+    void SetStale(bool stale)
+    {
+        const auto color = stale ? FL_INACTIVE_COLOR : FL_FOREGROUND_COLOR;
+        heading_->copy_label(stale ? "Operational state | disconnected" : "Operational state");
+        acquisition_->labelcolor(color);
+        wrapped_->labelcolor(color);
+        for (auto* display : {left_, right_}) {
+            display->textcolor(color);
+            display->redraw();
+        }
+        redraw();
+    }
+
     void UpdateLabels(const std::string& acquisition, uint32_t wrappedBits)
     {
         const char* acquisitionLabel = acquisition_->label();
@@ -187,7 +200,8 @@ private:
 
 constexpr Fl_Text_Display::Style_Table_Entry SettingStyles[] = {
     {FL_FOREGROUND_COLOR, FL_COURIER, SettingFontSize, 0, FL_BACKGROUND2_COLOR},
-    {FL_FOREGROUND_COLOR, FL_COURIER_BOLD, SettingFontSize, 0, FL_BACKGROUND2_COLOR}
+    {FL_FOREGROUND_COLOR, FL_COURIER_BOLD, SettingFontSize, 0, FL_BACKGROUND2_COLOR},
+    {FL_INACTIVE_COLOR, FL_COURIER, SettingFontSize, 0, FL_BACKGROUND2_COLOR}
 };
 
 struct SettingsPanelData {
@@ -298,6 +312,14 @@ public:
 
     OperationalPane* operational() const { return operational_; }
 
+    void SetStale(bool stale)
+    {
+        heading_->copy_label(stale ? "Controller configuration | stale snapshot" :
+            "Controller configuration | read-only");
+        operational_->SetStale(stale);
+        redraw();
+    }
+
     void resize(int X, int Y, int W, int H) override
     {
         Fl_Widget::resize(X, Y, W, H);
@@ -393,11 +415,11 @@ public:
         toolbar->end();
         toolbar->resizable(status_);
 
-        auto* body = new BodyPane(Margin, ContentTop, contentWidth, contentHeight,
+        body_ = new BodyPane(Margin, ContentTop, contentWidth, contentHeight,
             initial, leftLabels_, rightLabels_, panels_);
-        operational_ = body->operational();
+        operational_ = body_->operational();
         window_.end();
-        window_.resizable(body);
+        window_.resizable(body_);
         window_.size_range(740, 430);
         button_->callback(Toggle, this);
         host_->when(FL_WHEN_ENTER_KEY_ALWAYS);
@@ -405,9 +427,8 @@ public:
         host_->callback(ConnectFromInput, this);
         port_->callback(ConnectFromInput, this);
         window_.callback(Close, this);
-        leftLabels_.text("No snapshot received.");
-        const std::string instruction = "Connect to a ReflexProbe controller in Listening Mode. LAN connections require local approval. All sessions are observation-only at this checkpoint.";
-        ApplySettings(panels_[0], instruction, std::string(instruction.size(), 'A'));
+        leftText_ = "Connect to a controller in Listening Mode. LAN connections require local approval.";
+        leftLabels_.text(leftText_.c_str());
     }
     ~ClientWindow() { Fl::remove_timeout(Tick, this); }
     void Show() { window_.show(); }
@@ -422,13 +443,13 @@ private:
     Fl_Input* port_ = nullptr;
     Fl_Button* button_ = nullptr;
     Fl_Box* status_ = nullptr;
+    BodyPane* body_ = nullptr;
     OperationalPane* operational_ = nullptr;
     bool haveSnapshot_ = false, stale_ = false;
     std::string leftText_, rightText_, statusText_;
 
     void RefreshStatus() {
         std::string text = connection_.Status();
-        if (haveSnapshot_ && stale_) text += " | state stale";
         if (text != statusText_) { statusText_ = text; status_->copy_label(text.c_str()); }
         if (connection_.Active()) { host_->deactivate(); port_->deactivate(); }
         else { host_->activate(); port_->activate(); }
@@ -448,16 +469,21 @@ private:
         }
         column.styles.text(styles.c_str());
         column.renderedStyles = styles;
-        display->highlight_data(&column.styles, SettingStyles, 2, 0, nullptr, nullptr);
+        display->highlight_data(&column.styles, SettingStyles, 3, 0, nullptr, nullptr);
         display->resize(display->x(), display->y(), display->w(), display->h());
         if (textChanged) display->scroll(top, 0);
         display->redisplay_range(0, column.text.length());
     }
 
-    void ClearHighlights() {
+    void MarkStale() {
+        if (!haveSnapshot_ || stale_) return;
+        stale_ = true;
         recent_.Clear();
+        body_->SetStale(true);
+        operational_->UpdateLabels(std::string("Acquisition: ") + Acquisition[snapshot_.acquisition] +
+            " (last known)", snapshot_.wrappedFunctionBits);
         for (auto& column : panels_)
-            ApplySettings(column, column.renderedText, std::string(column.renderedText.size(), 'A'));
+            ApplySettings(column, column.renderedText, std::string(column.renderedText.size(), 'C'));
     }
 
     void Render(bool baseline, Rpr::RecentRows::Time now) {
@@ -530,14 +556,14 @@ private:
             if (updated) {
                 const bool baseline = !self.haveSnapshot_ || self.stale_;
                 self.haveSnapshot_ = true;
+                if (self.stale_) self.body_->SetStale(false);
                 self.stale_ = false;
                 self.Render(baseline, now);
             } else if (expired && self.haveSnapshot_ && !self.stale_) {
                 self.Render(false, now);
             }
         } else {
-            self.stale_ = self.haveSnapshot_;
-            self.ClearHighlights();
+            self.MarkStale();
         }
         self.RefreshStatus();
         if (active) Fl::repeat_timeout(0.05, Tick, data);
@@ -549,8 +575,7 @@ private:
     static void Toggle(Fl_Widget*, void* data) {
         auto& self = *static_cast<ClientWindow*>(data);
         Fl::remove_timeout(Tick, data);
-        self.stale_ = self.haveSnapshot_;
-        self.ClearHighlights();
+        self.MarkStale();
         if (self.connection_.Active()) self.connection_.Stop();
         else if (self.connection_.Start(self.host_->value(), self.port_->value())) Fl::add_timeout(0.0, Tick, data);
         self.RefreshStatus();

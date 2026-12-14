@@ -138,8 +138,8 @@ constexpr Group MakeGroup(const char* title, const Field (&fields)[N])
 }
 // Client tab/creation order: down the left column, then down the right.
 inline constexpr Group Groups[] = {
-    MakeGroup("NVIDIA Reflex", ReflexFields),
-    MakeGroup("DXGI Presentation", PresentationFields),
+    MakeGroup("Reflex", ReflexFields),
+    MakeGroup("Presentation (DXGI)", PresentationFields),
     MakeGroup("Controller (server)", ControllerFields),
     MakeGroup("DLSS Frame Generation", FrameGenerationFields),
 };

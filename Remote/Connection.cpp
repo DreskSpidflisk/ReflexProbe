@@ -26,6 +26,7 @@ constexpr Socket Invalid = INVALID_SOCKET;
 int Error() { return WSAGetLastError(); }
 bool Pending(int e) { return e == WSAEWOULDBLOCK || e == WSAEINPROGRESS; }
 bool Interrupted(int e) { return e == WSAEINTR; }
+bool PeerReset(int e) { return e == WSAECONNRESET; }
 void Close(Socket s) { closesocket(s); }
 bool Nonblocking(Socket s) { u_long yes = 1; return ioctlsocket(s, FIONBIO, &yes) == 0; }
 #else
@@ -35,6 +36,7 @@ constexpr Socket Invalid = -1;
 int Error() { return errno; }
 bool Pending(int e) { return e == EAGAIN || e == EWOULDBLOCK || e == EINPROGRESS; }
 bool Interrupted(int e) { return e == EINTR; }
+bool PeerReset(int e) { return e == ECONNRESET; }
 void Close(Socket s) { close(s); }
 bool Nonblocking(Socket s) {
     const int flags = fcntl(s, F_GETFL, 0);
@@ -99,7 +101,7 @@ bool Connection::Start(const char* host, const char* port)
         c.connecting = true;
     }
     if (!c.connecting) c.deadline = Clock::now() + std::chrono::seconds(ReflexProbeRemoteProtocol::kInitialSnapshotSeconds);
-    status_ = c.connecting ? "Connecting" : "Awaiting snapshot / approval";
+    status_ = c.connecting ? "Connecting" : "Awaiting approval";
     return true;
 }
 
@@ -111,7 +113,7 @@ bool Connection::Poll(Snapshot& latest, bool& updated)
     if (!impl_) return false;
     auto& c = *impl_;
     if (c.initial && Clock::now() >= c.deadline)
-        return Fail(c.connecting ? "Connection timed out" : "Snapshot / approval timed out");
+        return Fail(c.connecting ? "Connection timed out" : "Approval timed out");
     if (c.connecting) {
         fd_set writes, errors;
         FD_ZERO(&writes); FD_ZERO(&errors);
@@ -134,16 +136,20 @@ bool Connection::Poll(Snapshot& latest, bool& updated)
         if (result) return Fail(ErrorText("Connect failed", result));
         c.connecting = false;
         c.deadline = Clock::now() + std::chrono::seconds(ReflexProbeRemoteProtocol::kInitialSnapshotSeconds);
-        status_ = "Awaiting snapshot / approval";
+        status_ = "Awaiting approval";
     }
     if (!c.stream.Space()) return Fail("Invalid frame size");
     const auto count = recv(c.socket, reinterpret_cast<char*>(c.stream.WritePtr()),
         static_cast<int>(c.stream.Space()), 0);
     if (count < 0) {
         const int e = Error();
-        return Pending(e) || Interrupted(e) ? true : Fail(ErrorText("Receive failed", e));
+        if (Pending(e) || Interrupted(e)) return true;
+        if (PeerReset(e))
+            return Fail(c.initial ? "Connection rejected or closed" : "Server disconnected");
+        return Fail(ErrorText("Receive failed", e));
     }
-    if (!count) return Fail(c.stream.Pending() ? "Disconnected mid-frame" : "Server disconnected");
+    if (!count) return Fail(c.stream.Pending() ? "Disconnected mid-frame" :
+        c.initial ? "Connection rejected or closed" : "Server disconnected");
     if (!c.stream.Commit(static_cast<size_t>(count), latest, updated)) {
         updated = false;
         return Fail("Invalid or incompatible RPR frame");
@@ -151,7 +157,7 @@ bool Connection::Poll(Snapshot& latest, bool& updated)
     if (updated) {
         c.initial = false;
         status_ = latest.access == ReflexProbeRemoteProtocol::Access::ReadWrite ?
-            "Read-write | Unencrypted" : "Read-only | Unencrypted";
+            "Connected | Read-write | Unencrypted" : "Connected | Read-only | Unencrypted";
     }
     return true;
 }

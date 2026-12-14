@@ -19,6 +19,8 @@ int main()
     using namespace std::chrono_literals;
     namespace Ui = ReflexProbeUi;
     Require(Ui::ValidPresentation() && Ui::GroupCount == 4);
+    Require(std::string(Ui::Groups[0].title) == "Reflex" &&
+        std::string(Ui::Groups[1].title) == "Presentation (DXGI)");
     Require(Ui::Groups[0].count == 6 && Ui::Groups[1].count == 6 &&
         Ui::Groups[2].count == 2 && Ui::Groups[3].count == 16);
     Require(Ui::ReflexFields[1] == Ui::Field::ReflexLimit &&

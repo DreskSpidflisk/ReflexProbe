@@ -2,10 +2,10 @@
 
 **Current development: v3 multi-peer observation and authorization**
 
-The v2 single-peer implementation remains the last maintainer-validated
-native checkpoint. The v3 changes add bounded multi-peer admission,
-modeless management and permission reporting; native validation is
-outstanding. Remote configuration requests are deliberately not implemented.
+The maintainer validated the core v3 multi-peer observation path,
+including simultaneous clients and permission changes. The subsequent
+presentation refinements still require native validation. Remote
+configuration requests are deliberately not implemented.
 
 ### December 13, 2026 — read-only LAN milestone
 
@@ -110,21 +110,32 @@ benchmarks.
   independently of other rows. Include availability changes. Do not
   highlight baseline snapshots or operational labels. Do not require
   another incoming snapshot to expire an existing highlight.
+- Startup instructions belong in the operational pane. A retained stale
+  snapshot stays readable and selectable, with muted data, explicit
+  section headings and last-known acquisition. The first fresh snapshot
+  after reconnect restores normal colors and establishes a new baseline.
+  Report pre-approval closure without inventing a server rejection reason.
 - The inventory popup uses shared names and the received bitmask, with
   no request on opening. Defer menu storage replacement until an open
   popup closes. Inventory is observational, not actionable.
 
 ## Validation record
 
-### v3 native validation (outstanding)
+### v3 native validation
 
-Rebuild the controller and client together. Validate ordinary one-peer
-observation first, then concurrent peers (including same-address peers),
-permission changes without disconnecting, modeless keyboard/focus behavior,
-independent disconnection, pending limits/expiry, loopback automatic
-approval, target exit and Listening Mode shutdown. Ensure unaffected
-clients continue receiving state. No write requests are expected or
-accepted. The admission and access-decoding unit tests have been extended;
+The maintainer built the Windows controller and Linux FLTK client.
+Two concurrent clients from the same source address successfully received
+configuration changes, independently changed permissions, disconnected,
+and reconnected with a new source port and fresh approval. A third
+pending connection prevented a fourth from the same address being
+admitted, as designed. Pre-approval closure feedback was insufficient;
+the presentation-only follow-up distinguishes it from established-session
+disconnection without adding a protocol message.
+
+Still outstanding: native validation of the presentation follow-up,
+exhaustive modeless keyboard/focus behavior, full capacity and pending
+expiry, loopback automatic approval, v3 target exit and Listening Mode
+shutdown. No write requests are expected or accepted. The admission and access-decoding unit tests have been extended;
 source changes are not themselves a native runtime result.
 A standalone C++17 admission-policy harness passed with the exact
 candidate RemoteAdmission.h and RemoteProtocol.h Git blob hashes verified
