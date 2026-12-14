@@ -25,9 +25,10 @@ It is not part of the v1.1.1 release.
 
 See [Remote build and usage](Remote/README.md),
 [development architecture and validation](Remote/Development.md), and
-[remote protocol v3](Remote/Protocol.md). Listening is off by default.
+[remote protocol v4](Remote/Protocol.md). Listening is off by default.
 The current development extends observation to eight peers with local
-permission management (native v3 testing outstanding). TCP is unencrypted;
+permission management and v4 configuration codecs (writes not enabled).
+TCP is unencrypted;
 local approval is not cryptographic authentication. Network security is
 the operator's responsibility. Remote editing and live log delivery are
 not implemented at this checkpoint.

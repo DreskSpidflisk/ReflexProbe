@@ -260,6 +260,29 @@ listener, transport, protocol version or injected DLL are changed.
 Remote remains observation-only. This is a source-level preparation
 checkpoint, not validation of configuration writes.
 
+## December 14, 2026: Configuration milestone, Phase B
+
+The maintainer built both applications at Phase A (`55ad9f1`), tested
+a connection and changed settings successfully. Phase B advances the
+independent Remote protocol to v4, preserving the snapshot payload.
+Common/RemoteSettings.h defines bounded typed request/result codecs and
+Remote/SettingsTest.cpp exercises them without a network or GUI.
+The native listener and client still exchange snapshots only. No
+controller application path, request transport, interactive controls
+or injected DLL behavior is added in this checkpoint.
+
+Portable verification: the new settings codec tests passed with GCC
+14.2 C++17 at -O2 with warnings as errors, and with Clang at -O1
+under AddressSanitizer and UndefinedBehaviorSanitizer. Existing core
+tests passed with GCC at -O0 and Clang at -O2, warnings as errors.
+All eleven source files used in those builds matched the staged Git
+blob hashes. GCC at -O2 emitted an array-bounds warning in the existing
+CoreTest vector::back expression; GCC with UBSan rejected an existing
+constexpr radio-pair pointer comparison. Neither GCC configuration
+produced an executable, so neither is counted as a passing test.
+Full CTest, the Python inspector self-test and native builds were not
+run for this checkpoint. No live requests have been tested.
+
 ## Development direction (not implemented)
 
 After validating the v3 multi-peer observation and authorization checkpoint,

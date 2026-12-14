@@ -10,10 +10,10 @@ and Windows. The Windows controller and Linux client have been built
 and tested together by the maintainer. The Windows **client** build is
 not yet validated. This development feature is not in release v1.1.1.
 
-**Current development checkpoint:** protocol v3 extends the validated v2
-observation path to eight peers and connection-specific permission
-management. The v3 native integration still requires maintainer testing.
-Rebuild both applications.
+**Current development checkpoint:** protocol v4 retains the validated
+v3 observation and peer-management behavior, and adds portable codecs
+for future setting requests and results. The live transport is still
+observation-only. Rebuild both applications.
 
 Current capabilities:
 
@@ -30,7 +30,7 @@ Both access levels remain observation-only at this checkpoint.
 Remote editing, live logs, cryptographic authentication, encryption
 and automatic reconnection are **not implemented**.
 See [development architecture and validation](Development.md) and
-[binary protocol v3](Protocol.md).
+[binary protocol v4](Protocol.md).
 
 ## Controller build
 
@@ -195,7 +195,7 @@ no settings file, registry persistence or service is introduced.
 
 If the controller reports Winsock error 10049, verify that the configured
 bind address belongs to the Windows machine, not to the client.
-Remote protocol versions 1, 2 and 3 are incompatible; use matching builds.
+Remote protocol versions 1 through 4 are incompatible; use matching builds.
 
 ### Loopback protocol inspection
 

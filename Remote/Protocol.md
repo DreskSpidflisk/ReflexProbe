@@ -1,4 +1,4 @@
-# ReflexProbe Remote protocol v3 (development)
+# ReflexProbe Remote protocol v4 (development)
 
 This is an independent versioned protocol, not the controller/DLL IPC
 protocol. It is currently observation-only, including for peers assigned
@@ -19,8 +19,8 @@ peers. Stop Listening closes every peer and the listener.
 Local approval is not cryptographic authentication. TCP traffic is
 unencrypted, and the source address is not proof of identity. Network
 security is the operator's responsibility. No client application data
-is accepted in v3, regardless of assigned access; sending any bytes or
-closing the connection disconnects that peer.
+is accepted at the Phase B checkpoint, regardless of assigned access;
+sending any bytes or closing the connection disconnects that peer.
 
 ## Framing
 
@@ -31,16 +31,19 @@ The fixed 12-byte header is:
 | Offset | Size | Field |
 | --- | ---: | --- |
 | 0 | 4 | ASCII magic RPR1 |
-| 4 | 2 | Protocol version (3) |
-| 6 | 2 | Message type (1 = complete controller snapshot) |
+| 4 | 2 | Protocol version (4) |
+| 6 | 2 | Message type (1 = snapshot, 2 = setting request, 3 = setting result) |
 | 8 | 4 | Payload length in bytes, 1–4096 |
 
 The receiver must reject unsupported versions/types, invalid lengths,
 truncated frames, malformed UTF-8 and malformed snapshot fields.
-There is no client hello in this read-only version: compatibility is
-checked by the receiving client on the initial frame. Versions 1, 2
-and 3 are incompatible; rebuild both ends together. A future protocol
-with client requests will need negotiation and authorization.
+There is no client hello: the server sends the initial approved snapshot
+and the client checks its version before issuing any requests. The server
+must check the version of every request when request handling is enabled.
+Versions 1 through 4 are incompatible; rebuild both ends together.
+Phase B implements codecs only for message types 2 and 3. The live
+transport still accepts snapshots only; Phase C must integrate requests,
+results, permissions and authoritative state ordering.
 
 ## Snapshot payload
 
@@ -89,7 +92,8 @@ Fields follow each other without padding, in the exact order below.
    values are invalid; pending peers do not receive snapshots. The
    permission is authoritative server state, not a client request.
    Changing only access produces a new snapshot for that peer.
-   Version 3 adds exactly one payload byte to v2.
+   Version 3 added exactly one payload byte to v2. Version 4 retains
+   the entire v3 snapshot payload unchanged.
 
 Availability reason codes: 0 = available, 1 = unavailable (configuration
 prerequisite), 2 = locked (acquisition lifecycle), 3–127 reserved for future
@@ -108,6 +112,47 @@ Checkboxes include their actual forced/disabled state. Operational labels
 are the actual controller strings, not independently inferred state.
 No process identifiers, paths, executable arguments or log history are
 included. This is not a native C++ structure or a generic RPC format.
+
+## Configuration messages (codec implemented; transport not enabled)
+
+The shared schema in Common/RemoteSettings.h encodes one explicit edit
+at a time. Field IDs are the stable Common/ControlDescriptions.h IDs,
+not positions in the client layout. The hotkey field and radio
+continuations are not requestable. No target or acquisition actions,
+arbitrary strings, or general command messages are defined.
+
+A type 2 payload begins with a nonzero u32 request ID and a u8 field
+ID. A scalar value follows as a u32 (payload length 9):
+
+- Checkbox or logical radio: 0 = Off, 1 = On; a radio uses the pair's
+  Off field ID and sets the pair as one logical operation.
+- Refresh: actual Hz, 0 = Custom; the controller must check membership
+  in its current refresh choices.
+- FG multiplier: actual multiplier 2–6.
+- FG Off mode: 0 = After Success, 1 = Always.
+- Sync interval: 0–4.
+- Capture mode: 0 = State Changes, 1 = Raw Debug, 2 = Bootstrap Only.
+
+For FPS (field 29), the remaining payload is 1–63 ASCII bytes, a
+nonnegative decimal spelling (optional leading + and decimal exponent).
+There is no terminator. The codec checks syntax and length only;
+controller-side numeric finiteness, policy validation and application
+are mandatory. No partial input is transmitted.
+
+Type 3 has a fixed five-byte payload: the same u32 request ID, then
+a u8 outcome: 0 Accepted, 1 Unchanged, 2 Denied, 3 Unavailable,
+4 Locked, 5 InvalidValue, 6 Failed. The result reports a controller
+decision, never a guarantee of effective game-side state.
+
+The planned integration must check current peer access and control
+availability at execution time, validate dynamic values, and reuse
+local setting semantics. Malformed messages are not executable.
+A requester receives authoritative state before its correlated result
+(including no-op and rejected edits); other peers receive the normal
+change-driven snapshots. IDs are connection-local; use one outstanding
+request per client, no replay or queued edits on disconnect. The last
+accepted edit wins. These are integration requirements, not behavior
+implemented at this checkpoint.
 
 ## Delivery
 

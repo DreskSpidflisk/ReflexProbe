@@ -1,0 +1,81 @@
+#include "../Common/RemoteSettings.h"
+#include <cstdlib>
+#include <iostream>
+
+namespace W = ReflexProbeRemoteProtocol;
+namespace Ui = ReflexProbeUi;
+using F = Ui::Field;
+using O = W::SettingOutcome;
+void Require(bool result)
+{
+    if (!result) { std::cerr << "RPR settings test failed\n"; std::exit(1); }
+}
+
+int main()
+{
+    W::SettingFrame frame{};
+    W::SettingRequest out{};
+    for (size_t i = 0; i < Ui::FieldCount; ++i) {
+        const auto field = static_cast<F>(i);
+        const auto kind = Ui::Kind(field);
+        if (kind == Ui::ControlKind::Numeric) continue;
+        const uint32_t value = field == F::Multiplier ? 4u : field == F::Refresh ? 240u : 1u;
+        const bool valid = Ui::IsDisplayedField(field);
+        Require(W::EncodeSettingRequest({0x12345678u, field, value, {}}, frame) == valid);
+        if (!valid) { Require(frame.size == 0); continue; }
+        Require(frame.size == 21 && frame.bytes[4] == 4 && frame.bytes[6] == 2 &&
+            frame.bytes[8] == 9 && frame.bytes[12] == 0x78 && frame.bytes[15] == 0x12);
+        Require(W::DecodeSettingRequest(frame.bytes.data(), frame.size, out));
+        Require(out.id == 0x12345678u && out.field == field && out.value == value && out.fps.empty());
+    }
+    for (const auto text : {"0", "225.023", ".5", "5.", "+1e-3", "1E+4"}) {
+        Require(W::EncodeSettingRequest({9, F::Fps, 0, text}, frame));
+        Require(W::DecodeSettingRequest(frame.bytes.data(), frame.size, out));
+        Require(out.id == 9 && out.field == F::Fps && out.fps == text);
+    }
+    for (const auto text : {"", ".", "+", "-1", "nan", "inf", "1x", "1e", "1e+", " 1", "1 ", "1,2"})
+        Require(!W::EncodeSettingRequest({9, F::Fps, 0, text}, frame));
+    std::array<char, 64> digits{}; digits.fill('1');
+    Require(W::EncodeSettingRequest({9, F::Fps, 0, {digits.data(), 63}}, frame));
+    Require(frame.size == W::kMaxSettingFrame);
+    Require(!W::EncodeSettingRequest({9, F::Fps, 0, {digits.data(), 64}}, frame));
+    Require(!W::EncodeSettingRequest({9, F::Fps, 0, std::string_view("1\0", 2)}, frame));
+    Require(!W::EncodeSettingRequest({0, F::ReflexLimit, 1, {}}, frame));
+    Require(!W::EncodeSettingRequest({1, F::ReflexLimit, 2, {}}, frame));
+    Require(!W::EncodeSettingRequest({1, F::Hotkeys, 1, {}}, frame));
+    Require(!W::EncodeSettingRequest({1, F::MenuOn, 1, {}}, frame));
+    Require(!W::EncodeSettingRequest({1, F::Multiplier, 1, {}}, frame));
+    Require(!W::EncodeSettingRequest({1, F::Multiplier, 7, {}}, frame));
+    Require(!W::EncodeSettingRequest({1, F::CaptureMode, 3, {}}, frame));
+    Require(!W::EncodeSettingRequest({1, F::FgOffMode, 2, {}}, frame));
+    Require(!W::EncodeSettingRequest({1, F::SyncInterval, 5, {}}, frame));
+    Require(W::EncodeSettingRequest({1, F::Refresh, 0, {}}, frame));
+    Require(W::EncodeSettingRequest({1, F::MenuOff, 1, {}}, frame));
+    const auto good = frame;
+    for (size_t n = 0; n < good.size; ++n)
+        Require(!W::DecodeSettingRequest(good.bytes.data(), n, out));
+    Require(!W::DecodeSettingRequest(nullptr, good.size, out));
+    Require(!W::DecodeSettingRequest(good.bytes.data(), good.size + 1, out));
+    for (size_t i : {size_t(0), size_t(4), size_t(6), size_t(8), size_t(16), size_t(17)}) {
+        auto bad = good; bad.bytes[i] = 255;
+        Require(!W::DecodeSettingRequest(bad.bytes.data(), bad.size, out));
+    }
+    auto zero = good; zero.bytes[12] = 0;
+    Require(!W::DecodeSettingRequest(zero.bytes.data(), zero.size, out));
+    for (unsigned i = 0; i <= static_cast<unsigned>(O::Failed); ++i) {
+        W::SettingResult result{};
+        Require(W::EncodeSettingResult({42, static_cast<O>(i)}, frame));
+        Require(frame.size == 17 && frame.bytes[6] == 3 && frame.bytes[8] == 5);
+        Require(W::DecodeSettingResult(frame.bytes.data(), frame.size, result));
+        Require(result.id == 42 && result.outcome == static_cast<O>(i));
+        Require(!W::DecodeSettingRequest(frame.bytes.data(), frame.size, out));
+        for (size_t n = 0; n < frame.size; ++n)
+            Require(!W::DecodeSettingResult(frame.bytes.data(), n, result));
+        auto bad = frame; bad.bytes[16] = 255;
+        Require(!W::DecodeSettingResult(bad.bytes.data(), bad.size, result));
+        Require(result.id == 42 && result.outcome == static_cast<O>(i));
+    }
+    Require(!W::EncodeSettingResult({0, O::Accepted}, frame));
+    Require(!W::EncodeSettingResult({1, static_cast<O>(255)}, frame));
+    std::cout << "RPR settings codec tests passed\n";
+}

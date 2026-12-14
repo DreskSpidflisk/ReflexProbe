@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Development-only, read-only RPR v3 client. Python standard library only."""
+"""Development-only, read-only RPR v4 client. Python standard library only."""
 import argparse
 import json
 import socket
@@ -7,7 +7,7 @@ import struct
 import sys
 
 PORT = 52191
-VERSION = 3
+VERSION = 4
 HEADER = struct.Struct('<4sHHI')
 MAX_PAYLOAD = 4096
 CHECKS = (
@@ -161,6 +161,7 @@ def self_test():
     assert read_frame(source) is None
     for bad in (frame[:-1], HEADER.pack(b'RPR1', 1, 1, len(payload)),
                 HEADER.pack(b'RPR1', 2, 1, len(payload)),
+                HEADER.pack(b'RPR1', 3, 1, len(payload)),
                 HEADER.pack(b'RPR1', VERSION, 1, MAX_PAYLOAD + 1)):
         try:
             read_frame(Fragmented(bad))
@@ -168,7 +169,7 @@ def self_test():
             pass
         else:
             raise AssertionError('Malformed frame accepted')
-    print('RPR v3 decoder self-test passed.')
+    print('RPR v4 decoder self-test passed.')
 
 
 def main():
