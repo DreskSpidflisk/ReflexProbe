@@ -35,7 +35,7 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(ReflexProbeRemote)'=='true'">
     <ClCompile><PreprocessorDefinitions>REFLEXPROBE_REMOTE;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
-    <Link><AdditionalDependencies>Ws2_32.lib;comctl32.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
+    <Link><AdditionalDependencies>Ws2_32.lib;comctl32.lib;Iphlpapi.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Capture.cpp" />

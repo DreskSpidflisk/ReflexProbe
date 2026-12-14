@@ -196,6 +196,32 @@ Re-run these from the current checkout using the commands in the
 Do not confuse the read-only remote validation with verification of
 every game-side policy or a new game-compatibility result.
 
+## December 14, 2026: Remote Management QoL
+
+The maintainer reported substantial successful native testing of the
+previous presentation checkpoint (`5126099`), including edge cases,
+and approved proceeding. This is maintainer-reported validation, not
+an exhaustive automated test matrix.
+
+This follow-up consolidates endpoint selection, listener lifecycle and
+peer management into one modeless dialog. The main-window button is
+permanent with a separate listening/peer status. Local private IPv4
+addresses are enumerated using Windows IP Helper when the management
+dialog opens while stopped or when listening stops. Exactly one
+candidate is suggested on first open; otherwise selection is explicit.
+Address and port edits survive closing and stopping within the session.
+All-interface binding is an explicit local bind option; accepted peer
+addresses and client destination validation retain their existing
+restrictions. Hotkeys are temporarily hidden and disabled, and the
+client omits their display row without changing the v3 wire layout.
+
+Targeted C++17 endpoint and presentation checks passed in the development
+environment with warnings treated as errors; the four tested headers
+matched their staged Git blob hashes. The complete CTest suite, native
+Windows controller and dialog behavior, and native Linux/Windows FLTK
+client builds have not been run for this follow-up. Rebuild both and
+validate before treating this as a native checkpoint.
+
 ## Development direction (not implemented)
 
 After validating the v3 multi-peer observation and authorization checkpoint,

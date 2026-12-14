@@ -30,6 +30,7 @@ constexpr const RadioPair* FindRadio(Ui::Field field)
 }
 constexpr bool DisplayField(Ui::Field field)
 {
+    if (field == Ui::Field::Hotkeys) return false; // reserved wire slot; no current UI
     const auto* pair = FindRadio(field);
     return !pair || field == pair->off;
 }
@@ -89,6 +90,6 @@ constexpr int MaximumOperationalHeight(int bodyHeight, int overhead,
 }
 
 static_assert(RowCount(0) == 6 && RowCount(1) == 5 &&
-    RowCount(2) == 2 && RowCount(3) == 14);
+    RowCount(2) == 1 && RowCount(3) == 14);
 
 } // namespace Rpr::Presentation

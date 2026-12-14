@@ -230,9 +230,10 @@ struct AppState {
     HWND launch = nullptr;
     HWND watch = nullptr;
     HWND enableHotkeys = nullptr;
-    HWND listeningMode = nullptr;
 #ifdef REFLEXPROBE_REMOTE
     HWND remoteAction = nullptr;
+    HWND remoteStatus = nullptr;
+    HWND remoteDivider = nullptr;
 #endif
     HWND currentState = nullptr;
     HWND fgState = nullptr;

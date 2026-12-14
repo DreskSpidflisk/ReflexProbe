@@ -23,8 +23,15 @@ inline bool IsDevelopmentAddress(uint32_t ip)
         (ip & 0xffff0000u) == 0xc0a80000u;
 }
 
-// Strict decimal dotted quad, no DNS, wildcard, whitespace or octal notation.
-inline bool ParseEndpoint(const char* host, const char* port, Endpoint& out)
+// Wildcard is meaningful only for a local listener, never a destination
+// or accepted peer address.
+inline bool IsBindAddress(uint32_t ip)
+{
+    return ip == 0 || IsDevelopmentAddress(ip);
+}
+
+// Strict decimal dotted quad; no DNS, whitespace or octal notation.
+inline bool ParseNumericEndpoint(const char* host, const char* port, Endpoint& out, bool bind)
 {
     if (!host || !port)
         return false;
@@ -48,7 +55,7 @@ inline bool ParseEndpoint(const char* host, const char* port, Endpoint& out)
             return false;
         }
     }
-    if (!IsDevelopmentAddress(ip) || !*port)
+    if (!(bind ? IsBindAddress(ip) : IsDevelopmentAddress(ip)) || !*port)
         return false;
     unsigned number = 0;
     while (*port >= '0' && *port <= '9') {
@@ -60,6 +67,16 @@ inline bool ParseEndpoint(const char* host, const char* port, Endpoint& out)
         return false;
     out = {ip, static_cast<uint16_t>(number)};
     return true;
+}
+
+inline bool ParseEndpoint(const char* host, const char* port, Endpoint& out)
+{
+    return ParseNumericEndpoint(host, port, out, false);
+}
+
+inline bool ParseBindEndpoint(const char* host, const char* port, Endpoint& out)
+{
+    return ParseNumericEndpoint(host, port, out, true);
 }
 
 } // namespace ReflexProbeRemoteProtocol

@@ -1,3 +1,15 @@
+#ifdef REFLEXPROBE_REMOTE
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <iphlpapi.h>
+#include <string>
+#include <vector>
+#endif
 #include "ControllerInternal.h"
 #include "ResourceIds.h"
 #include "ControllerView.h"
@@ -73,11 +85,14 @@ bool IsSelectedGameExecutableValid()
 }
 
 int MinimumStatusHeaderWidth();
+int MinimumTopHeaderWidth();
 
 int MinimumWindowTrackWidth(HWND window)
 {
     const int statusWidth = MinimumStatusHeaderWidth();
-    const int clientWidth = statusWidth > kMinimumClientWidth ? statusWidth : kMinimumClientWidth;
+    int clientWidth = statusWidth > kMinimumClientWidth ? statusWidth : kMinimumClientWidth;
+    const int topWidth = MinimumTopHeaderWidth();
+    if (topWidth > clientWidth) clientWidth = topWidth;
     RECT frame{ 0, 0, clientWidth, 1 };
     const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE));
     const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE));
@@ -662,6 +677,7 @@ void UpdateAcquisitionControls()
 
 #ifdef REFLEXPROBE_REMOTE
 void RefreshRemoteControls();
+void SetListeningMode(HWND window, bool enabled);
 namespace {
 using ReflexProbeRemoteProtocol::Endpoint;
 using ReflexProbeRemoteProtocol::Access;
@@ -673,42 +689,136 @@ RemotePeersView renderedPeers{};
 bool refreshingPeers = false;
 bool peerDialogInitialized = false;
 
-INT_PTR CALLBACK RemoteEndpointDialog(HWND dialog, UINT message, WPARAM wParam, LPARAM)
+// Drafts survive closing the modeless dialog and stopping the listener.
+std::wstring remoteAddressDraft;
+std::wstring remotePortDraft = std::to_wstring(remoteEndpoint.port);
+bool remoteDraftInitialized = false;
+struct BindChoice { uint32_t ip; std::wstring caption; };
+std::vector<BindChoice> bindChoices;
+
+std::wstring Ipv4Text(uint32_t ip)
 {
-    if (message == WM_INITDIALOG) {
-        char host[16]{};
-        sprintf_s(host, "%u.%u.%u.%u",
-            static_cast<unsigned>(remoteEndpoint.ipv4 >> 24),
-            static_cast<unsigned>((remoteEndpoint.ipv4 >> 16) & 255u),
-            static_cast<unsigned>((remoteEndpoint.ipv4 >> 8) & 255u),
-            static_cast<unsigned>(remoteEndpoint.ipv4 & 255u));
-        SetDlgItemTextA(dialog, IDC_REMOTE_BIND_ADDRESS, host);
-        SetDlgItemInt(dialog, IDC_REMOTE_BIND_PORT, remoteEndpoint.port, FALSE);
-        SendDlgItemMessageW(dialog, IDC_REMOTE_BIND_ADDRESS, EM_SETLIMITTEXT, 31, 0);
-        SendDlgItemMessageW(dialog, IDC_REMOTE_BIND_PORT, EM_SETLIMITTEXT, 15, 0);
-        return TRUE;
+    wchar_t address[16]{};
+    swprintf_s(address, L"%u.%u.%u.%u",
+        static_cast<unsigned>(ip >> 24),
+        static_cast<unsigned>((ip >> 16) & 255u),
+        static_cast<unsigned>((ip >> 8) & 255u),
+        static_cast<unsigned>(ip & 255u));
+    return address;
+}
+
+std::wstring ControlText(HWND control)
+{
+    const int length = GetWindowTextLengthW(control);
+    std::wstring result(static_cast<size_t>(length) + 1, L'\0');
+    const int copied = GetWindowTextW(control, result.data(), length + 1);
+    result.resize(static_cast<size_t>(copied));
+    return result;
+}
+
+std::string NumericText(const std::wstring& value)
+{
+    std::string result;
+    for (const wchar_t ch : value) {
+        if (ch > 127) return {};
+        result.push_back(static_cast<char>(ch));
     }
-    if (message == WM_COMMAND) {
-        if (LOWORD(wParam) == IDCANCEL) {
-            EndDialog(dialog, IDCANCEL);
-            return TRUE;
+    return result;
+}
+
+void AddBindChoice(uint32_t ip, const wchar_t* name)
+{
+    for (const auto& choice : bindChoices)
+        if (choice.ip == ip) return;
+    bindChoices.push_back({ip, Ipv4Text(ip) + L" - " + name});
+}
+
+void EnumerateBindChoices()
+{
+    bindChoices.clear();
+    // Microsoft recommends an initial 15 KiB buffer. Bound retries if
+    // the adapter inventory changes while it is being enumerated.
+    std::vector<unsigned char> buffer(15u * 1024u);
+    constexpr ULONG flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST |
+        GAA_FLAG_SKIP_DNS_SERVER;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        ULONG size = static_cast<ULONG>(buffer.size());
+        auto* adapters = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data());
+        const ULONG result = GetAdaptersAddresses(AF_INET, flags, nullptr, adapters, &size);
+        if (result == ERROR_BUFFER_OVERFLOW) {
+            buffer.resize(size);
+            continue;
         }
-        if (LOWORD(wParam) == IDOK) {
-            char host[32]{}, port[16]{};
-            GetDlgItemTextA(dialog, IDC_REMOTE_BIND_ADDRESS, host, static_cast<int>(_countof(host)));
-            GetDlgItemTextA(dialog, IDC_REMOTE_BIND_PORT, port, static_cast<int>(_countof(port)));
-            Endpoint candidate{};
-            if (!ReflexProbeRemoteProtocol::ParseEndpoint(host, port, candidate)) {
-                MessageBoxW(dialog, L"Enter a numeric loopback or private LAN IPv4 address "
-                    L"and a TCP port from 1 to 65535.", L"ReflexProbe Remote", MB_ICONWARNING);
-                return TRUE;
+        if (result != NO_ERROR) break;
+        for (auto* adapter = adapters; adapter; adapter = adapter->Next) {
+            if (adapter->OperStatus != IfOperStatusUp) continue;
+            for (auto* unicast = adapter->FirstUnicastAddress; unicast; unicast = unicast->Next) {
+                const auto& address = unicast->Address;
+                if (!address.lpSockaddr || address.lpSockaddr->sa_family != AF_INET ||
+                    address.iSockaddrLength < static_cast<int>(sizeof(sockaddr_in))) continue;
+                const auto* v4 = reinterpret_cast<const sockaddr_in*>(address.lpSockaddr);
+                const uint32_t ip = ntohl(v4->sin_addr.s_addr);
+                if (Wire::IsDevelopmentAddress(ip) && !Wire::IsLoopback(ip))
+                    AddBindChoice(ip, adapter->FriendlyName ? adapter->FriendlyName : L"Adapter");
             }
-            remoteEndpoint = candidate;
-            EndDialog(dialog, IDOK);
-            return TRUE;
+        }
+        break;
+    }
+    if (!remoteDraftInitialized) {
+        // An address is a suggestion, never an instruction to start.
+        // Multiple candidates (including VPNs) require an explicit choice.
+        if (bindChoices.size() == 1) remoteAddressDraft = Ipv4Text(bindChoices.front().ip);
+        remoteDraftInitialized = true;
+    }
+    AddBindChoice(0x7f000001u, L"Loopback");
+    AddBindChoice(0u, L"All IPv4 interfaces");
+}
+
+void SaveRemoteDraft(HWND dialog)
+{
+    remoteAddressDraft = ControlText(GetDlgItem(dialog, IDC_REMOTE_BIND_ADDRESS));
+    for (const auto& choice : bindChoices) {
+        if (remoteAddressDraft == choice.caption) {
+            remoteAddressDraft = Ipv4Text(choice.ip);
+            break;
         }
     }
-    return FALSE;
+    remotePortDraft = ControlText(GetDlgItem(dialog, IDC_REMOTE_BIND_PORT));
+}
+
+void RefreshBindControls(HWND dialog, bool listening)
+{
+    HWND address = GetDlgItem(dialog, IDC_REMOTE_BIND_ADDRESS);
+    HWND port = GetDlgItem(dialog, IDC_REMOTE_BIND_PORT);
+    if (!listening) {
+        EnumerateBindChoices();
+        SendMessageW(address, CB_RESETCONTENT, 0, 0);
+        for (const auto& choice : bindChoices)
+            SendMessageW(address, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(choice.caption.c_str()));
+    }
+    SetWindowTextW(address, remoteAddressDraft.c_str());
+    SetWindowTextW(port, remotePortDraft.c_str());
+    EnableWindow(address, !listening);
+    EnableWindow(port, !listening);
+    SetDlgItemTextW(dialog, IDC_REMOTE_LISTEN_TOGGLE,
+        listening ? L"Stop Listening" : L"Start Listening");
+}
+
+bool ReadRemoteBind(HWND dialog)
+{
+    SaveRemoteDraft(dialog);
+    const auto host = NumericText(remoteAddressDraft);
+    const auto port = NumericText(remotePortDraft);
+    Endpoint candidate{};
+    if (!Wire::ParseBindEndpoint(host.c_str(), port.c_str(), candidate)) {
+        MessageBoxW(dialog, L"Select a local private IPv4 address, loopback or all IPv4 interfaces "
+            L"and enter a TCP port from 1 to 65535.", L"ReflexProbe Remote", MB_ICONWARNING);
+        return false;
+    }
+    remoteEndpoint = candidate;
+    remoteAddressDraft = Ipv4Text(candidate.ipv4);
+    remotePortDraft = std::to_wstring(candidate.port);
+    return true;
 }
 
 const RemotePeerView* PeerById(const RemotePeersView& view, uint64_t id)
@@ -763,6 +873,7 @@ void RefreshPeerDialog(const RemotePeersView& peers, size_t pending)
         }
     }
     if (!changed) return;
+    if (initial || listening != previousListening) RefreshBindControls(peerDialog, listening);
     peerDialogInitialized = true;
     previousListening = listening;
     wchar_t endpoint[128]{};
@@ -819,6 +930,7 @@ INT_PTR CALLBACK PeerManagementDialog(HWND dialog, UINT message, WPARAM wParam, 
     case WM_INITDIALOG: {
         peerDialog = dialog;
         renderedPeers = {};
+        SendDlgItemMessageW(dialog, IDC_REMOTE_BIND_PORT, EM_SETLIMITTEXT, 15, 0);
         HWND list = GetDlgItem(dialog, IDC_REMOTE_PEER_LIST);
         ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
         wchar_t endpoint[] = L"Peer endpoint", state[] = L"State", access[] = L"Access";
@@ -846,8 +958,17 @@ INT_PTR CALLBACK PeerManagementDialog(HWND dialog, UINT message, WPARAM wParam, 
         break;
     case WM_COMMAND: {
         const auto command = LOWORD(wParam);
-        if (command == IDCANCEL) { DestroyWindow(dialog); return TRUE; }
+        if (command == IDCANCEL) {
+            if (!RemoteListening()) SaveRemoteDraft(dialog);
+            DestroyWindow(dialog);
+            return TRUE;
+        }
         if (HIWORD(wParam) != BN_CLICKED) break;
+        if (command == IDC_REMOTE_LISTEN_TOGGLE) {
+            if (RemoteListening()) SetListeningMode(g_app.window, false);
+            else if (ReadRemoteBind(dialog)) SetListeningMode(g_app.window, true);
+            return TRUE;
+        }
         const auto id = SelectedPeer(dialog);
         if (command == IDC_REMOTE_PEER_READ_ONLY) SetRemotePeerAccess(id, Access::ReadOnly);
         else if (command == IDC_REMOTE_PEER_READ_WRITE) SetRemotePeerAccess(id, Access::ReadWrite);
@@ -857,6 +978,7 @@ INT_PTR CALLBACK PeerManagementDialog(HWND dialog, UINT message, WPARAM wParam, 
         return TRUE;
     }
     case WM_CLOSE:
+        if (!RemoteListening()) SaveRemoteDraft(dialog);
         DestroyWindow(dialog);
         return TRUE;
     case WM_NCDESTROY:
@@ -882,31 +1004,25 @@ void RefreshRemoteControls()
         previousCount = peers.count;
         previousPending = pending;
         wchar_t caption[48]{};
-        if (!listening) wcscpy_s(caption, L"Remote setup...");
+        if (!listening) wcscpy_s(caption, L"Not listening");
         else if (pending)
-            swprintf_s(caption, L"Remote Peers (%u+%u)", static_cast<unsigned>(peers.count - pending),
+            swprintf_s(caption, L"Listening (%u+%u)", static_cast<unsigned>(peers.count - pending),
                 static_cast<unsigned>(pending));
         else
-            swprintf_s(caption, L"Remote Peers (%u)", static_cast<unsigned>(peers.count));
-        SetWindowTextW(g_app.remoteAction, caption);
+            swprintf_s(caption, L"Listening (%u)", static_cast<unsigned>(peers.count));
+        SetWindowTextW(g_app.remoteStatus, caption);
     }
     RefreshPeerDialog(peers, pending);
 }
 
 void HandleRemoteAction(HWND window)
 {
-    if (!RemoteListening()) {
-        if (DialogBoxParamW(g_app.instance, MAKEINTRESOURCEW(IDD_REMOTE_ENDPOINT),
-                window, RemoteEndpointDialog, 0) == -1)
-            MessageBoxW(window, L"Could not open Remote setup.", L"ReflexProbe Remote", MB_ICONWARNING);
-        return;
-    }
     if (!peerDialog) {
         INITCOMMONCONTROLSEX controls{sizeof(INITCOMMONCONTROLSEX), ICC_LISTVIEW_CLASSES};
         if (!InitCommonControlsEx(&controls) ||
             !CreateDialogParamW(g_app.instance, MAKEINTRESOURCEW(IDD_REMOTE_PEERS),
                 window, PeerManagementDialog, 0)) {
-            MessageBoxW(window, L"Could not open Remote Peer Management.", L"ReflexProbe Remote", MB_ICONWARNING);
+            MessageBoxW(window, L"Could not open Remote Management.", L"ReflexProbe Remote", MB_ICONWARNING);
             return;
         }
     }
@@ -923,8 +1039,6 @@ bool HandleRemotePeerNavigation(MSG& message)
 void StopListeningMode()
 {
     StopRemoteListener();
-    if (g_app.listeningMode)
-        Button_SetCheck(g_app.listeningMode, BST_UNCHECKED);
     if (!g_app.process && g_app.window)
         KillTimer(g_app.window, kPollTimer);
     RefreshRemoteControls();
@@ -942,12 +1056,12 @@ void SetListeningMode(HWND window, bool enabled)
         StopListeningMode();
         wchar_t line[160]{};
         swprintf_s(line, L"Could not start the configured listener (Winsock error %d).", error);
-        MessageBoxW(window, line, L"ReflexProbe Remote", MB_ICONWARNING);
+        MessageBoxW(peerDialog ? peerDialog : window, line, L"ReflexProbe Remote", MB_ICONWARNING);
         return;
     }
     if (!g_app.process && !SetTimer(window, kPollTimer, kPollIntervalMs, nullptr)) {
         StopListeningMode();
-        MessageBoxW(window, L"Could not start the Listening Mode timer.",
+        MessageBoxW(peerDialog ? peerDialog : window, L"Could not start the listening timer.",
             L"ReflexProbe Remote", MB_ICONWARNING);
     }
     RefreshRemoteControls();
@@ -1472,6 +1586,34 @@ int MinimumStatusHeaderWidth()
         kClearWidth + kCaptureGap + MeasureInlineCheckboxWidth(g_app.wordWrap);
 }
 
+constexpr int kTopInputGap = 10;
+#ifdef REFLEXPROBE_REMOTE
+int RemoteStatusWidth()
+{
+    const int stopped = MeasurePlainLabelWidth(g_app.remoteStatus, L"Not listening");
+    const int active = MeasurePlainLabelWidth(g_app.remoteStatus, L"Listening (8+4)");
+    return stopped > active ? stopped : active;
+}
+int RemoteActionWidth()
+{
+    const int measured = MeasurePlainLabelWidth(g_app.remoteAction) + 18;
+    return measured > kRemoteActionWidth ? measured : kRemoteActionWidth;
+}
+#endif
+int TopArgumentsMinimumWidth()
+{
+    int width = MeasurePlainLabelWidth(g_app.argumentsLabel);
+#ifdef REFLEXPROBE_REMOTE
+    if (g_app.remoteAction) width += 3 * kTopInputGap + 2 + RemoteStatusWidth() + RemoteActionWidth();
+#endif
+    return width;
+}
+int MinimumTopHeaderWidth()
+{
+    return 2 * kMargin + kBrowseWidth + 2 * kTopInputGap +
+        MeasurePlainLabelWidth(g_app.gameLabel) + TopArgumentsMinimumWidth();
+}
+
 void LayoutControls(int clientWidth, int clientHeight)
 {
     if (clientWidth <= 0 || clientHeight <= 0)
@@ -1481,24 +1623,17 @@ void LayoutControls(int clientWidth, int clientHeight)
 
     // Reduce the former 35% arguments allocation by 15%, transferring the
     // saved width to the executable. At narrow widths reserve both captions.
-    constexpr int inputGap = 10;
+    constexpr int inputGap = kTopInputGap;
     const int availableEditWidth = usableWidth - kBrowseWidth - 2 * inputGap;
     const int editWidth = availableEditWidth > 100 ? availableEditWidth : 100;
-    const int hotkeyWidth = g_app.enableHotkeys ? MeasureInlineCheckboxWidth(g_app.enableHotkeys) : 0;
     const int argumentsLabelWidth = MeasurePlainLabelWidth(g_app.argumentsLabel);
-    const int minimumArgumentsWidth = argumentsLabelWidth + inputGap + hotkeyWidth;
+    const int minimumArgumentsWidth = TopArgumentsMinimumWidth();
     int argumentsWidth = editWidth * 35 / 100;
     argumentsWidth = argumentsWidth * 85 / 100;
     if (argumentsWidth < minimumArgumentsWidth)
         argumentsWidth = minimumArgumentsWidth;
-    int minimumGameWidth = 50;
-    if (g_app.listeningMode)
-        minimumGameWidth = MeasurePlainLabelWidth(g_app.gameLabel) + inputGap +
-            MeasureInlineCheckboxWidth(g_app.listeningMode);
-#ifdef REFLEXPROBE_REMOTE
-    if (g_app.remoteAction)
-        minimumGameWidth += inputGap + kRemoteActionWidth;
-#endif
+    const int gameCaptionWidth = MeasurePlainLabelWidth(g_app.gameLabel);
+    const int minimumGameWidth = gameCaptionWidth > 50 ? gameCaptionWidth : 50;
     if (argumentsWidth > editWidth - minimumGameWidth)
         argumentsWidth = editWidth - minimumGameWidth;
     const int gameWidth = editWidth - argumentsWidth;
@@ -1507,23 +1642,23 @@ void LayoutControls(int clientWidth, int clientHeight)
     const int gameLabelWidth = MeasurePlainLabelWidth(g_app.gameLabel);
     if (g_app.gameLabel)
         MoveWindow(g_app.gameLabel, kMargin, 12, gameLabelWidth, 20, TRUE);
-    if (g_app.listeningMode)
-        MoveWindow(g_app.listeningMode, kMargin + gameLabelWidth + inputGap,
-            11, MeasureInlineCheckboxWidth(g_app.listeningMode), 22, TRUE);
-#ifdef REFLEXPROBE_REMOTE
-    if (g_app.remoteAction)
-        MoveWindow(g_app.remoteAction, kMargin + gameLabelWidth + 2 * inputGap +
-            MeasureInlineCheckboxWidth(g_app.listeningMode), 10, kRemoteActionWidth, 24, TRUE);
-#endif
     if (g_app.gamePath)
         MoveWindow(g_app.gamePath, kMargin, 34, gameWidth, 24, TRUE);
     if (g_app.browse)
         MoveWindow(g_app.browse, browseX, 33, kBrowseWidth, 26, TRUE);
     if (g_app.argumentsLabel)
         MoveWindow(g_app.argumentsLabel, argumentsX, 12, argumentsLabelWidth, 20, TRUE);
-    if (g_app.enableHotkeys)
-        MoveWindow(g_app.enableHotkeys, argumentsX + argumentsWidth - hotkeyWidth,
-            11, hotkeyWidth, 22, TRUE);
+#ifdef REFLEXPROBE_REMOTE
+    if (g_app.remoteAction) {
+        const int actionWidth = RemoteActionWidth();
+        const int actionX = clientWidth - kMargin - actionWidth;
+        const int statusWidth = RemoteStatusWidth();
+        const int statusX = actionX - inputGap - statusWidth;
+        MoveWindow(g_app.remoteAction, actionX, 10, actionWidth, 24, TRUE);
+        MoveWindow(g_app.remoteStatus, statusX, 12, statusWidth, 20, TRUE);
+        MoveWindow(g_app.remoteDivider, statusX - inputGap - 2, 12, 2, 18, TRUE);
+    }
+#endif
     if (g_app.arguments)
         MoveWindow(g_app.arguments, argumentsX, 34, argumentsWidth, 24, TRUE);
 
@@ -1810,7 +1945,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_BROWSE), g_app.instance, nullptr);
         SetChildFont(g_app.browse, font);
 
-        g_app.argumentsLabel = CreateWindowExW(0, L"STATIC", L"Arguments (Optional)",
+        g_app.argumentsLabel = CreateWindowExW(0, L"STATIC", L"Arguments",
             WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
         SetChildFont(g_app.argumentsLabel, font);
 
@@ -2042,22 +2177,24 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_WATCH), g_app.instance, nullptr);
         SetChildFont(g_app.watch, font);
 
+        // Retain the implementation and protocol field, but make hotkeys
+        // unavailable until a future configuration UI restores the feature.
         g_app.enableHotkeys = CreateWindowExW(0, L"BUTTON", Ui::Hotkeys.wide,
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
+            WS_CHILD | WS_DISABLED | BS_AUTOCHECKBOX,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_ENABLE_HOTKEYS),
             g_app.instance, nullptr);
         SetChildFont(g_app.enableHotkeys, font);
         Button_SetCheck(g_app.enableHotkeys, BST_UNCHECKED);
 
-        g_app.listeningMode = CreateWindowExW(0, L"BUTTON", L"Listening Mode",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_LISTENING_MODE), g_app.instance, nullptr);
-        SetChildFont(g_app.listeningMode, font);
-        Button_SetCheck(g_app.listeningMode, BST_UNCHECKED);
-#ifndef REFLEXPROBE_REMOTE
-        EnableWindow(g_app.listeningMode, FALSE);
-#else
-        g_app.remoteAction = CreateWindowExW(0, L"BUTTON", L"Remote setup...",
+#ifdef REFLEXPROBE_REMOTE
+        g_app.remoteDivider = CreateWindowExW(0, L"STATIC", L"",
+            WS_CHILD | WS_VISIBLE | SS_ETCHEDVERT,
+            0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
+        g_app.remoteStatus = CreateWindowExW(0, L"STATIC", L"Not listening",
+            WS_CHILD | WS_VISIBLE | SS_RIGHT,
+            0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
+        SetChildFont(g_app.remoteStatus, font);
+        g_app.remoteAction = CreateWindowExW(0, L"BUTTON", L"Remote Management",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_REMOTE_ACTION), g_app.instance, nullptr);
         SetChildFont(g_app.remoteAction, font);
@@ -2305,17 +2442,13 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             ToggleWatchAndInject();
             return 0;
         case IDC_ENABLE_HOTKEYS:
-            if (HIWORD(wParam) == BN_CLICKED)
+            if (HIWORD(wParam) == BN_CLICKED && IsWindowEnabled(g_app.enableHotkeys))
                 SetFgHotkeysEnabled(window, Button_GetCheck(g_app.enableHotkeys) == BST_CHECKED);
             return 0;
 #ifdef REFLEXPROBE_REMOTE
         case IDC_REMOTE_ACTION:
             if (HIWORD(wParam) == BN_CLICKED)
                 HandleRemoteAction(window);
-            return 0;
-        case IDC_LISTENING_MODE:
-            if (HIWORD(wParam) == BN_CLICKED)
-                SetListeningMode(window, Button_GetCheck(g_app.listeningMode) == BST_CHECKED);
             return 0;
 #endif
         case IDC_CAPTURE_MODE:
@@ -2537,14 +2670,12 @@ bool HandleControllerNavigation(HWND window, const MSG& message)
     HWND stops[Ui::FieldCount + 16]{};
     size_t count = 0;
     auto add = [&](HWND child) { if (child) stops[count++] = child; };
-    add(g_app.listeningMode);
-#ifdef REFLEXPROBE_REMOTE
-    add(g_app.remoteAction);
-#endif
-    add(g_app.enableHotkeys);
     add(g_app.gamePath);
     add(g_app.browse);
     add(g_app.arguments);
+#ifdef REFLEXPROBE_REMOTE
+    add(g_app.remoteAction);
+#endif
     // The native controller is stacked; the client is column-major.
     // Within each group both use exactly the same explicit field order.
     const size_t nativeGroups[] = {0, 3, 1};

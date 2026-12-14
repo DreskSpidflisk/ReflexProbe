@@ -35,7 +35,8 @@ int main()
         std::wstring(Ui::ForceAuto.wide) == L"Force Auto to On");
     namespace P = Rpr::Presentation;
     Require(P::RowCount(0) == 6 && P::RowCount(1) == 5 &&
-        P::RowCount(2) == 2 && P::RowCount(3) == 14);
+        P::RowCount(2) == 1 && P::RowCount(3) == 14);
+    Require(!P::DisplayField(Ui::Field::Hotkeys));
     for (const auto& pair : P::RadioPairs) {
         Require(P::DisplayField(pair.off) && !P::DisplayField(pair.on));
         Require(P::FindRadio(pair.off) == &pair && P::FindRadio(pair.on) == &pair);

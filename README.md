@@ -25,7 +25,7 @@ It is not part of the v1.1.1 release.
 
 See [Remote build and usage](Remote/README.md),
 [development architecture and validation](Remote/Development.md), and
-[remote protocol v3](Remote/Protocol.md). Listening Mode is off by default.
+[remote protocol v3](Remote/Protocol.md). Listening is off by default.
 The current development extends observation to eight peers with local
 permission management (native v3 testing outstanding). TCP is unencrypted;
 local approval is not cryptographic authentication. Network security is
@@ -70,9 +70,7 @@ Go Mono is distributed under its [BSD license](Controller/Fonts/Go-Mono-LICENSE.
 
 ### Hotkeys
 
-**Enable Hotkeys** (top right, above the arguments field) starts unchecked every launch. Checking it registers Ctrl+Alt+1 through Ctrl+Alt+6 (number row) as global Windows hotkeys for this controller session. Unchecking it or closing ReflexProbe unregisters them; no keyboard polling or keyboard hooks are used. If any registration fails, all registrations are rolled back and the checkbox is cleared.
-
-Ctrl+Alt+1 disables the FG multiplier override (it does not force native FG Off). Ctrl+Alt+2 through Ctrl+Alt+6 check Override FG Multiplier and select the corresponding multiplier. If the GUI policy controls cannot be edited, the shortcut does nothing. The same GUI notifications and policy update path are used as manual edits; live changes apply on the next game SetOptions call. The shortcuts are global while enabled, including outside the target window.
+Hotkeys are temporarily disabled and hidden during Remote development. Their existing implementation is retained for future configuration; the Remote client does not display or control them.
 
 ### NVIDIA Reflex probing
 

@@ -2,9 +2,11 @@
 
 This is an independent versioned protocol, not the controller/DLL IPC
 protocol. It is currently observation-only, including for peers assigned
-read-write access. The server binds one explicitly configured loopback
-or RFC 1918 IPv4 address and TCP port (default 127.0.0.1:52191), only
-when Listening Mode is checked.
+read-write access. The server binds an explicitly chosen loopback,
+RFC 1918 IPv4 address or all IPv4 interfaces (0.0.0.0), and a TCP port
+(default 52191), only after Start Listening. Accepted peer addresses
+remain limited to loopback and RFC 1918 IPv4. The wildcard is not a
+client destination.
 
 Up to eight connections are retained, including at most four pending
 peers and at most one pending peer per source IPv4 address. A pending
@@ -12,7 +14,7 @@ peer receives no application data until local approval; the deadline
 is 120 seconds from acceptance. A loopback listener may automatically
 approve one read-only connection at a time; additional connections
 require approval. Denial, expiry and local disconnect close individual
-peers. Disabling Listening Mode closes every peer and the listener.
+peers. Stop Listening closes every peer and the listener.
 
 Local approval is not cryptographic authentication. TCP traffic is
 unencrypted, and the source address is not proof of identity. Network
@@ -55,6 +57,9 @@ Fields follow each other without padding, in the exact order below.
        fgSyntheticInputs, fgDetailedDiagnostics, presentationProbing,
        presentationSyncOverride, presentationTearingOverride,
        presentationTearingOff, presentationTearingOn, enableHotkeys
+
+   The hotkey field retains its wire position while the control is
+   temporarily disabled and hidden in both applications.
 
 3. Five choices, each a u8 selected index (255 = no selection) followed
    by a u8 availability reason code (0–127). Order:
@@ -109,7 +114,7 @@ included. This is not a native C++ structure or a generic RPC format.
 The controller sends each approved peer an initial snapshot and then
 complete snapshots only when that peer's serialized representation
 differs. It samples using the existing nominal 50 ms controller timer
-while Listening Mode is on, including idle. No snapshot is encoded
+while listening, including idle. No snapshot is encoded
 without an approved peer that is ready for a new frame. The common
 controller view is read and serialized at most once per tick; the
 trailing access byte is set per peer.

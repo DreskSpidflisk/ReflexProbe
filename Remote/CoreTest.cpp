@@ -81,6 +81,14 @@ int main()
     Require(ParseEndpoint("10.255.0.1", "65535", endpoint));
     Require(ParseEndpoint("172.16.0.1", "52191", endpoint));
     Require(ParseEndpoint("172.31.255.254", "52191", endpoint));
+    Require(ParseBindEndpoint("0.0.0.0", "52191", endpoint) &&
+        endpoint.ipv4 == 0 && endpoint.port == 52191);
+    Require(ParseBindEndpoint("127.0.0.1", "1", endpoint));
+    Require(ParseBindEndpoint("192.168.1.10", "65535", endpoint));
+    Require(!ParseBindEndpoint("8.8.8.8", "52191", endpoint));
+    Require(!ParseBindEndpoint("0.0.0.0", "0", endpoint));
+    Require(!ParseBindEndpoint("0.0.0.00", "52191", endpoint));
+    Require(!IsDevelopmentAddress(0));
     for (const char* host : {"", "localhost", "0.0.0.0", "8.8.8.8", "172.32.0.1",
             "192.168.0.256", "192.168.00.1", "192.168.1", "192.168.0.1 ",
             "192.168.0.1.2", "192.168..1", "::1", "99999999999999999999.0.0.1"})

@@ -24,7 +24,7 @@ Current capabilities:
 - Observe changes during Idle, Watching and Active states, including
   continued updates after a target exits.
 - Observe from up to eight peers; independently approve, promote,
-  demote or disconnect each in Remote Peer Management.
+  demote or disconnect each in Remote Management.
 
 Both access levels remain observation-only at this checkpoint.
 Remote editing, live logs, cryptographic authentication, encryption
@@ -37,9 +37,10 @@ See [development architecture and validation](Development.md) and
 Use the ordinary x64 Visual Studio build described in the
 [main README](../README.md#requirements-and-building).
 Debug and Release include remote support by default on this branch.
-No FLTK dependency is added to the controller.
+No FLTK dependency is added to the controller. Local IPv4 enumeration uses
+Windows IP Helper (Iphlpapi.dll); no additional redistributable is required.
 
-Listening Mode is always unchecked at startup. To compile without
+Listening is always off at startup. To compile without
 remote networking, use an x64 Developer Command Prompt:
 
 ```cmd
@@ -47,9 +48,8 @@ msbuild ReflexProbe.sln /t:Rebuild /p:Configuration=Release /p:Platform=x64 /p:R
 ```
 
 Rebuild when switching the property because the output paths are shared.
-The Listening Mode checkbox stays in its normal location but is disabled
-in a build without remote support. This build variant still needs its
-own final validation.
+Remote Management is omitted from a build without remote support.
+This build variant still needs its own final validation.
 
 ## Native client build
 
@@ -153,16 +153,19 @@ authorization, not cryptographic authentication; it does not protect
 against interception or manipulation of network traffic. Network
 security is the operator's responsibility.
 
-1. Start the Windows controller. While Listening Mode is unchecked,
-   open **Remote setup...**. Enter the controller machine's own private
-   IPv4 address and a port (default 52191). For local-only observation
-   retain 127.0.0.1. Wildcard binds, public IPv4 addresses and hostnames
-   are not accepted.
-2. Check **Listening Mode**. The adjacent button becomes
-   **Remote Peers (0)**. No firewall rules are created by RPR.
-3. Start a native client and enter the controller address and port.
-   Click **Connect**, or press Enter in either endpoint field.
-4. Open **Remote Peer Management** with the Remote Peers button.
+1. Start the Windows controller and open **Remote Management**.
+   Select an active local private IPv4 address, enter one manually, or
+   select loopback (127.0.0.1) or all IPv4 interfaces (0.0.0.0).
+   If exactly one active private address is found, it is suggested;
+   otherwise select an address explicitly. Enter a port (default 52191).
+   Public IPv4 addresses and hostnames are not accepted as explicit binds.
+   All-interface binding still accepts only private or loopback peers.
+2. Click **Start Listening**. Address and port are locked until stopped;
+   the main window displays the listening state and peer count (approved
+   + pending when applicable). No firewall rules are created by RPR.
+3. Start a native client and enter the controller's actual address and port
+   (not 0.0.0.0). Click **Connect**, or press Enter in either endpoint field.
+4. Open **Remote Management** if it is not already open.
    Select the pending peer by its source endpoint and choose
    **Read-only** or **Read-write**. The first automatic loopback
    connection is read-only; subsequent loopback connections require
@@ -170,7 +173,7 @@ security is the operator's responsibility.
 5. The client receives its permission and current snapshot. Both
    permission levels are observation-only until command support is added.
 
-The modeless peer window may remain open during normal operation.
+The modeless management window may remain open during normal operation.
 It is movable and initially fixed-size. Local permission actions
 update the list immediately; connection events are detected on the
 existing nominal 50 ms controller timer. Closing the window does not
@@ -184,7 +187,7 @@ deadline. The limits bound application resources; they are not a general
 network denial-of-service defense.
 
 **Disconnect** in either interface ends that individual session.
-Unchecking Listening Mode disconnects all peers and closes the listener.
+**Stop Listening** disconnects all peers and closes the listener.
 Acquisition and target termination do not inherently end any peer
 connection. After disconnection the client retains the last snapshot
 marked stale. Reconnect explicitly. Endpoint choices are session-only;
@@ -196,8 +199,8 @@ Remote protocol versions 1, 2 and 3 are incompatible; use matching builds.
 
 ### Loopback protocol inspection
 
-On the same Windows machine as the controller, with the default loopback
-endpoint listening:
+On the same Windows machine as the controller, with the loopback
+endpoint selected and listening:
 
 ```cmd
 python Remote/inspect_state.py --self-test

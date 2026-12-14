@@ -215,7 +215,7 @@ bool AcceptOne(int& error)
 bool StartRemoteListener(const Wire::Endpoint& endpoint, int& error)
 {
     error = 0;
-    if (!Wire::IsDevelopmentAddress(endpoint.ipv4) || !endpoint.port) {
+    if (!Wire::IsBindAddress(endpoint.ipv4) || !endpoint.port) {
         error = WSAEINVAL;
         return false;
     }

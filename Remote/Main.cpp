@@ -427,7 +427,7 @@ public:
         host_->callback(ConnectFromInput, this);
         port_->callback(ConnectFromInput, this);
         window_.callback(Close, this);
-        leftText_ = "Connect to a controller in Listening Mode. LAN connections require local approval.";
+        leftText_ = "Start Listening in the controller's Remote Management. LAN connections require local approval.";
         leftLabels_.text(leftText_.c_str());
     }
     ~ClientWindow() { Fl::remove_timeout(Tick, this); }
