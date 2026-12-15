@@ -1,8 +1,8 @@
-# ReflexProbe Remote protocol v4 (development)
+# ReflexProbe Remote protocol v4
 
 This is an independent versioned protocol, not the controller/DLL IPC
 protocol. Configuration edits are accepted only from approved read-write
-peers through the native client GUI. The server binds an explicitly chosen loopback,
+peers; the native client GUI exposes those edits. The server binds an explicitly chosen loopback,
 RFC 1918 IPv4 address or all IPv4 interfaces (0.0.0.0), and a TCP port
 (default 52191), only after Start Listening. Accepted peer addresses
 remain limited to loopback and RFC 1918 IPv4. The wildcard is not a
@@ -41,7 +41,7 @@ The receiver must reject unsupported versions/types, invalid lengths,
 truncated frames, malformed UTF-8 and malformed snapshot fields.
 There is no client hello: the server sends the initial approved snapshot
 and the client checks its version before issuing any requests. The server
-must check the version of every request when request handling is enabled.
+checks the version of every configuration request.
 Versions 1 through 4 are incompatible; rebuild both ends together.
 Phase C integrated message types 2 and 3 in the controller and client
 connection layer. Phase D exposes the existing messages through FLTK.

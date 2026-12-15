@@ -1,18 +1,15 @@
 # ReflexProbe Remote
 
 ReflexProbe Remote (RPR) is the optional native companion to the Windows
-ReflexProbe controller. The `remote-control` branch reached its working
-read-only LAN milestone on December 13, 2026, at implementation commit
-[`f0e473b`](https://github.com/DreskSpidflisk/ReflexProbe/commit/f0e473b9ed3775d53b3e844411fc73eaffeee7ad).
+ReflexProbe controller. It implements observation and authorized configuration
+control using independent Remote protocol v4.
 
-The controller runs on Windows; the native client is intended for Linux
-and Windows. The Windows controller and Linux client have been built
-and tested together by the maintainer. The Windows **client** build is
-not yet validated. This development feature is not in release v1.1.1.
-
-**Current development checkpoint:** protocol v4 implements authorized
-configuration edits through the native client GUI. Interactive behavior
-and controller application paths require native validation.
+The Windows controller and native Linux FLTK client have been built and
+tested together by the maintainer, including extended gameplay and live
+configuration edits. The intended Windows client build has not yet been
+validated. Remote is not included in the published v1.1.1 release.
+See [Development.md](Development.md) for the historical checkpoints and
+remaining validation.
 
 Current capabilities:
 
@@ -24,6 +21,8 @@ Current capabilities:
   continued updates after a target exits.
 - Observe from up to eight peers; independently approve, promote,
   demote or disconnect each in Remote Management.
+- Edit available settings with read-write permission; changes use existing
+  controller commit paths and synchronize to peers.
 
 The controller accepts configuration requests only from approved
 read-write peers. Both access levels use the same native controls;
@@ -36,7 +35,7 @@ See [development architecture and validation](Development.md) and
 
 Use the ordinary x64 Visual Studio build described in the
 [main README](../README.md#requirements-and-building).
-Debug and Release include remote support by default on this branch.
+Debug and Release include remote support by default.
 No FLTK dependency is added to the controller. Local IPv4 enumeration uses
 Windows IP Helper (Iphlpapi.dll); no additional redistributable is required.
 
@@ -234,7 +233,11 @@ button. At most one request is outstanding, with controls temporarily
 disabled until the result arrives. The client displays confirmed state
 rather than assuming an edit succeeded. Rejected changes show brief
 non-modal feedback in the configuration heading. The controller
-remains the authority for values and availability.
+remains the authority for values and availability. The last accepted edit
+wins, including edits from other peers or the local controller. Native
+modal dialogs or open configuration dropdowns can temporarily reject edits.
+An accepted configuration is not necessarily effective in the game until
+the relevant game-side call occurs.
 
 For Custom FPS, typing preserves a local draft; Enter or focus loss
 submits once, and Escape discards it. Incoming snapshots update the
@@ -256,5 +259,6 @@ to adjust operational height within its limits. Each configuration panel
 scrolls independently when necessary. Window sizing uses font metrics
 and visible row counts, with ordinary text alignment retained.
 
+Live log delivery is deferred to a separate branch and release.
 For engineering details, test scope and the next milestone, see
 [Development.md](Development.md).

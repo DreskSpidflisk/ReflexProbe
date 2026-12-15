@@ -15,11 +15,20 @@
 
 ## Remote companion boundary
 
-The `remote-control` development branch has a separate controller-side
-observation transport and native client. See [Remote development](../Remote/Development.md)
-for its architecture, constraints and December 13, 2026 validation checkpoint.
-The remote protocol is independent of controller/DLL shared memory; it
-does not change the existing probe gates or policy semantics.
+Remote provides a separate controller-side observation and configuration
+transport with a native FLTK client. Remote protocol v4 is independent of
+controller/DLL IPC v32. The controller remains authoritative: read-write
+requests use existing local setting commit paths, and the last accepted edit
+wins. Configuration availability, acquisition locks and game-side policy
+application semantics remain unchanged; target selection and acquisition
+remain local.
+
+Remote is compiled in by default, explicitly enabled by Start Listening,
+and can be excluded with `ReflexProbeRemote=false`. It reuses the controller's
+existing nominal 50 ms timer and introduces no worker thread or injected DLL
+changes. See [Remote development](../Remote/Development.md) for resource
+constraints, validation history and outstanding work, and
+[Remote protocol](../Remote/Protocol.md) for the wire contract.
 
 ## Feature gates and non-regression invariants
 

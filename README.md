@@ -14,25 +14,32 @@ ReflexProbe is a Windows x64 tool for **observing and overriding NVIDIA Reflex a
 
 ReflexProbe has **no overlay and writes no capture data to disk**. Its results are game- and integration-dependent; see [Test Findings](docs/TestFindings.md) for measurements, successes, failures, and limitations, and [Architecture](docs/Architecture.md) for interception boundaries and invariants.
 
-## ReflexProbe Remote (development branch)
+## ReflexProbe Remote
 
-The optional native companion, ReflexProbe Remote (RPR), is under development
-on the `remote-control` branch. The December 13, 2026 read-only LAN
-checkpoint is working between the Windows controller and Linux client.
-It displays configuration, availability reasons, operational state and
-the wrapped-function inventory, independently of the local capture log.
-It is not part of the v1.1.1 release.
+The optional native companion, ReflexProbe Remote (RPR), provides live
+observation and authorized configuration control of the Windows controller
+over a trusted IPv4 LAN or loopback connection. It displays operational state,
+configuration, availability and the wrapped-function inventory independently
+of the local capture log. Up to eight peers can connect; the operator
+assigns each peer read-only or read-write access.
+
+Remote support is compiled into the controller by default, but listening
+is always off at startup. To exclude remote networking, rebuild with
+`/p:ReflexProbeRemote=false`. The controller does not depend on FLTK.
+
+The Linux FLTK client has been tested with the Windows controller,
+including extended Death Stranding 2 gameplay and live configuration edits.
+The intended Windows client build is not yet validated. Remote is not
+included in the published v1.1.1 release.
+
+TCP is unencrypted; local approval is not cryptographic authentication.
+Network security is the operator's responsibility. Target selection and
+acquisition remain local. Live log delivery is deferred to a separate
+branch and release.
 
 See [Remote build and usage](Remote/README.md),
-[development architecture and validation](Remote/Development.md), and
-[remote protocol v4](Remote/Protocol.md). Listening is off by default.
-The current development extends observation to eight peers with local
-permission management and v4 configuration request handling.
-Read-write peers can edit configuration through native FLTK controls.
-TCP is unencrypted;
-local approval is not cryptographic authentication. Network security is
-the operator's responsibility. Interactive remote editing is implemented;
-live log delivery remains a separate milestone.
+[engineering constraints and validation](Remote/Development.md), and
+[remote protocol v4](Remote/Protocol.md).
 
 ## Why ReflexProbe exists
 
@@ -149,6 +156,9 @@ For a release, update the three product-version components in `Common/Version.h`
 | `Injected/SyntheticFg/` | Optional Synthetic FG module included in the normal DLL build |
 | `Experiments/SyntheticFgD3D12/` | Independent historical D3D12 resource test; excluded from default build |
 | `Common/Protocol.h` | Shared-memory event and policy protocol |
+| `Common/RemoteProtocol.h`, `Common/RemoteSettings.h` | Independent Remote protocol and setting messages |
+| `Controller/RemoteListener.*`, `Controller/ControllerView.*` | Remote transport and authoritative controller state |
+| `Remote/` | Native companion, portable tests and documentation |
 | `Common/Version.h` | Manually maintained product version, shared by the controller and DLL version resources |
 
 ## Usage

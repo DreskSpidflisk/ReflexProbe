@@ -1,18 +1,21 @@
 # ReflexProbe Remote — engineering checkpoint
 
-**Current development: v3 multi-peer observation and authorization**
+**Current checkpoint: v4 authorized configuration control; integration preparation**
 
-The maintainer validated the core v3 multi-peer observation path,
-including simultaneous clients and permission changes. The subsequent
-presentation refinements still require native validation. Remote
-configuration requests are deliberately not implemented.
+Implementation checkpoint: [`05ff662`](https://github.com/DreskSpidflisk/ReflexProbe/commit/05ff662febcd0d52400570e27915fc0d1ebbbca9),
+December 14–15, 2026. The maintainer has exercised the Windows controller
+and Linux client, including live edits and extended Death Stranding 2
+gameplay. See the latest validation entry below. Remote protocol v4 is
+independent of controller/DLL IPC v32. Product version and published
+release v1.1.1 are unchanged.
 
-### December 13, 2026 — read-only LAN milestone
+Remote networking is compiled in by default; listening is off at startup.
+The compile-out build awaits regression validation. Windows client
+build/packaging and targeted multi-peer editing validation remain
+outstanding. Live log delivery is deferred to a separate branch and release.
 
-Implementation checkpoint: [`f0e473b`](https://github.com/DreskSpidflisk/ReflexProbe/commit/f0e473b9ed3775d53b3e844411fc73eaffeee7ad),
-branch `remote-control`. This is a development checkpoint, not a new
-product release. The remote protocol is independent of controller/DLL
-IPC v32. Product version and release v1.1.1 are unchanged.
+Historical checkpoints below describe their respective revisions,
+not the current feature set.
 
 ## Source map and ownership
 
@@ -21,17 +24,19 @@ IPC v32. Product version and release v1.1.1 are unchanged.
 | `Common/ControlDescriptions.h` | Shared native/client captions, fixed choices, stable field identities and explicit group order |
 | `Common/WrappedFunctions.h` | Shared function inventory identities and wide/narrow names |
 | `Common/RemoteProtocol.h` | Remote version, framing limits and extensible availability reasons |
+| `Common/RemoteSettings.h` | Typed, bounded configuration request/result codecs |
 | `Common/RemoteEndpoint.h` | Numeric IPv4 and port validation |
 | `Common/RemoteAdmission.h` | Bounded admission policy, independent of sockets/UI |
 | `Controller/ControllerView.*` | On-demand authoritative controller snapshot, including accepted choices and actual control availability |
 | `Controller/ReflexProbe.cpp` | Native controller UI, availability decisions, listener lifecycle and peer approval |
-| `Controller/RemoteListener.*` | Bounded, nonblocking read-only listener and snapshot serialization |
-| `Remote/Snapshot.*` | Portable snapshot decoder and bounded TCP stream assembly |
-| `Remote/Connection.*` | Portable connection lifecycle, deadlines and socket polling |
+| `Controller/RemoteListener.*` | Bounded, nonblocking listener, request handling and snapshot serialization |
+| `Remote/Snapshot.*` | Portable snapshot/result decoder and bounded TCP stream assembly |
+| `Remote/Connection.*` | Portable connection lifecycle, deadlines, socket polling and single outstanding edit |
 | `Remote/Main.cpp` | Native FLTK client interface, rendering and interaction |
 | `Remote/Presentation.h` | Logical display rows, radio-pair consolidation, formatting and splitter constraints |
 | `Remote/RecentRows.h` | Independent per-field highlight deadlines |
-| `Remote/CoreTest.cpp`, `Remote/RecentRowsTest.cpp` | Dependency-free C++ tests |
+| `Remote/SettingView.h` | Server-derived setting display and editability projection |
+| `Remote/CoreTest.cpp`, `Remote/RecentRowsTest.cpp`, `Remote/SettingsTest.cpp`, `Remote/SettingViewTest.cpp` | Dependency-free C++ tests |
 | `Remote/inspect_state.py` | Standard-library protocol inspector and self-test |
 
 The controller owns configuration and lifecycle state. The client
@@ -45,7 +50,8 @@ changes should reflect actual incompatible changes, not cosmetic
 presentation revisions. New availability reason codes fit the existing
 seven-bit space; unknown reasons are non-editable. The current inventory
 occupied four extra payload bytes compared with v1. Version 3 appends
-one per-peer access byte, without changing other fields.
+one per-peer access byte, without changing other fields. Version 4 retains
+that snapshot representation and adds typed setting requests and results.
 
 ## Runtime and resource constraints
 
@@ -61,19 +67,25 @@ one per-peer access byte, without changing other fields.
   Approved peers have no per-address cap beyond total capacity.
   Local approval is specific to the accepted connection, not reusable
   based on its IP. No unsolicited modal interrupts gameplay.
-- At most one accept per tick, one receive probe per occupied slot and
-  one send per approved peer. Rotate the starting slot. Read and encode
-  common controller state at most once per tick, only when an approved
-  peer is ready for another frame. One retained bounded frame per
-  peer (maximum 4,108 bytes), plus one temporary common candidate.
-  No queue of superseded snapshots. Send only changed complete frames.
+- At most one accept per tick, one receive per occupied slot, one complete
+  request per peer per tick and one scatter/gather send per approved peer.
+  Rotate the starting slot. Read and encode common state at most once per
+  tick, only when an approved peer is ready for a new frame. Each peer
+  retains one snapshot frame (maximum 4,108 bytes) and two 80-byte
+  request/result buffers, plus a shared temporary common candidate.
+  No queue of superseded snapshots. Send changed snapshots or a fresh
+  authoritative snapshot preceding a request result.
 - TCP connection deadline 5 seconds, initial snapshot deadline 125
   seconds after connection, approval deadline 120 seconds, pending
-  server send deadline 5 seconds. No established-session heartbeat.
+  server send and partial request deadlines 5 seconds. An unanswered client
+  request times out after 15 seconds and disconnects; no automatic retry.
+  No established-session heartbeat.
   A quiet connection does not prove the other application is responsive.
-- No inbound application requests are accepted in v3, even from
-  read-write peers. No remote logs or capture history. No paths,
-  executable arguments or process IDs are transmitted.
+- Only typed configuration edits from approved read-write peers can change
+  settings. Current native availability and permission govern acceptance.
+  One outstanding edit per client; no replay, general commands, acquisition,
+  remote logs or capture history. No paths, executable arguments or process
+  IDs are transmitted.
 - Plain TCP with explicit per-connection authorization. No encryption,
   obfuscation, cryptographic authentication or persistent credentials.
   State this concisely in the GUI and documentation; the operator
@@ -96,16 +108,20 @@ benchmarks.
   Prerequisites take precedence if both conditions apply.
 - Preserve shared captions and logical within-group order. Exclusive
   choices appear as one value rather than redundant selected/not-selected
-  rows. There are 30 underlying fields and 27 configuration rows.
+  rows. There are 30 underlying fields and 26 visible configuration rows
+  (three radio continuations and one hidden hotkey field).
 - The native main window's Tab/Shift+Tab follows the logical control
   order and skips disabled controls; radio focus alone must not change
   settings. Arrow keys deliberately select an enabled radio alternative.
-  Open dropdowns and modal dialogs retain native handling. The remote
-  read-only setting panes are not editable widgets.
+  Open dropdowns and modal dialogs retain native handling and temporarily
+  reject remote edits. Both Remote access levels share native FLTK widgets;
+  read-only, unavailable, stale and pending-request controls are non-editable.
+  Custom FPS preserves a local draft, commits on Enter or focus loss, and
+  cancels on Escape or loss of editability.
 - Retain two operational panes and four independent configuration panels.
   Only the horizontal operational/configuration divider is draggable.
-  Keep useful space for configuration; wrap long rows rather than add
-  a spurious horizontal scrollbar.
+  Panels scroll independently when necessary; preserve useful configuration
+  space and native widget alignment.
 - Highlight a changed displayed configuration row for 1.5 seconds
   independently of other rows. Include availability changes. Do not
   highlight baseline snapshots or operational labels. Do not require
@@ -119,7 +135,11 @@ benchmarks.
   no request on opening. Defer menu storage replacement until an open
   popup closes. Inventory is observational, not actionable.
 
-## Validation record
+## Validation record (historical checkpoints)
+
+### December 13, 2026 — read-only LAN milestone
+
+Implementation checkpoint: [`f0e473b`](https://github.com/DreskSpidflisk/ReflexProbe/commit/f0e473b9ed3775d53b3e844411fc73eaffeee7ad), branch `remote-control`.
 
 ### v3 native validation
 
@@ -180,7 +200,7 @@ self-test and matching tested-source Git blob hashes. The tests cover:
 Re-run these from the current checkout using the commands in the
 [build guide](README.md#tests-without-fltk). No CI result is implied.
 
-### Still unverified or not exhaustively established
+### Outstanding at the observation checkpoint (historical)
 
 - Windows native remote client build and GUI behavior.
 - The compile-out controller build after all recent changes.
@@ -344,25 +364,58 @@ convergence remain validation tasks. Checkbox press state and choice
 popup state are both protected against snapshot updates until the
 native interaction finishes; current access is checked in callbacks.
 
-## Development direction (not implemented)
+## December 14–15, 2026: Phase D native gameplay validation
 
-After validating the v3 multi-peer observation and authorization checkpoint,
-the next major milestone is authorized configuration control. Keep the
-present observation path intact and review authorization, protocol
-negotiation and local-controller operations before implementation.
-Read-only access must not gain control implicitly. The controller
-remains the authoritative source of availability and accepted state.
-Acquisition and target selection remain local. Do not queue edits
-while disconnected, automatically undo accepted changes, or imply
-success before authoritative state is received.
+The maintainer built and used the interactive Linux client with the Windows
+controller. The first Phase D screenshots exposed caption overdraw; the
+presentation-only follow-up (`05ff662`) gives dynamic configuration captions
+and heading an opaque background. The maintainer subsequently reported
+successful remote interaction and a long gameplay session without problems.
 
-Live log viewing is a separate later milestone: opt-in, live-only,
+The supplied State Changes capture for Death Stranding 2 records:
+
+- Controller built December 14 at 23:04:18; source tag
+  2026-12-11.98-legacy-tag-continuity, IPC protocol 32; Streamline 2.11.1.0.
+- Target acquired at 23:12:27, December 14, and exited at 04:18:11,
+  December 15: 5 hours, 5 minutes, 44 seconds.
+- 289 logged FG state records and 1,428,845 summarized repeated calls,
+  totaling 1,429,134 FG SetOptions calls. All logged FG state records
+  report result 0; repeats are summarized rather than individually logged.
+- 140 Synthetic FG intervention activations and 140 native baseline
+  validations, followed by feature unload/intervention disable and exit 0.
+- Configuration experiments at 00:50–00:52 armed Reflex limit/Boost changes
+  and changed FG multiplier settings. Subsequent FG state records reflect
+  the 2X/3X edits; no subsequent Reflex setter is recorded to establish
+  game-side consumption of the armed Reflex changes.
+
+This is maintainer-reported native usability validation with corroborating
+controller capture, not a network trace, quantified overhead measurement
+or exhaustive control/permission test matrix. It does not independently
+establish generated frame output or continuous connectivity. No fresh
+native compilation or runtime tests were performed by the documentation
+reviewer.
+
+## Remaining integration and release work
+
+- Preserve default-enabled compilation and explicit listener startup;
+  validate the controller build with `ReflexProbeRemote=false` before
+  integration. Rebuild when changing the property.
+- Integrate the configuration checkpoint into main after that validation.
+  UI cleanup can follow integration, before release.
+- Establish the Windows client build and packaging, measure actual final
+  Linux dependencies and compatibility, and perform targeted simultaneous
+  editing and remaining lifecycle/permission/focus regression tests.
+- Keep release publication separate from branch integration. No version
+  bump or published release change is implied by the integration.
+
+## Deferred scope
+
+Live log viewing is a separate later branch and release: opt-in, live-only,
 no remote history replay; local presentation controls remain local.
 Slow consumers must not stall the controller. Optional stream integration
-remains a separate design decision.
-
-The desired distribution remains a native, single-file companion
-where practical, with no installation service or external GUI runtime.
-Windows linking/packaging and final Linux runtime compatibility need
-their own validation. Controller UI changes planned by the maintainer
-are intentionally deferred until remote integration is further along.
+remains undecided. Target selection/acquisition, peer management from the
+client, hotkeys, local presentation preferences, automatic reconnection,
+persistent credentials and general conflict arbitration remain outside
+the configuration milestone. The desired distribution remains a native
+single-file companion where practical, without an installation service
+or external GUI runtime.
