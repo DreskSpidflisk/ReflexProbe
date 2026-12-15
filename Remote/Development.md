@@ -397,9 +397,12 @@ reviewer.
 
 ## Remaining integration and release work
 
-- Preserve default-enabled compilation and explicit listener startup;
-  validate the controller build with `ReflexProbeRemote=false` before
-  integration. Rebuild when changing the property.
+- Preserve default-enabled compilation and explicit listener startup.
+  A native Visual Studio property page exposes Remote Support as a
+  configuration-independent, per-user build preference. Validate the
+  page, persistence, clean tracked working tree and both controller build
+  variants on Visual Studio 2022 17.5.1 before integration. Rebuild when
+  changing the property; scripted MSBuild override remains supported.
 - Integrate the configuration checkpoint into main after that validation.
   UI cleanup can follow integration, before release.
 - Establish the Windows client build and packaging, measure actual final
@@ -419,3 +422,18 @@ persistent credentials and general conflict arbitration remain outside
 the configuration milestone. The desired distribution remains a native
 single-file companion where practical, without an installation service
 or external GUI runtime.
+
+## December 15, 2026: Local build-feature selection
+
+The controller's native XML property-page schema declares a Boolean
+Remote Support setting with UserFile persistence and no configuration
+condition. The existing ignored .vcxproj.user file is intended to retain
+local preferences; the tracked default remains true. MSBuild evaluates
+properties and imports before item definitions and items, so the normal
+C++ targets' user-file import is used rather than adding a duplicate
+explicit import. The existing property controls the C++ and resource
+compiler definitions, remote-only libraries, and ExcludedFromBuild
+metadata on RemoteListener.cpp. All source/header entries remain visible
+in the project. The dialog resource is now conditionally compiled.
+Native IDE evaluation, actual exclusion, persistence and both build
+variants remain to be tested; no runtime code or protocol changes.

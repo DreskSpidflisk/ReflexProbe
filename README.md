@@ -24,8 +24,11 @@ of the local capture log. Up to eight peers can connect; the operator
 assigns each peer read-only or read-write access.
 
 Remote support is compiled into the controller by default, but listening
-is always off at startup. To exclude remote networking, rebuild with
-`/p:ReflexProbeRemote=false`. The controller does not depend on FLTK.
+is always off at startup. The controller project's **ReflexProbe Features**
+property page exposes **Remote Support** as a local build preference
+(native validation pending); scripted builds can use
+`/p:ReflexProbeRemote=false`. See [controller build](Remote/README.md#controller-build).
+The controller does not depend on FLTK.
 
 The Linux FLTK client has been tested with the Windows controller,
 including extended Death Stranding 2 gameplay and live configuration edits.

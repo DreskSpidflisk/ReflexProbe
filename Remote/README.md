@@ -39,16 +39,26 @@ Debug and Release include remote support by default.
 No FLTK dependency is added to the controller. Local IPv4 enumeration uses
 Windows IP Helper (Iphlpapi.dll); no additional redistributable is required.
 
-Listening is always off at startup. To compile without
-remote networking, use an x64 Developer Command Prompt:
+Listening is always off at startup. In Visual Studio, open the
+**ReflexProbe** controller project's Properties, then **Configuration
+Properties > ReflexProbe Features > Remote Support**. Set No to omit
+Remote or Yes to include it, apply, and rebuild. The preference is
+intended to apply to both Debug and Release and persist in the ignored
+`Controller/ReflexProbe.vcxproj.user` file, not the tracked project.
+This property page awaits native validation on Visual Studio 2022 17.5.1.
+
+For scripted builds, the equivalent command-line override remains
+available in an x64 Developer Command Prompt:
 
 ```cmd
 msbuild ReflexProbe.sln /t:Rebuild /p:Configuration=Release /p:Platform=x64 /p:ReflexProbeRemote=false
 ```
 
 Rebuild when switching the property because the output paths are shared.
-Remote Management is omitted from a build without remote support.
-This build variant still needs its own final validation.
+Remote Management, its dialog resource, the listener translation unit
+and remote-specific linker dependencies are excluded when disabled.
+The source file stays visible in Solution Explorer. Both build variants
+and GUI preference persistence still require native validation.
 
 ## Native client build
 

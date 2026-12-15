@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Rule Name="ReflexProbeFeatures" DisplayName="ReflexProbe Features" PageTemplate="generic"
+      xmlns="http://schemas.microsoft.com/build/2009/properties">
+  <Rule.DataSource>
+    <DataSource Persistence="UserFile" HasConfigurationCondition="false" />
+  </Rule.DataSource>
+  <BoolProperty Name="ReflexProbeRemote" DisplayName="Remote Support" Default="true"
+                Description="Include ReflexProbe Remote networking and management functionality in the controller. Applies to Debug and Release; rebuild after changing." />
+</Rule>

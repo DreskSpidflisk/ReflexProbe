@@ -35,12 +35,15 @@
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(ReflexProbeRemote)'=='true'">
     <ClCompile><PreprocessorDefinitions>REFLEXPROBE_REMOTE;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
+    <ResourceCompile><PreprocessorDefinitions>REFLEXPROBE_REMOTE;%(PreprocessorDefinitions)</PreprocessorDefinitions></ResourceCompile>
     <Link><AdditionalDependencies>Ws2_32.lib;comctl32.lib;Iphlpapi.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Capture.cpp" />
     <ClCompile Include="ControllerView.cpp" />
-    <ClCompile Include="RemoteListener.cpp" Condition="'$(ReflexProbeRemote)'=='true'" />
+    <ClCompile Include="RemoteListener.cpp">
+      <ExcludedFromBuild Condition="'$(ReflexProbeRemote)'!='true'">true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="PresentationCapture.cpp" />
     <ClCompile Include="Process.cpp" />
     <ClCompile Include="ReflexProbe.cpp" />
@@ -53,17 +56,22 @@
     <ClInclude Include="..\Common\Version.h" />
     <ClInclude Include="ControllerInternal.h" />
     <ClInclude Include="ControllerView.h" />
-    <ClInclude Include="RemoteListener.h" Condition="'$(ReflexProbeRemote)'=='true'" />
+    <ClInclude Include="RemoteListener.h" />
     <ClInclude Include="..\Common\RemoteProtocol.h" />
-    <ClInclude Include="..\Common\RemoteSettings.h" Condition="'$(ReflexProbeRemote)'=='true'" />
-    <ClInclude Include="..\Common\RemoteEndpoint.h" Condition="'$(ReflexProbeRemote)'=='true'" />
-    <ClInclude Include="..\Common\RemoteAdmission.h" Condition="'$(ReflexProbeRemote)'=='true'" />
+    <ClInclude Include="..\Common\RemoteSettings.h" />
+    <ClInclude Include="..\Common\RemoteEndpoint.h" />
+    <ClInclude Include="..\Common\RemoteAdmission.h" />
     <ClInclude Include="ResourceIds.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="ReflexProbe.rc" />
     <None Include="Fonts\Go-Mono.ttf" />
     <None Include="Fonts\Go-Mono-LICENSE.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <PropertyPageSchema Include="$(MSBuildProjectDirectory)\ReflexProbeFeatures.xml">
+      <Context>Project</Context>
+    </PropertyPageSchema>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>
