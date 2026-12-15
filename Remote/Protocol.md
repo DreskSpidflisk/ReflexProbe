@@ -2,7 +2,7 @@
 
 This is an independent versioned protocol, not the controller/DLL IPC
 protocol. Configuration edits are accepted only from approved read-write
-peers; the native client GUI remains observation-only for now. The server binds an explicitly chosen loopback,
+peers through the native client GUI. The server binds an explicitly chosen loopback,
 RFC 1918 IPv4 address or all IPv4 interfaces (0.0.0.0), and a TCP port
 (default 52191), only after Start Listening. Accepted peer addresses
 remain limited to loopback and RFC 1918 IPv4. The wildcard is not a
@@ -43,8 +43,8 @@ There is no client hello: the server sends the initial approved snapshot
 and the client checks its version before issuing any requests. The server
 must check the version of every request when request handling is enabled.
 Versions 1 through 4 are incompatible; rebuild both ends together.
-Phase C integrates message types 2 and 3 in the controller and client
-connection layer; FLTK interaction remains a separate milestone.
+Phase C integrated message types 2 and 3 in the controller and client
+connection layer. Phase D exposes the existing messages through FLTK.
 
 ## Snapshot payload
 

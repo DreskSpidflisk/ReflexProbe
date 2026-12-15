@@ -11,9 +11,8 @@ and tested together by the maintainer. The Windows **client** build is
 not yet validated. This development feature is not in release v1.1.1.
 
 **Current development checkpoint:** protocol v4 implements authorized
-configuration requests and results in the controller and native client
-connection layer. The native client GUI remains observation-only until
-the interactive-controls milestone. Rebuild both applications.
+configuration edits through the native client GUI. Interactive behavior
+and controller application paths require native validation.
 
 Current capabilities:
 
@@ -27,10 +26,9 @@ Current capabilities:
   demote or disconnect each in Remote Management.
 
 The controller accepts configuration requests only from approved
-read-write peers. The GUI does not yet expose these edits; both access
-levels still display the same observation interface. Live logs,
-cryptographic authentication, encryption and automatic reconnection
-are **not implemented**.
+read-write peers. Both access levels use the same native controls;
+read-only peers can observe but cannot edit. Live logs, cryptographic
+authentication, encryption and automatic reconnection are **not implemented**.
 See [development architecture and validation](Development.md) and
 [binary protocol v4](Protocol.md).
 
@@ -173,7 +171,7 @@ security is the operator's responsibility.
    connection is read-only; subsequent loopback connections require
    approval while that automatic connection remains present.
 5. The client receives its permission and current snapshot. Both
-   permission levels display the same view until interactive controls are added.
+   permission levels display the same controls; editing requires read-write access.
 
 The modeless management window may remain open during normal operation.
 It is movable and initially fixed-size. Local permission actions
@@ -226,21 +224,30 @@ call count and the menu does not invoke any function.
 Four configuration panels are arranged in two columns: Reflex,
 Presentation (DXGI) and Controller (server) on the left, DLSS Frame
 Generation on the right. Associated values follow their overrides.
-Exclusive radio pairs display only their selected value.
+Exclusive radio pairs use a single Off/On dropdown.
 
-- No suffix: editable at the local controller.
-- `[unavailable]`: a configuration prerequisite is not satisfied.
-- `[locked]`: an acquisition lifecycle restriction prevents editing.
+A missing prerequisite or acquisition lock disables the corresponding
+widget, with `[unavailable]` or `[locked]` on its caption. Unknown
+reasons are non-editable. A read-only or disconnected client cannot edit
+any control. Changes are submitted individually, without an Apply
+button. At most one request is outstanding, with controls temporarily
+disabled until the result arrives. The client displays confirmed state
+rather than assuming an edit succeeded. Rejected changes show brief
+non-modal feedback in the configuration heading. The controller
+remains the authority for values and availability.
 
-A missing prerequisite takes precedence over a lifecycle lock. Unknown
-future reasons are treated as unavailable. The client remains read-only
-regardless of the reported setting availability.
+For Custom FPS, typing preserves a local draft; Enter or focus loss
+submits once, and Escape discards it. Incoming snapshots update the
+other controls without overwriting a draft while the field remains
+editable. Loss of permission, availability or connection cancels
+the draft. Selecting another control immediately after submitting an
+FPS edit may require another click while the request is outstanding.
 
 Changed configuration rows become bold for 1.5 seconds, independently.
 The initial snapshot is not highlighted; disconnection clears highlights.
 Before the first snapshot, configuration panels are empty and connection
 instructions appear in the operational pane. On disconnect the retained
-snapshot uses muted text, explicit stale headings and last-known acquisition
+snapshot uses disabled controls, explicit stale headings and last-known acquisition
 state. Inventory remains inspectable. A fresh snapshot restores normal
 presentation without highlighting the baseline. An early connection closure
 is reported as "Connection rejected or closed"; no specific rejection

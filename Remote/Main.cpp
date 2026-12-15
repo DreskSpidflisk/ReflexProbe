@@ -1,11 +1,15 @@
 #include "Connection.h"
 #include "RecentRows.h"
 #include "Presentation.h"
+#include "SettingView.h"
 #include "../Common/ControlDescriptions.h"
 #include "../Common/WrappedFunctions.h"
 #include <FL/Fl.H>
 #include <FL/Fl_Box.H>
 #include <FL/Fl_Button.H>
+#include <FL/Fl_Check_Button.H>
+#include <FL/Fl_Choice.H>
+#include <FL/Fl_Scroll.H>
 #include <FL/Fl_Menu_Button.H>
 #include <FL/Fl_Double_Window.H>
 #include <FL/Fl_Input.H>
@@ -15,6 +19,7 @@
 #include <FL/fl_draw.H>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace {
 namespace Ui = ReflexProbeUi;
@@ -23,7 +28,9 @@ namespace Presentation = Rpr::Presentation;
 constexpr const char* Acquisition[] = {"Idle", "Watching", "Active"};
 constexpr int Margin = 12, ColumnGap = 8, ContentTop = 44;
 constexpr int SettingFontSize = 13, OperationalFontSize = 14;
-constexpr int PanelHeader = 22, PanelMinimum = 52;
+constexpr int PanelHeader = 22, PanelMinimum = 56;
+constexpr int SettingInset = 6, ChoiceWidth = 142;
+int SettingRowHeight() { return std::max(24, fl_height(FL_HELVETICA, SettingFontSize) + 8); }
 constexpr int SplitterHeight = 6, ConfigurationHeader = 24;
 constexpr int OperationalMinimum = 100;
 constexpr int LeftMinimum = 3 * PanelMinimum + 2 * ColumnGap;
@@ -41,37 +48,27 @@ InitialSize MeasureInitialSize()
 {
     int x = 0, y = 0, workWidth = 0, workHeight = 0;
     Fl::screen_work_area(x, y, workWidth, workHeight);
-    const int lineHeight = std::max(fl_height(FL_COURIER, SettingFontSize),
-        fl_height(FL_COURIER_BOLD, SettingFontSize));
+    const int rowHeight = SettingRowHeight();
     double widest = 0;
-    for (size_t panel = 0; panel < Ui::GroupCount; ++panel) {
-        const auto& group = Ui::Groups[panel];
+    for (const auto& group : Ui::Groups) {
         for (size_t i = 0; i < group.count; ++i) {
             const auto field = group.fields[i];
             if (!Presentation::DisplayField(field)) continue;
-            const char* value = "(none)";
-            if (Presentation::FindRadio(field)) value = "(invalid)";
-            else if (field == Ui::Field::Refresh) value = "1000 Hz";
-            else if (field == Ui::Field::Fps) value = "10000.000";
-            else if (field == Ui::Field::FgOffMode) value = "After Success";
-            else if (field == Ui::Field::CaptureMode) value = "Bootstrap Only";
-            // Measure an ordinary longest row including disabled state,
-            // in both fonts. Exceptional longer values still wrap.
-            const auto sample = Presentation::FormatRow(panel, field, value, Wire::Availability::Unavailable);
-            for (auto font : {FL_COURIER, FL_COURIER_BOLD}) {
-                fl_font(font, SettingFontSize);
-                widest = std::max(widest, fl_width(sample.c_str()));
-            }
+            const auto caption = Presentation::RowName(field) + "  [unavailable]";
+            fl_font(FL_HELVETICA_BOLD, SettingFontSize);
+            const int editorWidth = Ui::Kind(field) == Ui::ControlKind::Checkbox
+                ? 24 : ChoiceWidth + 8;
+            widest = std::max(widest, fl_width(caption.c_str()) + editorWidth);
         }
     }
     const int columnWidth = static_cast<int>(std::ceil(widest)) +
-        Fl::scrollbar_size() + 16;
+        Fl::scrollbar_size() + 2 * SettingInset;
     const int opLineHeight = fl_height(FL_HELVETICA, OperationalFontSize);
     const int operationalHeight = std::max(OperationalMinimum, 50 + 3 * opLineHeight + 12);
     const int operationalCeiling = std::max(operationalHeight, 50 + 6 * opLineHeight + 12);
     std::array<int, Ui::GroupCount> heights{};
     for (size_t i = 0; i < heights.size(); ++i)
-        heights[i] = PanelHeader + static_cast<int>(Presentation::RowCount(i) + 1) * lineHeight + 12;
+        heights[i] = PanelHeader + static_cast<int>(Presentation::RowCount(i)) * rowHeight + 2 * SettingInset + 4;
     const int leftHeight = heights[0] + heights[1] + heights[2] + 2 * ColumnGap;
     const int desiredWidth = std::max(880, 2 * Margin + ColumnGap + 2 * columnWidth);
     const int desiredHeight = ContentTop + operationalHeight + SplitterHeight +
@@ -198,47 +195,197 @@ private:
     Fl_Text_Display* right_ = nullptr;
 };
 
-constexpr Fl_Text_Display::Style_Table_Entry SettingStyles[] = {
-    {FL_FOREGROUND_COLOR, FL_COURIER, SettingFontSize, 0, FL_BACKGROUND2_COLOR},
-    {FL_FOREGROUND_COLOR, FL_COURIER_BOLD, SettingFontSize, 0, FL_BACKGROUND2_COLOR},
-    {FL_INACTIVE_COLOR, FL_COURIER, SettingFontSize, 0, FL_BACKGROUND2_COLOR}
+// A choice popup may run a nested event loop; a check button has
+// transient pressed state between mouse events. Defer snapshot updates
+// until either native interaction completes, but check current permission
+// again in the callback before transmitting an edit.
+template <class Widget, bool TrackPress = false>
+class SettingButton : public Widget {
+public:
+    SettingButton(int X, int Y, int W, int H) : Widget(X, Y, W, H) {}
+    bool handling() const { return depth_ != 0 || pressed_; }
+    void DeferSync() { deferred_ = true; }
+    void OnSettled(void (*callback)(void*), void* data) { settled_ = callback; data_ = data; }
+    int handle(int event) override
+    {
+        ++depth_;
+        if constexpr (TrackPress) {
+            if (event == FL_PUSH && Fl::event_button() == FL_LEFT_MOUSE) pressed_ = true;
+            if (event == FL_RELEASE || event == FL_HIDE || event == FL_DEACTIVATE ||
+                event == FL_UNFOCUS) pressed_ = false;
+        }
+        const int result = Widget::handle(event);
+        if constexpr (TrackPress) {
+            if (event == FL_PUSH && !result) pressed_ = false;
+        }
+        --depth_;
+        if (!handling() && deferred_) {
+            deferred_ = false;
+            if (settled_) settled_(data_);
+        }
+        return result;
+    }
+private:
+    unsigned depth_ = 0;
+    bool deferred_ = false, pressed_ = false;
+    void (*settled_)(void*) = nullptr;
+    void* data_ = nullptr;
+};
+using SettingChoice = SettingButton<Fl_Choice>;
+using SettingCheck = SettingButton<Fl_Check_Button, true>;
+
+// Draft input is not authoritative state. Enter/focus loss submit once;
+// Escape cancels. Programmatic value changes never invoke a callback.
+class FpsInput : public Fl_Input {
+public:
+    FpsInput(int X, int Y, int W, int H) : Fl_Input(X, Y, W, H)
+    {
+        when(FL_WHEN_NEVER);
+        maximum_size(static_cast<int>(Wire::kMaxFpsText));
+    }
+    bool cancelled() const { return cancelled_; }
+    void Sync(const std::string& text, bool editable)
+    {
+        if (editable && dirty_) return;
+        dirty_ = false;
+        if (text != value()) Fl_Input::value(text.c_str());
+    }
+    int handle(int event) override
+    {
+        if (event == FL_KEYDOWN) {
+            const int key = Fl::event_key();
+            if (key == FL_Escape) {
+                if (dirty_) Commit(true);
+                return 1;
+            }
+            if (key == FL_Enter || key == FL_KP_Enter) {
+                if (dirty_) Commit(false);
+                return 1;
+            }
+        }
+        if (event == FL_UNFOCUS) {
+            const int result = Fl_Input::handle(event);
+            if (dirty_) Commit(false);
+            return result;
+        }
+        const std::string previous = value();
+        const int result = Fl_Input::handle(event);
+        if (active_r() && previous != value()) dirty_ = true;
+        return result;
+    }
+private:
+    bool dirty_ = false, cancelled_ = false;
+    void Commit(bool cancel)
+    {
+        dirty_ = false;
+        cancelled_ = cancel;
+        do_callback();
+        cancelled_ = false;
+    }
 };
 
-struct SettingsPanelData {
-    Fl_Text_Buffer text, styles;
-    Fl_Text_Display* display = nullptr;
-    std::string renderedText, renderedStyles;
+struct SettingRow {
+    Ui::Field field = Ui::Field::Count;
+    SettingCheck* check = nullptr;
+    SettingChoice* choice = nullptr;
+    FpsInput* fps = nullptr;
+    Fl_Box* caption = nullptr;
+    Rpr::SettingItems items;
+    std::string placeholder;
+    Fl_Widget* Editor() const
+    {
+        if (check) return check;
+        if (choice) return choice;
+        return fps;
+    }
+    Fl_Widget* Caption() const { return caption ? static_cast<Fl_Widget*>(caption) : Editor(); }
 };
+using SettingRows = std::array<SettingRow, Ui::FieldCount>;
 
 class SettingsPanel : public Fl_Group {
 public:
-    SettingsPanel(int X, int Y, int W, int H, const char* title, SettingsPanelData& data)
-        : Fl_Group(X, Y, W, H)
+    SettingsPanel(int X, int Y, int W, int H, const Ui::Group& group, SettingRows& rows)
+        : Fl_Group(X, Y, W, H), group_(group), rows_(rows)
     {
         begin();
-        heading_ = new Fl_Box(X, Y, W, PanelHeader, title);
+        heading_ = new Fl_Box(X, Y, W, PanelHeader, group.title);
         heading_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         heading_->labelfont(FL_HELVETICA);
-        display_ = new Fl_Text_Display(X, Y + PanelHeader, W, H - PanelHeader);
-        display_->buffer(&data.text);
-        display_->textfont(FL_COURIER);
-        display_->textsize(SettingFontSize);
-        display_->wrap_mode(Fl_Text_Display::WRAP_AT_BOUNDS, 0);
-        data.display = display_;
+        scroll_ = new Fl_Scroll(X, Y + PanelHeader, W, H - PanelHeader);
+        scroll_->type(Fl_Scroll::VERTICAL);
+        scroll_->box(FL_DOWN_BOX);
+        scroll_->begin();
+        for (size_t i = 0; i < group_.count; ++i) {
+            const auto field = group_.fields[i];
+            if (!Presentation::DisplayField(field)) continue;
+            auto& row = rows_[Ui::Index(field)];
+            row.field = field;
+            const auto name = Presentation::RowName(field);
+            if (Ui::Kind(field) == Ui::ControlKind::Checkbox) {
+                row.check = new SettingCheck(X, Y, 1, 1);
+            } else {
+                row.caption = new Fl_Box(X, Y, 1, 1);
+                if (field == Ui::Field::Fps) {
+                    row.fps = new FpsInput(X, Y, 1, 1);
+                    row.fps->textsize(SettingFontSize);
+                } else {
+                    row.choice = new SettingChoice(X, Y, 1, 1);
+                    row.choice->textsize(SettingFontSize);
+                }
+            }
+            row.Caption()->copy_label(name.c_str());
+            row.Caption()->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
+            row.Caption()->labelsize(SettingFontSize);
+            row.Editor()->deactivate();
+        }
+        scroll_->end();
         end();
         resizable(nullptr);
+        scroll_->hide();
+        resize(X, Y, W, H);
+    }
+
+    void ShowRows(bool show)
+    {
+        if (show && !scroll_->visible()) scroll_->show();
+        else if (!show && scroll_->visible()) scroll_->hide();
     }
 
     void resize(int X, int Y, int W, int H) override
     {
+        const int previousY = scroll_->yposition();
+        scroll_->scroll_to(0, 0);
         Fl_Widget::resize(X, Y, W, H);
         heading_->resize(X, Y, W, PanelHeader);
-        display_->resize(X, Y + PanelHeader, W, H - PanelHeader);
+        scroll_->resize(X, Y + PanelHeader, W, H - PanelHeader);
+        const int rowHeight = SettingRowHeight();
+        const int left = X + SettingInset;
+        const int width = std::max(1, W - 2 * SettingInset - Fl::scrollbar_size());
+        const int editorWidth = std::min(ChoiceWidth, std::max(1, width / 2));
+        int top = Y + PanelHeader + SettingInset;
+        for (size_t i = 0; i < group_.count; ++i) {
+            const auto field = group_.fields[i];
+            if (!Presentation::DisplayField(field)) continue;
+            auto& row = rows_[Ui::Index(field)];
+            if (row.check) {
+                row.check->resize(left, top, width, rowHeight);
+            } else {
+                row.caption->resize(left, top, std::max(1, width - editorWidth - 6), rowHeight);
+                row.Editor()->resize(left + width - editorWidth, top + 1, editorWidth, rowHeight - 2);
+            }
+            top += rowHeight;
+        }
+        scroll_->init_sizes();
+        const int maxScroll = std::max(0, top - (Y + H) + SettingInset + 4);
+        scroll_->scroll_to(0, std::clamp(previousY, 0, maxScroll));
         init_sizes();
+        redraw();
     }
 private:
+    const Ui::Group& group_;
+    SettingRows& rows_;
     Fl_Box* heading_ = nullptr;
-    Fl_Text_Display* display_ = nullptr;
+    Fl_Scroll* scroll_ = nullptr;
 };
 
 // Only this horizontal bar initiates a resize. No implicit tile edges,
@@ -288,7 +435,7 @@ class BodyPane : public Fl_Group {
 public:
     BodyPane(int X, int Y, int W, int H, const InitialSize& initial,
         Fl_Text_Buffer& left, Fl_Text_Buffer& right,
-        std::array<SettingsPanelData, Ui::GroupCount>& data)
+        SettingRows& rows)
         : Fl_Group(X, Y, W, H), preferredOpHeight_(initial.operationalHeight),
           desired_(initial.panelHeights), operationalCeiling_(initial.operationalCeiling)
     {
@@ -299,12 +446,12 @@ public:
         operational_ = new OperationalPane(X, Y, W, initial.operationalHeight, left, right);
         splitter_ = new Splitter(X, Y + initial.operationalHeight, W, SplitterHeight);
         splitter_->callback(Drag, this);
-        heading_ = new Fl_Box(X, Y, W, ConfigurationHeader, "Controller configuration | read-only");
+        heading_ = new Fl_Box(X, Y, W, ConfigurationHeader, "Controller configuration | disconnected");
         heading_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         heading_->labelfont(FL_HELVETICA);
         // Creation order follows the actual visual column-major order.
         for (size_t i = 0; i < panels_.size(); ++i)
-            panels_[i] = new SettingsPanel(X, Y, W / 2, desired_[i], Ui::Groups[i].title, data[i]);
+            panels_[i] = new SettingsPanel(X, Y, W / 2, desired_[i], Ui::Groups[i], rows);
         end();
         resizable(nullptr);
         Layout();
@@ -312,12 +459,14 @@ public:
 
     OperationalPane* operational() const { return operational_; }
 
-    void SetStale(bool stale)
+    void SetStale(bool stale) { operational_->SetStale(stale); }
+    void ConfigurationStatus(const std::string& text, bool haveSnapshot)
     {
-        heading_->copy_label(stale ? "Controller configuration | stale snapshot" :
-            "Controller configuration | read-only");
-        operational_->SetStale(stale);
-        redraw();
+        if (text != heading_->label()) {
+            heading_->copy_label(text.c_str());
+            heading_->redraw();
+        }
+        for (auto* panel : panels_) panel->ShowRows(haveSnapshot);
     }
 
     void resize(int X, int Y, int W, int H) override
@@ -411,13 +560,19 @@ public:
         button_ = new Fl_Button(326, 10, 104, 26, "Connect");
         status_ = new Fl_Box(442, 10, initial.width - Margin - 442, 26, "Disconnected");
         status_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
-        status_->tooltip("Plain TCP. Read-write permission is reported, but editing is not implemented at this checkpoint.");
+        status_->tooltip("Plain TCP. The controller authorizes and validates every edit.");
         toolbar->end();
         toolbar->resizable(status_);
 
         body_ = new BodyPane(Margin, ContentTop, contentWidth, contentHeight,
-            initial, leftLabels_, rightLabels_, panels_);
+            initial, leftLabels_, rightLabels_, rows_);
         operational_ = body_->operational();
+        for (auto& row : rows_) {
+            if (!row.Editor()) continue;
+            row.Editor()->callback(Edit, this);
+            if (row.choice) row.choice->OnSettled(RefreshAfterInteraction, this);
+            if (row.check) row.check->OnSettled(RefreshAfterInteraction, this);
+        }
         window_.end();
         window_.resizable(body_);
         window_.size_range(740, 430);
@@ -436,7 +591,7 @@ private:
     Rpr::Connection connection_;
     Rpr::Snapshot snapshot_;
     Fl_Text_Buffer leftLabels_, rightLabels_;
-    std::array<SettingsPanelData, Ui::GroupCount> panels_;
+    SettingRows rows_{};
     Rpr::RecentRows recent_;
     Fl_Double_Window window_;
     Fl_Input* host_ = nullptr;
@@ -445,7 +600,10 @@ private:
     Fl_Box* status_ = nullptr;
     BodyPane* body_ = nullptr;
     OperationalPane* operational_ = nullptr;
-    bool haveSnapshot_ = false, stale_ = false;
+    bool haveSnapshot_ = false, stale_ = false, syncing_ = false;
+    Ui::Field pendingField_ = Ui::Field::Count;
+    std::string notice_;
+    Rpr::RecentRows::Time noticeUntil_{};
     std::string leftText_, rightText_, statusText_;
 
     void RefreshStatus() {
@@ -456,23 +614,138 @@ private:
         const char* caption = connection_.Active() ? "Disconnect" : "Connect";
         if (std::string(button_->label()) != caption) button_->copy_label(caption);
     }
-    void ApplySettings(SettingsPanelData& column, const std::string& text, const std::string& styles) {
-        if (text == column.renderedText && styles == column.renderedStyles) return;
-        auto* display = column.display;
-        const int top = display->scroll_row();
-        const bool textChanged = text != column.renderedText;
-        if (textChanged) {
-            // Do not expose mismatched byte offsets to the text callbacks.
-            display->highlight_data(nullptr, nullptr, 0, 0, nullptr, nullptr);
-            column.text.text(text.c_str());
-            column.renderedText = text;
+    bool Live() const { return haveSnapshot_ && !stale_ && connection_.Active(); }
+    void Notice(Ui::Field field, const char* message)
+    {
+        notice_.clear();
+        if (*message) {
+            if (Ui::IsDisplayedField(field)) notice_ = Presentation::RowName(field) + ": ";
+            notice_ += message;
+            noticeUntil_ = Rpr::RecentRows::Clock::now() + std::chrono::seconds(4);
         }
-        column.styles.text(styles.c_str());
-        column.renderedStyles = styles;
-        display->highlight_data(&column.styles, SettingStyles, 3, 0, nullptr, nullptr);
-        display->resize(display->x(), display->y(), display->w(), display->h());
-        if (textChanged) display->scroll(top, 0);
-        display->redisplay_range(0, column.text.length());
+    }
+    void SyncControls()
+    {
+        if (syncing_) return;
+        syncing_ = true;
+        const bool live = Live(), pending = connection_.SettingPending();
+        std::string heading = "Controller configuration | ";
+        if (stale_) heading += "stale snapshot";
+        else if (!live) heading += connection_.Active() ? "awaiting snapshot" : "disconnected";
+        else heading += snapshot_.access == Wire::Access::ReadWrite ? "read-write" : "read-only";
+        if (live && pending) heading += " | Applying...";
+        else if (live && !notice_.empty()) heading += " | " + notice_;
+        body_->ConfigurationStatus(heading, haveSnapshot_);
+        for (auto& row : rows_) {
+            auto* editor = row.Editor();
+            if (!editor || !haveSnapshot_) continue;
+            if (row.choice && row.choice->handling()) {
+                row.choice->DeferSync();
+                continue;
+            }
+            if (row.check && row.check->handling()) {
+                row.check->DeferSync();
+                continue;
+            }
+            const auto field = row.field;
+            auto items = Rpr::ChoicesFor(snapshot_, field);
+            const auto view = Rpr::ViewSetting(snapshot_, field, items);
+            const bool editable = Rpr::CanEditSetting(snapshot_, view, live, pending);
+            const std::string caption = Presentation::RowName(field) + Wire::AvailabilitySuffix(view.availability);
+            if (caption != row.Caption()->label()) row.Caption()->copy_label(caption.c_str());
+            const auto font = !stale_ && recent_.Bold(Ui::Index(field)) ? FL_HELVETICA_BOLD : FL_HELVETICA;
+            if (row.Caption()->labelfont() != font) {
+                row.Caption()->labelfont(font);
+                row.Caption()->redraw();
+            }
+            const char* tooltip = !live ? "Disconnected; last known value" :
+                view.availability == Wire::Availability::Locked ? "Locked by controller" :
+                !Wire::IsAvailable(view.availability) ? "Unavailable at controller" :
+                snapshot_.access != Wire::Access::ReadWrite ? "Read-only permission" :
+                pending ? "Awaiting controller result" :
+                row.fps ? "Enter or focus loss commits; Escape cancels" : nullptr;
+            editor->tooltip(tooltip);
+            if (row.caption) {
+                row.caption->tooltip(tooltip);
+                const auto color = stale_ || !Wire::IsAvailable(view.availability)
+                    ? FL_INACTIVE_COLOR : FL_FOREGROUND_COLOR;
+                if (row.caption->labelcolor() != color) {
+                    row.caption->labelcolor(color);
+                    row.caption->redraw();
+                }
+            }
+            if (row.check) {
+                if (row.check->value() != (view.selected == 1)) row.check->value(view.selected == 1);
+            } else if (row.choice) {
+                const std::string placeholder = view.selected < 0 ? view.text : "";
+                if (items != row.items || placeholder != row.placeholder) {
+                    row.choice->clear();
+                    for (const auto& item : items) row.choice->add(item.label.c_str());
+                    if (!placeholder.empty()) row.choice->add(placeholder.c_str(), 0, nullptr, nullptr, FL_MENU_INACTIVE);
+                    row.items = std::move(items);
+                    row.placeholder = placeholder;
+                }
+                const int selected = view.selected >= 0 ? view.selected : static_cast<int>(row.items.size());
+                if (row.choice->value() != selected) row.choice->value(selected);
+            } else if (row.fps) {
+                // Cancel a draft before deactivation can deliver FL_UNFOCUS.
+                row.fps->Sync(view.text, editable);
+            }
+            if (editable && !editor->active()) editor->activate();
+            else if (!editable && editor->active()) editor->deactivate();
+        }
+        syncing_ = false;
+    }
+    static void RefreshAfterInteraction(void* data)
+    {
+        static_cast<ClientWindow*>(data)->SyncControls();
+    }
+    static void Edit(Fl_Widget* widget, void* data)
+    {
+        auto& self = *static_cast<ClientWindow*>(data);
+        if (self.syncing_) return;
+        for (auto& row : self.rows_) {
+            if (row.Editor() != widget) continue;
+            self.Submit(row);
+            break;
+        }
+    }
+    void Submit(SettingRow& row)
+    {
+        const auto field = row.field;
+        const auto view = Rpr::ViewSetting(snapshot_, field, Rpr::ChoicesFor(snapshot_, field));
+        if (row.fps && row.fps->cancelled()) { SyncControls(); return; }
+        if (!Rpr::CanEditSetting(snapshot_, view, Live(), connection_.SettingPending())) {
+            SyncControls();
+            return;
+        }
+        uint32_t value = 0;
+        std::string fps;
+        if (row.check) value = row.check->value() ? 1u : 0u;
+        else if (row.choice) {
+            // Read the menu's displayed value, not an index into a newer
+            // snapshot that might have arrived inside its popup loop.
+            const int index = row.choice->value();
+            if (index < 0 || static_cast<size_t>(index) >= row.items.size()) {
+                SyncControls();
+                return;
+            }
+            value = row.items[static_cast<size_t>(index)].value;
+        } else if (row.fps) {
+            fps = row.fps->value();
+            if (!Wire::ValidFpsText(fps)) {
+                Notice(field, "Invalid value");
+                SyncControls();
+                return;
+            }
+        }
+        if (connection_.RequestSetting(field, value, fps)) {
+            pendingField_ = field;
+            notice_.clear();
+        } else {
+            Notice(field, "Change not sent");
+        }
+        SyncControls();
     }
 
     void MarkStale() {
@@ -482,8 +755,9 @@ private:
         body_->SetStale(true);
         operational_->UpdateLabels(std::string("Acquisition: ") + Acquisition[snapshot_.acquisition] +
             " (last known)", snapshot_.wrappedFunctionBits);
-        for (auto& column : panels_)
-            ApplySettings(column, column.renderedText, std::string(column.renderedText.size(), 'C'));
+        pendingField_ = Ui::Field::Count;
+        notice_.clear();
+        SyncControls();
     }
 
     void Render(bool baseline, Rpr::RecentRows::Time now) {
@@ -495,56 +769,12 @@ private:
         std::string acquisition = std::string("Acquisition: ") + Acquisition[v.acquisition];
         if (v.acquisition == 1) acquisition += " | Settings locked";
         operational_->UpdateLabels(acquisition, v.wrappedFunctionBits);
-        for (size_t panel = 0; panel < Ui::GroupCount; ++panel) {
-            std::string settings, styles;
-            const auto& group = Ui::Groups[panel];
-            for (size_t i = 0; i < group.count; ++i) {
-                const auto field = group.fields[i];
-                if (!Presentation::DisplayField(field)) continue;
-                const auto index = Ui::Index(field);
-                auto availability = Wire::Availability::Unavailable;
-                std::string value;
-                if (const auto* pair = Presentation::FindRadio(field)) {
-                    const auto& off = v.checks[Ui::Index(pair->off)];
-                    const auto& on = v.checks[Ui::Index(pair->on)];
-                    availability = Wire::CombineAvailability(off.availability, on.availability);
-                    value = Presentation::RadioValue(off.checked, on.checked);
-                } else if (index < Ui::CheckCount) {
-                    const auto& check = v.checks[index];
-                    availability = check.availability;
-                    value = check.checked ? Ui::On.text : Ui::Off.text;
-                } else if (field == Ui::Field::Fps) {
-                    availability = v.fpsAvailability;
-                    value = v.texts[0];
-                } else {
-                    const auto& choice = v.choices[index - Ui::CheckCount];
-                    availability = choice.availability;
-                    const int selected = choice.index;
-                    if (selected < 0) {
-                        value = "(none)";
-                    } else {
-                        switch (field) {
-                        case Ui::Field::Refresh: {
-                            const auto hz = v.refreshChoices[static_cast<size_t>(selected)];
-                            value = hz ? std::to_string(hz) + " Hz" : Ui::Custom.text;
-                            break;
-                        }
-                        case Ui::Field::Multiplier: value = Ui::Multipliers[selected].text; break;
-                        case Ui::Field::FgOffMode: value = Ui::FgOffModes[selected].text; break;
-                        case Ui::Field::SyncInterval: value = Ui::SyncIntervals[selected].text; break;
-                        case Ui::Field::CaptureMode: value = Ui::CaptureModes[selected].text; break;
-                        default: break;
-                        }
-                    }
-                }
-                const auto line = Presentation::FormatRow(panel, field, value, availability);
-                recent_.Observe(index, line, baseline, now);
-                if (!settings.empty()) { settings += '\n'; styles += 'A'; }
-                settings += line;
-                styles.append(line.size(), recent_.Bold(index) ? 'B' : 'A');
-            }
-            ApplySettings(panels_[panel], settings, styles);
+        for (const auto& row : rows_) {
+            if (!row.Editor()) continue;
+            const auto view = Rpr::ViewSetting(v, row.field, Rpr::ChoicesFor(v, row.field));
+            recent_.Observe(Ui::Index(row.field), view.text + Wire::AvailabilitySuffix(view.availability), baseline, now);
         }
+        SyncControls();
     }
     static void Tick(void* data) {
         auto& self = *static_cast<ClientWindow*>(data);
@@ -553,17 +783,29 @@ private:
         const auto now = Rpr::RecentRows::Clock::now();
         if (active) {
             const bool expired = self.recent_.Expire(now);
+            bool feedbackChanged = false;
+            Wire::SettingResult result{};
+            if (self.connection_.TakeSettingResult(result)) {
+                self.Notice(self.pendingField_, Rpr::SettingFailure(result.outcome));
+                self.pendingField_ = Ui::Field::Count;
+                feedbackChanged = true;
+            }
+            if (!self.notice_.empty() && now >= self.noticeUntil_) {
+                self.notice_.clear();
+                feedbackChanged = true;
+            }
             if (updated) {
                 const bool baseline = !self.haveSnapshot_ || self.stale_;
                 self.haveSnapshot_ = true;
                 if (self.stale_) self.body_->SetStale(false);
                 self.stale_ = false;
                 self.Render(baseline, now);
-            } else if (expired && self.haveSnapshot_ && !self.stale_) {
-                self.Render(false, now);
+            } else if (expired || feedbackChanged) {
+                self.SyncControls();
             }
         } else {
             self.MarkStale();
+            self.SyncControls();
         }
         self.RefreshStatus();
         if (active) Fl::repeat_timeout(0.05, Tick, data);
@@ -578,6 +820,7 @@ private:
         self.MarkStale();
         if (self.connection_.Active()) self.connection_.Stop();
         else if (self.connection_.Start(self.host_->value(), self.port_->value())) Fl::add_timeout(0.0, Tick, data);
+        self.SyncControls();
         self.RefreshStatus();
     }
     static void Close(Fl_Widget*, void* data) {

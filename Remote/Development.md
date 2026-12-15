@@ -310,6 +310,40 @@ request ordering and gameplay behavior require validation. The GUI
 still has no edit controls, so native observation is not a test of
 request application. No injected DLL changes.
 
+## December 14, 2026: Configuration milestone, Phase D
+
+The maintainer accepted the Phase C development checkpoint after
+native regression testing. Actual remote writes were not validated
+by the observation-only GUI. Phase D replaces configuration text
+displays with widgets derived from the shared field descriptions.
+The four panels, independently scrollable contents, horizontal
+splitter, operational labels and inventory remain.
+
+Read-only and read-write peers use the same widgets. The portable
+SettingView projection exposes server-published values, availability
+and stable menu item values, not duplicated policy rules. The client
+disables edits while disconnected, unavailable, read-only or awaiting
+a result; it restores authoritative values instead of assuming success.
+FPS edits preserve a local draft while editable, commit on Enter or
+focus loss and cancel on Escape or loss of editability. The client
+does only the shared syntax check. Errors use temporary non-modal
+configuration-heading feedback. An open choice keeps its menu data
+stable through FLTK's nested event loop.
+
+The controller resource caption is updated to describe read-write
+access. No controller logic, wire protocol, injected DLL or runtime
+dependencies change. The portable SettingViewTest passed with GCC
+at -O2, C++17, -Wall -Wextra -Wpedantic -Werror and with Clang at -O1
+under AddressSanitizer and UndefinedBehaviorSanitizer, also with
+warnings as errors. All seven test-source Git blob hashes matched the
+staged tree. The test is included as rpr_setting_view_test in CTest.
+The full CTest suite and native FLTK build were not run in the
+development container; FLTK and direct GitHub access are unavailable.
+Native widget interactions, actual remote writes and multi-peer
+convergence remain validation tasks. Checkbox press state and choice
+popup state are both protected against snapshot updates until the
+native interaction finishes; current access is checked in callbacks.
+
 ## Development direction (not implemented)
 
 After validating the v3 multi-peer observation and authorization checkpoint,

@@ -45,7 +45,7 @@ BEGIN
     LTEXT "TCP Not Listening", IDC_REMOTE_PEER_ENDPOINT, 8, 50, 314, 12
     CONTROL "", IDC_REMOTE_PEER_LIST, "SysListView32", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_BORDER | 0x0001 | 0x0004 | 0x0008, 8, 67, 314, 112
     LTEXT "", IDC_REMOTE_PEER_COUNT, 8, 184, 314, 12
-    LTEXT "Client GUI observation only. TCP is unencrypted.", -1, 8, 198, 314, 12
+    LTEXT "Read-write peers may edit settings. TCP is unencrypted.", -1, 8, 198, 314, 12
     PUSHBUTTON "Read-only", IDC_REMOTE_PEER_READ_ONLY, 8, 218, 66, 18
     PUSHBUTTON "Read-write", IDC_REMOTE_PEER_READ_WRITE, 80, 218, 66, 18
     PUSHBUTTON "Disconnect", IDC_REMOTE_PEER_DISCONNECT, 152, 218, 70, 18
