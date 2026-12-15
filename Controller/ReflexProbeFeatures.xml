@@ -1,21 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ProjectSchemaDefinitions xmlns="http://schemas.microsoft.com/build/2009/properties">
-  <Rule Name="ReflexProbeFeatures" DisplayName="ReflexProbe Features" PageTemplate="generic">
+  <Rule Name="ReflexProbeFeatures" DisplayName="ReflexProbe Features" PageTemplate="generic"
+        Description="Optional controller build features" xmlns="http://schemas.microsoft.com/build/2009/properties">
     <Rule.DataSource>
-      <DataSource Persistence="UserFile" ItemType="" HasConfigurationCondition="true" />
+      <DataSource Persistence="UserFile" HasConfigurationCondition="true" />
     </Rule.DataSource>
     <Rule.Categories>
       <Category Name="Features" DisplayName="Optional Features" />
     </Rule.Categories>
-    <BoolProperty Name="ReflexProbeRemote" Category="Features" DisplayName="Remote Support" Default="true"
+    <BoolProperty Name="ReflexProbeRemote" Category="Features" DisplayName="Remote Support" Default="true" IncludeInCommandLine="false"
                   Description="Include ReflexProbe Remote networking and management functionality in the controller. Applies to Debug and Release; rebuild after changing.">
       <BoolProperty.DataSource>
-        <DataSource Persistence="UserFile" ItemType="" HasConfigurationCondition="false" />
+        <DataSource Persistence="UserFile" HasConfigurationCondition="false" />
       </BoolProperty.DataSource>
     </BoolProperty>
     <!-- Native property-page visibility workaround: an otherwise entirely
          configuration-independent rule can be hidden by Visual Studio.
          This invisible property has no build semantics or user setting. -->
-    <StringProperty Name="ReflexProbeFeaturePageVisibility" Visible="false" />
+    <StringProperty Name="ReflexProbeFeaturePageVisibility" Visible="false" IncludeInCommandLine="false" />
   </Rule>
 </ProjectSchemaDefinitions>

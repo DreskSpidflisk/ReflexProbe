@@ -68,10 +68,11 @@
     <None Include="Fonts\Go-Mono.ttf" />
     <None Include="Fonts\Go-Mono-LICENSE.txt" />
   </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ItemGroup>
-    <PropertyPageSchema Include="$(MSBuildProjectDirectory)\ReflexProbeFeatures.xml">
+    <ProjectTools Include="ReflexProbeFeatures" />
+    <PropertyPageSchema Include="ReflexProbeFeatures.xml">
       <Context>Project</Context>
     </PropertyPageSchema>
   </ItemGroup>
-  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>
