@@ -333,6 +333,12 @@ public:
                     row.choice->textsize(SettingFontSize);
                 }
             }
+            // Fl_Box and Fl_Check_Button default to transparent boxes.
+            // Fl_Scroll can redraw just a damaged child without erasing
+            // its old label. Paint the matching background on every draw
+            // so font, availability and caption changes cannot accumulate.
+            row.Caption()->box(FL_FLAT_BOX);
+            row.Caption()->color(scroll_->color());
             row.Caption()->copy_label(name.c_str());
             row.Caption()->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
             row.Caption()->labelsize(SettingFontSize);
@@ -447,6 +453,8 @@ public:
         splitter_ = new Splitter(X, Y + initial.operationalHeight, W, SplitterHeight);
         splitter_->callback(Drag, this);
         heading_ = new Fl_Box(X, Y, W, ConfigurationHeader, "Controller configuration | disconnected");
+        heading_->box(FL_FLAT_BOX);
+        heading_->color(color());
         heading_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         heading_->labelfont(FL_HELVETICA);
         // Creation order follows the actual visual column-major order.
