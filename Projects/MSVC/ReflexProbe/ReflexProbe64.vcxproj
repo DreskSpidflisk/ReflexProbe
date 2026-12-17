@@ -19,29 +19,28 @@
     <ConfigurationType>DynamicLibrary</ConfigurationType><UseDebugLibraries>false</UseDebugLibraries><PlatformToolset>v143</PlatformToolset><WholeProgramOptimization>true</WholeProgramOptimization><CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <Import Project="..\RepositoryPaths.props" />
   <PropertyGroup>
-    <OutDir>$(SolutionDir)bin\$(Platform)\$(Configuration)\</OutDir>
-    <IntDir>$(SolutionDir)obj\ReflexProbe64\$(Platform)\$(Configuration)\</IntDir>
     <TargetName>ReflexProbe64</TargetName>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <ClCompile><WarningLevel>Level4</WarningLevel><TreatWarningAsError>true</TreatWarningAsError><SDLCheck>true</SDLCheck><PreprocessorDefinitions>_DEBUG;UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp17</LanguageStandard><AdditionalIncludeDirectories>$(STREAMLINE_SDK)\include;..\Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
+    <ClCompile><WarningLevel>Level4</WarningLevel><TreatWarningAsError>true</TreatWarningAsError><SDLCheck>true</SDLCheck><PreprocessorDefinitions>_DEBUG;UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp17</LanguageStandard><AdditionalIncludeDirectories>$(STREAMLINE_SDK)\include;$(ReflexProbeRoot)Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
     <Link><SubSystem>Windows</SubSystem><GenerateDebugInformation>true</GenerateDebugInformation><AdditionalDependencies>version.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <ClCompile><WarningLevel>Level4</WarningLevel><TreatWarningAsError>true</TreatWarningAsError><FunctionLevelLinking>true</FunctionLevelLinking><IntrinsicFunctions>true</IntrinsicFunctions><SDLCheck>true</SDLCheck><PreprocessorDefinitions>NDEBUG;UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp17</LanguageStandard><Optimization>MaxSpeed</Optimization><AdditionalIncludeDirectories>$(STREAMLINE_SDK)\include;..\Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
+    <ClCompile><WarningLevel>Level4</WarningLevel><TreatWarningAsError>true</TreatWarningAsError><FunctionLevelLinking>true</FunctionLevelLinking><IntrinsicFunctions>true</IntrinsicFunctions><SDLCheck>true</SDLCheck><PreprocessorDefinitions>NDEBUG;UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp17</LanguageStandard><Optimization>MaxSpeed</Optimization><AdditionalIncludeDirectories>$(STREAMLINE_SDK)\include;$(ReflexProbeRoot)Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
     <Link><SubSystem>Windows</SubSystem><EnableCOMDATFolding>true</EnableCOMDATFolding><OptimizeReferences>true</OptimizeReferences><GenerateDebugInformation>true</GenerateDebugInformation><AdditionalDependencies>version.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="ReflexProbe64.cpp" />
-    <ClCompile Include="PresentationDxgi.cpp" />
-    <ClCompile Include="FgInputHooks.cpp" />
+    <ClCompile Include="$(ReflexProbeRoot)Injected\ReflexProbe64.cpp" />
+    <ClCompile Include="$(ReflexProbeRoot)Injected\PresentationDxgi.cpp" />
+    <ClCompile Include="$(ReflexProbeRoot)Injected\FgInputHooks.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="..\Common\Protocol.h" />
-    <ClInclude Include="..\Common\Version.h" />
-    <ClInclude Include="PresentationDxgi.h" />
-    <ClInclude Include="FgInputHooks.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Common\Protocol.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Common\Version.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Injected\PresentationDxgi.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Injected\FgInputHooks.h" />
   </ItemGroup>
   <!-- Optional Synthetic FG module. The ordinary sources never reference it;
        build with /p:ReflexProbeSyntheticFg=false to exclude it entirely. -->
@@ -49,19 +48,22 @@
     <ReflexProbeSyntheticFg Condition="'$(ReflexProbeSyntheticFg)'==''">true</ReflexProbeSyntheticFg>
   </PropertyGroup>
   <ItemGroup Condition="'$(ReflexProbeSyntheticFg)'=='true'">
-    <ClCompile Include="SyntheticFg\SyntheticFg.cpp" />
-    <ClCompile Include="SyntheticFg\FrameTagContinuity.cpp" />
-    <ClCompile Include="SyntheticFg\LegacyTagContinuity.cpp" />
-    <ClCompile Include="SyntheticFg\FgPrivateTextures.cpp" />
-    <ClInclude Include="SyntheticFg\FrameTagContinuity.h" />
-    <ClInclude Include="SyntheticFg\LegacyTagContinuity.h" />
-    <ClInclude Include="SyntheticFg\FgPrivateTextures.h" />
+    <ClCompile Include="$(ReflexProbeRoot)Injected\SyntheticFg\SyntheticFg.cpp" />
+    <ClCompile Include="$(ReflexProbeRoot)Injected\SyntheticFg\FrameTagContinuity.cpp" />
+    <ClCompile Include="$(ReflexProbeRoot)Injected\SyntheticFg\LegacyTagContinuity.cpp" />
+    <ClCompile Include="$(ReflexProbeRoot)Injected\SyntheticFg\FgPrivateTextures.cpp" />
+    <ClInclude Include="$(ReflexProbeRoot)Injected\SyntheticFg\FrameTagContinuity.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Injected\SyntheticFg\LegacyTagContinuity.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Injected\SyntheticFg\FgPrivateTextures.h" />
   </ItemGroup>
   <Target Name="CheckReflexProbeDependencies" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('$(STREAMLINE_SDK)\include\sl_reflex.h')" Text="STREAMLINE_SDK must point at an NVIDIA Streamline SDK containing include\sl_reflex.h (same convention as GSyncProbe.NV)." />
   </Target>
+  <ItemDefinitionGroup>
+    <ResourceCompile><AdditionalIncludeDirectories>$(ReflexProbeRoot)Injected;$(ReflexProbeRoot)Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ResourceCompile>
+  </ItemDefinitionGroup>
   <ItemGroup>
-    <ResourceCompile Include="ReflexProbe64.rc" />
+    <ResourceCompile Include="$(ReflexProbeRoot)Injected\ReflexProbe64.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

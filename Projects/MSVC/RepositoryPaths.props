@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Independent of the solution location and also valid for direct project builds. -->
+  <PropertyGroup>
+    <ReflexProbeRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..'))\</ReflexProbeRoot>
+    <OutDir>$(ReflexProbeRoot)bin\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(ReflexProbeRoot)obj\$(MSBuildProjectName)\$(Platform)\$(Configuration)\</IntDir>
+  </PropertyGroup>
+</Project>

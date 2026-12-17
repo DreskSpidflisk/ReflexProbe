@@ -2,11 +2,11 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ReflexProbe", "Controller\ReflexProbe.vcxproj", "{A48185B2-0C65-4A61-A871-C23BC96DE1E7}"
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ReflexProbe", "ReflexProbe.vcxproj", "{A48185B2-0C65-4A61-A871-C23BC96DE1E7}"
 EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ReflexProbe64", "Injected\ReflexProbe64.vcxproj", "{D8623F64-7694-4CB2-AC1E-09C9B715A2B3}"
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ReflexProbe64", "ReflexProbe64.vcxproj", "{D8623F64-7694-4CB2-AC1E-09C9B715A2B3}"
 EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "SyntheticFgD3D12Test", "Experiments\SyntheticFgD3D12\SyntheticFgD3D12Test.vcxproj", "{82F8A523-DC26-49E5-8AE6-3899F67E5AB8}"
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "SyntheticFgD3D12Test", "SyntheticFgD3D12Test.vcxproj", "{82F8A523-DC26-49E5-8AE6-3899F67E5AB8}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

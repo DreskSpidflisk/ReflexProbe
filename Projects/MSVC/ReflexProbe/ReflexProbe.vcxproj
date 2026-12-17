@@ -19,19 +19,21 @@
     <ConfigurationType>Application</ConfigurationType><UseDebugLibraries>false</UseDebugLibraries><PlatformToolset>v143</PlatformToolset><WholeProgramOptimization>true</WholeProgramOptimization><CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <Import Project="..\RepositoryPaths.props" />
   <PropertyGroup>
-    <OutDir>$(SolutionDir)bin\$(Platform)\$(Configuration)\</OutDir>
-    <IntDir>$(SolutionDir)obj\ReflexProbe\$(Platform)\$(Configuration)\</IntDir>
     <TargetName>ReflexProbe</TargetName>
     <ReflexProbeRemote Condition="'$(ReflexProbeRemote)'==''">true</ReflexProbeRemote>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <ClCompile><WarningLevel>Level4</WarningLevel><TreatWarningAsError>true</TreatWarningAsError><SDLCheck>true</SDLCheck><PreprocessorDefinitions>_DEBUG;UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp17</LanguageStandard><AdditionalIncludeDirectories>..\Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
+    <ClCompile><WarningLevel>Level4</WarningLevel><TreatWarningAsError>true</TreatWarningAsError><SDLCheck>true</SDLCheck><PreprocessorDefinitions>_DEBUG;UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp17</LanguageStandard><AdditionalIncludeDirectories>$(ReflexProbeRoot)Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
     <Link><SubSystem>Windows</SubSystem><GenerateDebugInformation>true</GenerateDebugInformation><AdditionalDependencies>user32.lib;gdi32.lib;comdlg32.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <ClCompile><WarningLevel>Level4</WarningLevel><TreatWarningAsError>true</TreatWarningAsError><FunctionLevelLinking>true</FunctionLevelLinking><IntrinsicFunctions>true</IntrinsicFunctions><SDLCheck>true</SDLCheck><PreprocessorDefinitions>NDEBUG;UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp17</LanguageStandard><Optimization>MaxSpeed</Optimization><AdditionalIncludeDirectories>..\Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
+    <ClCompile><WarningLevel>Level4</WarningLevel><TreatWarningAsError>true</TreatWarningAsError><FunctionLevelLinking>true</FunctionLevelLinking><IntrinsicFunctions>true</IntrinsicFunctions><SDLCheck>true</SDLCheck><PreprocessorDefinitions>NDEBUG;UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp17</LanguageStandard><Optimization>MaxSpeed</Optimization><AdditionalIncludeDirectories>$(ReflexProbeRoot)Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
     <Link><SubSystem>Windows</SubSystem><EnableCOMDATFolding>true</EnableCOMDATFolding><OptimizeReferences>true</OptimizeReferences><GenerateDebugInformation>true</GenerateDebugInformation><AdditionalDependencies>user32.lib;gdi32.lib;comdlg32.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup>
+    <ResourceCompile><AdditionalIncludeDirectories>$(ReflexProbeRoot)Controller;$(ReflexProbeRoot)Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ResourceCompile>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(ReflexProbeRemote)'=='true'">
     <ClCompile><PreprocessorDefinitions>REFLEXPROBE_REMOTE;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
@@ -39,34 +41,34 @@
     <Link><AdditionalDependencies>Ws2_32.lib;comctl32.lib;Iphlpapi.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="Capture.cpp" />
-    <ClCompile Include="ControllerView.cpp" />
-    <ClCompile Include="RemoteListener.cpp">
+    <ClCompile Include="$(ReflexProbeRoot)Controller\Capture.cpp" />
+    <ClCompile Include="$(ReflexProbeRoot)Controller\ControllerView.cpp" />
+    <ClCompile Include="$(ReflexProbeRoot)Controller\RemoteListener.cpp">
       <ExcludedFromBuild Condition="'$(ReflexProbeRemote)'!='true'">true</ExcludedFromBuild>
     </ClCompile>
-    <ClCompile Include="PresentationCapture.cpp" />
-    <ClCompile Include="Process.cpp" />
-    <ClCompile Include="ReflexProbe.cpp" />
-    <ClCompile Include="Status.cpp" />
+    <ClCompile Include="$(ReflexProbeRoot)Controller\PresentationCapture.cpp" />
+    <ClCompile Include="$(ReflexProbeRoot)Controller\Process.cpp" />
+    <ClCompile Include="$(ReflexProbeRoot)Controller\ReflexProbe.cpp" />
+    <ClCompile Include="$(ReflexProbeRoot)Controller\Status.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="..\Common\Protocol.h" />
-    <ClInclude Include="..\Common\WrappedFunctions.h" />
-    <ClInclude Include="..\Common\ControlDescriptions.h" />
-    <ClInclude Include="..\Common\Version.h" />
-    <ClInclude Include="ControllerInternal.h" />
-    <ClInclude Include="ControllerView.h" />
-    <ClInclude Include="RemoteListener.h" />
-    <ClInclude Include="..\Common\RemoteProtocol.h" />
-    <ClInclude Include="..\Common\RemoteSettings.h" />
-    <ClInclude Include="..\Common\RemoteEndpoint.h" />
-    <ClInclude Include="..\Common\RemoteAdmission.h" />
-    <ClInclude Include="ResourceIds.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Common\Protocol.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Common\WrappedFunctions.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Common\ControlDescriptions.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Common\Version.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Controller\ControllerInternal.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Controller\ControllerView.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Controller\RemoteListener.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Common\RemoteProtocol.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Common\RemoteSettings.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Common\RemoteEndpoint.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Common\RemoteAdmission.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Controller\ResourceIds.h" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="ReflexProbe.rc" />
-    <None Include="Fonts\Go-Mono.ttf" />
-    <None Include="Fonts\Go-Mono-LICENSE.txt" />
+    <ResourceCompile Include="$(ReflexProbeRoot)Controller\ReflexProbe.rc" />
+    <None Include="$(ReflexProbeRoot)Controller\Fonts\Go-Mono.ttf" />
+    <None Include="$(ReflexProbeRoot)Controller\Fonts\Go-Mono-LICENSE.txt" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ItemGroup>

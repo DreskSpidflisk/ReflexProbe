@@ -1,4 +1,6 @@
-/.vs/
+.vs/
 /bin/
 /obj/
+/build-rpr*/
 *.vcxproj.user
+/Projects/MSVC/ReflexProbeRemote/ReflexProbeRemote.local.props

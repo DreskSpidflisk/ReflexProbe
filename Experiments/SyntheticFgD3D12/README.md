@@ -21,7 +21,7 @@ DLSS FG requirement.
 
 ## Local test
 
-Open `ReflexProbe.sln`, select Debug x64 or Release x64, and explicitly build
+Open `Projects/MSVC/ReflexProbe/ReflexProbe.sln`, select Debug x64 or Release x64, and explicitly build
 `SyntheticFgD3D12Test` in Solution Explorer. It is excluded from the default
 solution build and has no project references. Set it as the startup project
 to run or debug it, or run `bin\\x64\\<Configuration>\\SyntheticFgD3D12Test.exe`

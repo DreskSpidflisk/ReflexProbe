@@ -14,7 +14,10 @@ The maintainer validated the controller's Remote Support build preference
 and both build variants in Visual Studio 2022 17.5.1; changing the local
 preference left the tracked Git working tree clean. The remote-control branch
 was fast-forwarded into main at `e1d44969`. Windows client build/packaging
-and targeted multi-peer editing validation remain outstanding. Live log delivery is deferred to a separate branch and release.
+and targeted multi-peer editing validation remain outstanding. Native MSVC
+build definitions are now organized under `Projects/MSVC/`, with separate
+controller and client solutions. Native validation of the relocated projects
+and the new RPR project is pending. Live log delivery is deferred to a separate branch and release.
 
 Historical checkpoints below describe their respective revisions,
 not the current feature set.

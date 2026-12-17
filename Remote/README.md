@@ -43,15 +43,18 @@ Listening is always off at startup. In Visual Studio, open the
 **ReflexProbe** controller project's Properties, then **Configuration
 Properties > ReflexProbe Features > Remote Support**. Set No to omit
 Remote or Yes to include it, apply, and rebuild. The preference applies to both Debug and Release and is stored in the ignored
-`Controller/ReflexProbe.vcxproj.user` file, not the tracked project.
+`Projects/MSVC/ReflexProbe/ReflexProbe.vcxproj.user` file, not the tracked project.
+If updating from the old layout, copy the former ignored `Controller/ReflexProbe.vcxproj.user`
+file to that location while Visual Studio is closed, or set the preference again.
 The maintainer validated the property page, both build variants and a clean
-tracked Git working tree on Visual Studio 2022 17.5.1.
+tracked Git working tree on Visual Studio 2022 17.5.1 before the project
+relocation; native regression validation of the new layout is pending.
 
 For scripted builds, the equivalent command-line override remains
 available in an x64 Developer Command Prompt:
 
 ```cmd
-msbuild ReflexProbe.sln /t:Rebuild /p:Configuration=Release /p:Platform=x64 /p:ReflexProbeRemote=false
+msbuild Projects\MSVC\ReflexProbe\ReflexProbe.sln /t:Rebuild /p:Configuration=Release /p:Platform=x64 /p:ReflexProbeRemote=false
 ```
 
 Rebuild when switching the property because the output paths are shared.
@@ -61,12 +64,14 @@ The source file stays visible in Solution Explorer.
 
 ## Native client build
 
-Requirements: C++17, CMake 3.16 or newer (3.21 or newer for the Visual
-Studio 2022 generator), FLTK 1.4 and a suitable native toolchain. FLTK is
+Requirements: C++17, FLTK 1.4 and a suitable native toolchain. FLTK is
 built or supplied separately; the project does not automatically download
-or vendor it. The client does not require the Streamline SDK.
+or vendor it. The client does not require the Streamline SDK. Windows has
+its own checked-in MSVC solution; CMake remains available for portable builds
+(CMake 3.16 or newer), including Linux.
 
-From the repository root, if FLTK is already configured and discoverable:
+From the repository root, for a single-configuration CMake generator if FLTK
+is already configured and discoverable:
 
 ```sh
 cmake -S Remote -B build-rpr -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -80,69 +85,101 @@ The executable is `ReflexProbeRemote` on Linux and
 
 ### Build the Windows x64 client with MSVC
 
-This recipe targets Visual Studio 2022 and upstream FLTK 1.4.5, with
-static FLTK and MSVC runtime libraries. It is a proposed Release build
-procedure pending the maintainer's first native Windows client build.
+The separate checked-in solution is
+[Projects/MSVC/ReflexProbeRemote/ReflexProbeRemote.sln](../Projects/MSVC/ReflexProbeRemote/ReflexProbeRemote.sln).
+It does not require the controller solution, the Streamline SDK or a
+CMake-generated RPR project. The intended Windows build uses Visual Studio
+2022, MSVC v143 and upstream FLTK 1.4.5, statically linked with the MSVC
+runtime. Native Windows client validation remains pending.
 
-Install the Visual Studio **Desktop development with C++** workload
-(including MSVC v143 and a Windows SDK), Git, and CMake 3.21 or newer.
-Open an **x64 Native Tools Command Prompt for VS 2022** at the ReflexProbe
-repository root. FLTK will live in a separate sibling directory, so no
-third-party source or generated project files need to be committed.
+**1. Build and install FLTK once.** Install Visual Studio's Desktop
+development with C++ workload (MSVC v143 and a Windows SDK), Git and
+CMake 3.21 or newer. From an x64 Native Tools Command Prompt for VS 2022
+at the ReflexProbe repository root:
 
 ```cmd
 git clone --depth 1 --branch release-1.4.5 https://github.com/fltk/fltk.git ..\fltk-1.4.5
 
 cmake -S ..\fltk-1.4.5 -B ..\fltk-1.4.5\build-msvc-x64 ^
   -G "Visual Studio 17 2022" -A x64 ^
+  -DCMAKE_INSTALL_PREFIX="%CD%\..\fltk-1.4.5\install-msvc-x64" ^
+  -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_INCLUDEDIR=include ^
   -DFLTK_BUILD_SHARED_LIBS=OFF -DFLTK_MSVC_RUNTIME_DLL=OFF ^
   -DFLTK_BUILD_GL=OFF -DFLTK_BUILD_TEST=OFF -DFLTK_BUILD_EXAMPLES=OFF ^
   -DFLTK_BUILD_FLUID=OFF -DFLTK_BUILD_FORMS=OFF ^
   -DFLTK_OPTION_PRINT_SUPPORT=OFF -DFLTK_OPTION_SVG=OFF
 
 cmake --build ..\fltk-1.4.5\build-msvc-x64 --config Release
+cmake --install ..\fltk-1.4.5\build-msvc-x64 --config Release
 ```
 
-Configure and build RPR against that FLTK build tree:
+If you also want a Debug RPR build, repeat the last two commands with
+the Debug configuration. FLTK installs separate fltk.lib (Release) and
+fltkd.lib (Debug) libraries in the same local prefix, with public and
+generated headers under include. Use matching configurations and the
+same x64 MSVC toolset; do not mix /MT and /MD builds. See
+[FLTK's upstream CMake instructions](https://github.com/fltk/fltk/blob/release-1.4.5/README.CMake.txt).
+Nothing needs to be installed system-wide.
+
+**2. Configure the local FLTK path.** Create the ignored file
+Projects/MSVC/ReflexProbeRemote/ReflexProbeRemote.local.props with your
+absolute FLTK installation directory (the directory containing include
+and lib, not the source tree or CMake build directory):
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <RprFltkRoot>C:\Dev\fltk-1.4.5\install-msvc-x64</RprFltkRoot>
+  </PropertyGroup>
+</Project>
+```
+
+Alternatively, set the FLTK_ROOT environment variable to that directory
+before starting Visual Studio. The local property sheet takes precedence.
+Neither method modifies tracked project files.
+
+**3. Build RPR.** Open the checked-in ReflexProbeRemote.sln and build
+Release x64 (or Debug x64 if the matching FLTK library was installed).
+The executable is placed in bin\x64\Release\ReflexProbeRemote.exe at
+the repository root. The solution compiles the same three client source
+files as the portable CMake target, using /MT for Release and /MTd for
+Debug. To use MSBuild explicitly from the repository root:
+
+```cmd
+msbuild Projects\MSVC\ReflexProbeRemote\ReflexProbeRemote.sln /t:Build /p:Configuration=Release /p:Platform=x64
+```
+
+Before distribution, inspect the Release executable:
+
+```cmd
+dumpbin /dependents bin\x64\Release\ReflexProbeRemote.exe
+```
+
+Expected: Windows system DLL dependencies, but no FLTK DLL or separate
+MSVC runtime DLL (such as VCRUNTIME140.dll or MSVCP140.dll). Verify the
+actual dependencies rather than assuming they are absent. This setting
+applies to RPR only; the separate controller and injected DLL retain
+their existing runtime requirements. Test the client locally using a
+matching controller, including approved read-only and read-write sessions.
+
+The portable CMake project is unchanged; to build the client and its
+tests using the Visual Studio generator instead of the checked-in native
+solution, configure it against the FLTK build tree:
 
 ```cmd
 cmake -S Remote -B build-rpr-msvc-x64 ^
   -G "Visual Studio 17 2022" -A x64 ^
   -DFLTK_DIR="%CD%\..\fltk-1.4.5\build-msvc-x64" ^
   "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>"
-
 cmake --build build-rpr-msvc-x64 --config Release
 ctest --test-dir build-rpr-msvc-x64 -C Release --output-on-failure
 ```
 
-These commands generate ordinary Visual Studio solutions; after CMake
-configuration, you can also open the generated solution in each build
-directory and build Release x64 from the IDE. The output is expected at
-`build-rpr-msvc-x64\Release\ReflexProbeRemote.exe`. Use matching build
-configurations for FLTK and RPR. `FLTK_MSVC_RUNTIME_DLL=OFF` and the
-RPR runtime setting select `/MT` for Release and `/MTd` for Debug. Use a
-fresh build directory when changing architecture or runtime selection.
-See the upstream [FLTK CMake guide](https://github.com/fltk/fltk/blob/release-1.4.5/README.CMake.txt)
-and [CMake runtime reference](https://cmake.org/cmake/help/v3.21/variable/CMAKE_MSVC_RUNTIME_LIBRARY.html).
-
-Before distributing, inspect the Release executable:
-
-```cmd
-dumpbin /dependents build-rpr-msvc-x64\Release\ReflexProbeRemote.exe
-```
-
-Expected: Windows system DLL dependencies, but no FLTK DLL or separate
-MSVC runtime DLL (such as `VCRUNTIME140.dll` or `MSVCP140.dll`). Verify
-actual dependencies rather than assuming they are absent. This setting
-applies to RPR only; the separate controller and injected DLL retain
-their existing runtime requirements. Test the client locally using a
-matching controller, including approved read-only and read-write sessions.
-
 For distribution, retain the ReflexProbe license and review the license
 notices of all linked libraries. FLTK's [licensing exception](https://www.fltk.org/doc-1.4/intro.html)
-permits static linking; use the unmodified upstream source and include
-relevant third-party notices with the binary archive. This recipe does
-not require a system-wide FLTK installation.
+permits static linking; use unmodified upstream source and include
+relevant third-party notices with the binary archive.
 
 ### Reproduce the validated Linux X11 build
 
