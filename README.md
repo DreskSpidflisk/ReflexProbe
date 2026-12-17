@@ -150,7 +150,9 @@ The ordinary Off override is **not a universal menu workaround**: [Pragmata](doc
 - Running the prebuilt binaries requires the Microsoft Visual C++ x64 Redistributable (2015–2022). The Streamline SDK is required only when building from source.
 
 Open [`Projects/MSVC/ReflexProbe/ReflexProbe.sln`](Projects/MSVC/ReflexProbe/ReflexProbe.sln)
-and build **Debug x64** or **Release x64**. Both projects treat warning-level-4 compiler warnings as errors. Output is placed in the repository's `bin\x64\Debug\` or `bin\x64\Release\`.
+and build **Release x64** (or **Debug x64** for development).
+Command-line MSBuild defaults to Release x64 through `Projects/MSVC/Directory.Build.rsp`.
+In Visual Studio, select Release x64 if the IDE has remembered a different active configuration. Both projects treat warning-level-4 compiler warnings as errors. Output is placed in the repository's `bin\x64\Debug\` or `bin\x64\Release\`.
 The separate RPR client solution is documented in the [Remote build guide](Remote/README.md#build-the-windows-x64-client-with-msvc); it is not part of the controller solution.
 
 For a release, update the three product-version components in `Common/Version.h`. Both binaries receive native Windows version resources at build time; the controller title and startup banner use the same version. Product versioning is independent of the shared-memory protocol, source tag, build timestamps and binary hashes.
@@ -168,6 +170,7 @@ For a release, update the three product-version components in `Common/Version.h`
 | `Projects/MSVC/ReflexProbe/` | Native controller, DLL and opt-in experiment solution/project files |
 | `Projects/MSVC/ReflexProbeRemote/` | Separate native client solution/project files; requires FLTK |
 | `Projects/MSVC/RepositoryPaths.props` | Shared MSVC repository-relative output and intermediate paths |
+| `ThirdParty/FLTK/` | Pinned FLTK source archive and provenance for both client platforms |
 | `Common/Version.h` | Manually maintained product version, shared by the controller and DLL version resources |
 
 ## Usage

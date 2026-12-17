@@ -4,3 +4,4 @@
 /build-rpr*/
 *.vcxproj.user
 /Projects/MSVC/ReflexProbeRemote/ReflexProbeRemote.local.props
+/ThirdParty/FLTK/fltk-release-1.4.5/

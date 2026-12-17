@@ -20,11 +20,12 @@
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <Import Project="..\RepositoryPaths.props" />
-  <!-- Local property sheet can supply RprFltkRoot; otherwise use FLTK_ROOT. -->
+  <!-- Optional local property sheet or FLTK_ROOT overrides the vendored default. -->
   <Import Project="ReflexProbeRemote.local.props" Condition="Exists('ReflexProbeRemote.local.props')" />
   <PropertyGroup>
     <TargetName>ReflexProbeRemote</TargetName>
     <RprFltkRoot Condition="'$(RprFltkRoot)'==''">$(FLTK_ROOT)</RprFltkRoot>
+    <RprFltkRoot Condition="'$(RprFltkRoot)'==''">$(ReflexProbeRoot)ThirdParty\FLTK\fltk-release-1.4.5\install-msvc-x64</RprFltkRoot>
     <RprFltkLibrary Condition="'$(Configuration)'=='Debug'">fltkd.lib</RprFltkLibrary>
     <RprFltkLibrary Condition="'$(Configuration)'=='Release'">fltk.lib</RprFltkLibrary>
   </PropertyGroup>
@@ -71,8 +72,7 @@
     <ClInclude Include="$(ReflexProbeRoot)Common\RemoteEndpoint.h" />
   </ItemGroup>
   <Target Name="CheckRprFltkDependencies" BeforeTargets="PrepareForBuild">
-    <Error Condition="'$(RprFltkRoot)'==''" Text="Set FLTK_ROOT or RprFltkRoot in ReflexProbeRemote.local.props to the FLTK 1.4 x64 static MSVC install directory (see Remote/README.md)." />
-    <Error Condition="!Exists('$(RprFltkRoot)\include\FL\Fl.H')" Text="FLTK headers not found in $(RprFltkRoot)\include. See Remote/README.md." />
+    <Error Condition="!Exists('$(RprFltkRoot)\include\FL\Fl.H')" Text="FLTK headers not found in $(RprFltkRoot)\include. Extract the FLTK source archive, then build and install FLTK as described in Remote/README.md." />
     <Error Condition="!Exists('$(RprFltkRoot)\lib\$(RprFltkLibrary)')" Text="Missing $(RprFltkRoot)\lib\$(RprFltkLibrary). Build and install the matching FLTK x64 configuration with the static runtime." />
   </Target>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

@@ -64,9 +64,8 @@ The source file stays visible in Solution Explorer.
 
 ## Native client build
 
-Requirements: C++17, FLTK 1.4 and a suitable native toolchain. FLTK is
-built or supplied separately; the project does not automatically download
-or vendor it. The client does not require the Streamline SDK. Windows has
+Requirements: C++17, FLTK 1.4 and a suitable native toolchain. FLTK is built from a pinned source archive or supplied separately; the
+project does not automatically extract or compile the dependency. The client does not require the Streamline SDK. Windows has
 its own checked-in MSVC solution; CMake remains available for portable builds
 (CMake 3.16 or newer), including Linux.
 
@@ -92,25 +91,28 @@ CMake-generated RPR project. The intended Windows build uses Visual Studio
 2022, MSVC v143 and upstream FLTK 1.4.5, statically linked with the MSVC
 runtime. Native Windows client validation remains pending.
 
-**1. Build and install FLTK once.** Install Visual Studio's Desktop
+**1. Extract the pinned source archive, then build and install FLTK once.**
+The Windows and Linux builds use the same [FLTK source archive](../ThirdParty/FLTK/README.md).
+Extract `ThirdParty/FLTK/fltk-1.4.5-source.zip` into `ThirdParty/FLTK/` without
+renaming the top-level `fltk-release-1.4.5` folder. Preserve path capitalization.
+
+Install Visual Studio's Desktop
 development with C++ workload (MSVC v143 and a Windows SDK), Git and
 CMake 3.21 or newer. From an x64 Native Tools Command Prompt for VS 2022
 at the ReflexProbe repository root:
 
 ```cmd
-git clone --depth 1 --branch release-1.4.5 https://github.com/fltk/fltk.git ..\fltk-1.4.5
-
-cmake -S ..\fltk-1.4.5 -B ..\fltk-1.4.5\build-msvc-x64 ^
+cmake -S ThirdParty\FLTK\fltk-release-1.4.5 -B ThirdParty\FLTK\fltk-release-1.4.5\build-msvc-x64 ^
   -G "Visual Studio 17 2022" -A x64 ^
-  -DCMAKE_INSTALL_PREFIX="%CD%\..\fltk-1.4.5\install-msvc-x64" ^
+  -DCMAKE_INSTALL_PREFIX="%CD%\ThirdParty\FLTK\fltk-release-1.4.5\install-msvc-x64" ^
   -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_INCLUDEDIR=include ^
   -DFLTK_BUILD_SHARED_LIBS=OFF -DFLTK_MSVC_RUNTIME_DLL=OFF ^
   -DFLTK_BUILD_GL=OFF -DFLTK_BUILD_TEST=OFF -DFLTK_BUILD_EXAMPLES=OFF ^
   -DFLTK_BUILD_FLUID=OFF -DFLTK_BUILD_FORMS=OFF ^
   -DFLTK_OPTION_PRINT_SUPPORT=OFF -DFLTK_OPTION_SVG=OFF
 
-cmake --build ..\fltk-1.4.5\build-msvc-x64 --config Release
-cmake --install ..\fltk-1.4.5\build-msvc-x64 --config Release
+cmake --build ThirdParty\FLTK\fltk-release-1.4.5\build-msvc-x64 --config Release
+cmake --install ThirdParty\FLTK\fltk-release-1.4.5\build-msvc-x64 --config Release
 ```
 
 If you also want a Debug RPR build, repeat the last two commands with
@@ -121,10 +123,15 @@ same x64 MSVC toolset; do not mix /MT and /MD builds. See
 [FLTK's upstream CMake instructions](https://github.com/fltk/fltk/blob/release-1.4.5/README.CMake.txt).
 Nothing needs to be installed system-wide.
 
-**2. Configure the local FLTK path.** Create the ignored file
-Projects/MSVC/ReflexProbeRemote/ReflexProbeRemote.local.props with your
-absolute FLTK installation directory (the directory containing include
-and lib, not the source tree or CMake build directory):
+**2. FLTK path.** By default the checked-in RPR project uses
+`ThirdParty/FLTK/fltk-release-1.4.5/install-msvc-x64`, relative to the
+repository root. The install commands above populate that location; no
+machine-specific setup is required. Extracting the archive alone is not
+enough because the project needs generated headers and compiled libraries.
+
+For a custom installation, optionally create the ignored file
+`Projects/MSVC/ReflexProbeRemote/ReflexProbeRemote.local.props` with the
+absolute installation directory (containing `include` and `lib`):
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
@@ -136,15 +143,18 @@ and lib, not the source tree or CMake build directory):
 ```
 
 Alternatively, set the FLTK_ROOT environment variable to that directory
-before starting Visual Studio. The local property sheet takes precedence.
-Neither method modifies tracked project files.
+before starting Visual Studio. The local property sheet takes precedence, followed by `FLTK_ROOT`, then
+the repository-relative default. Neither override modifies tracked files.
 
 **3. Build RPR.** Open the checked-in ReflexProbeRemote.sln and build
 Release x64 (or Debug x64 if the matching FLTK library was installed).
 The executable is placed in bin\x64\Release\ReflexProbeRemote.exe at
 the repository root. The solution compiles the same three client source
 files as the portable CMake target, using /MT for Release and /MTd for
-Debug. To use MSBuild explicitly from the repository root:
+Debug. Command-line MSBuild defaults to Release x64 through the shared
+`Projects/MSVC/Directory.Build.rsp`. Visual Studio remembers the active
+configuration locally; select Release x64 in the IDE if necessary.
+From the repository root:
 
 ```cmd
 msbuild Projects\MSVC\ReflexProbeRemote\ReflexProbeRemote.sln /t:Build /p:Configuration=Release /p:Platform=x64
@@ -170,7 +180,7 @@ solution, configure it against the FLTK build tree:
 ```cmd
 cmake -S Remote -B build-rpr-msvc-x64 ^
   -G "Visual Studio 17 2022" -A x64 ^
-  -DFLTK_DIR="%CD%\..\fltk-1.4.5\build-msvc-x64" ^
+  -DFLTK_DIR="%CD%\ThirdParty\FLTK\fltk-release-1.4.5\build-msvc-x64" ^
   "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>"
 cmake --build build-rpr-msvc-x64 --config Release
 ctest --test-dir build-rpr-msvc-x64 -C Release --output-on-failure
@@ -189,18 +199,21 @@ The distribution FLTK development package introduced unnecessary
 Wayland-related development dependencies; the successful build used
 a separate FLTK source tree with X11 enabled and Wayland disabled.
 
-The commands below reproduce that configuration, assuming the compiler,
+The commands below reproduce that configuration using the pinned archive
+and new repository-local paths (the original test used a separate checkout).
+They assume the compiler,
 CMake, Ninja, X11 and relevant X11/font/image development libraries are
 already present. A minimal fresh-system package list has not been
 independently established. Do not interpret this as a complete package
 installation recipe.
 
-From a directory containing the ReflexProbe checkout:
+From the ReflexProbe repository root, extract the same pinned ZIP used
+on Windows (skip extraction if the source is already present):
 
 ```sh
-git clone --depth 1 --branch release-1.4.5 https://github.com/fltk/fltk.git fltk-1.4.5
+unzip ThirdParty/FLTK/fltk-1.4.5-source.zip -d ThirdParty/FLTK
 
-cmake -S fltk-1.4.5 -B fltk-1.4.5/build -G Ninja \
+cmake -S ThirdParty/FLTK/fltk-release-1.4.5 -B ThirdParty/FLTK/fltk-release-1.4.5/build-linux-x64 -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DFLTK_BACKEND_X11=ON -DFLTK_BACKEND_WAYLAND=OFF \
   -DFLTK_USE_PANGO=OFF -DFLTK_GRAPHICS_CAIRO=OFF \
@@ -209,12 +222,11 @@ cmake -S fltk-1.4.5 -B fltk-1.4.5/build -G Ninja \
   -DFLTK_BUILD_FLUID=OFF -DFLTK_BUILD_FORMS=OFF \
   -DFLTK_OPTION_PRINT_SUPPORT=OFF -DFLTK_OPTION_SVG=OFF
 
-cmake --build fltk-1.4.5/build
+cmake --build ThirdParty/FLTK/fltk-release-1.4.5/build-linux-x64
 
-cd ReflexProbe
 cmake -S Remote -B build-rpr-static -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
-  -DFLTK_DIR="$PWD/../fltk-1.4.5/build" \
+  -DFLTK_DIR="$PWD/ThirdParty/FLTK/fltk-release-1.4.5/build-linux-x64" \
   -DCMAKE_EXE_LINKER_FLAGS="-static-libgcc -static-libstdc++"
 
 cmake --build build-rpr-static
@@ -236,6 +248,9 @@ D-Bus, Pango or Cairo. This is a single-file application for compatible
 X11 systems, **not** a fully static executable or a guarantee of
 compatibility with older glibc distributions. Check the actual final
 binary's dependencies before distributing it.
+
+Use fresh CMake build directories if migrating from the original sibling
+checkout layout; existing CMake caches contain absolute paths.
 
 For subsequent builds in the same checkout:
 

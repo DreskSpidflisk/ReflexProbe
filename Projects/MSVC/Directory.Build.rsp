@@ -1,0 +1,3 @@
+# Default for command-line MSBuild; explicit /p switches can override.
+-p:Configuration=Release
+-p:Platform=x64
