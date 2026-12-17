@@ -70,6 +70,13 @@
     <ClInclude Include="$(ReflexProbeRoot)Common\RemoteProtocol.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\RemoteSettings.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\RemoteEndpoint.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Common\Version.h" />
+  </ItemGroup>
+  <ItemDefinitionGroup>
+    <ResourceCompile><AdditionalIncludeDirectories>$(ReflexProbeRoot)Remote;$(ReflexProbeRoot)Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ResourceCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ResourceCompile Include="$(ReflexProbeRoot)Remote\ReflexProbeRemote.rc" />
   </ItemGroup>
   <Target Name="CheckRprFltkDependencies" BeforeTargets="PrepareForBuild">
     <Error Condition="!Exists('$(RprFltkRoot)\include\FL\Fl.H')" Text="FLTK headers not found in $(RprFltkRoot)\include. Extract the FLTK source archive, then build and install FLTK as described in Remote/README.md." />

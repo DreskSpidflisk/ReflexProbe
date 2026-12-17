@@ -78,3 +78,20 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+============================================================
+FLTK 1.4.5 (REFLEXPROBE REMOTE CLIENT)
+============================================================
+
+The separate native ReflexProbeRemote.exe uses the Fast Light Toolkit
+(FLTK) 1.4.5. FLTK is not a dependency of the controller or injected DLL.
+
+Upstream: https://github.com/fltk/fltk/tree/release-1.4.5
+License: GNU Library General Public License, with the FLTK exceptions
+described in the upstream COPYING file (including static linking).
+
+The unmodified upstream COPYING file is included as FLTK-LICENSE.txt
+in the Remote binary archive. The pinned source archive is identified
+in ThirdParty/FLTK/README.md in the matching source repository. The
+0BSD license of ReflexProbe does not relicense FLTK or its bundled
+third-party components.

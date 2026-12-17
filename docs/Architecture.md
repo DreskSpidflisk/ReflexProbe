@@ -74,7 +74,7 @@ Resolver discovery must allow late module loading: SL1 may load its interposer a
 - `frameLimitUs=0` is no explicit Reflex frame limit, **not** Reflex Off. A successful intercepted setter is not proof of observed framerate or functioning FG.
 - UI is native Win32: checkboxes, radios, combo boxes, editable FPS field, measured inline widths, explicit group spacing, and `WM_COMMAND`; inspect the latest supplied screenshot and `LayoutControls` before UI modifications. Feature selections lock for the current target; live overrides remain available when their family is selected.
 
-- Status font zoom is controller-local and session-only. Ctrl+wheel over the log adjusts the embedded Go Mono font; the percentage button resets to 100%. The font and its license are embedded resources, privately registered and released with the controller. Zoom does not change capture data, timing policies, or the injected DLL.
+- Status font zoom is controller-local and session-only. Ctrl+wheel over the log adjusts the embedded Go Mono font; the percentage dropdown selects 70%–200%, including 100% to reset to the default. The font and its license are embedded resources, privately registered and released with the controller. Zoom does not change capture data, timing policies, or the injected DLL.
 
 ## DXGI Presentation experiment
 

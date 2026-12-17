@@ -32,9 +32,11 @@ The controller does not depend on FLTK.
 
 The Linux FLTK client has been tested with the Windows controller,
 including extended Death Stranding 2 gameplay and live configuration edits.
-The [Windows x64 MSVC client build](Remote/README.md#build-the-windows-x64-client-with-msvc)
-is documented in the Remote guide; native validation remains pending. Remote is not included
-in the published v1.1.1 release.
+The Windows x64 MSVC client has also been built and connected to the Windows
+controller with read-write permission; the initial idle snapshot and settings
+were displayed correctly. Starting with v1.2.0, the [release downloads](https://github.com/DreskSpidflisk/ReflexProbe/releases)
+include a separate prebuilt Windows x64 Remote client. The Linux client is
+available from source; no prebuilt Linux client is provided in v1.2.0.
 
 TCP is unencrypted; local approval is not cryptographic authentication.
 Network security is the operator's responsibility. Target selection and
@@ -83,7 +85,7 @@ Go Mono is distributed under its [BSD license](Controller/Fonts/Go-Mono-LICENSE.
 
 ### Hotkeys
 
-Hotkeys are temporarily disabled and hidden during Remote development. Their existing implementation is retained for future configuration; the Remote client does not display or control them.
+Hotkeys are temporarily disabled and hidden in v1.2.0. Their existing implementation is retained for future configuration; the Remote client does not display or control them.
 
 ### NVIDIA Reflex probing
 
@@ -153,9 +155,9 @@ Open [`Projects/MSVC/ReflexProbe/ReflexProbe.sln`](Projects/MSVC/ReflexProbe/Ref
 and build **Release x64** (or **Debug x64** for development).
 Command-line MSBuild defaults to Release x64 through `Projects/MSVC/Directory.Build.rsp`.
 In Visual Studio, select Release x64 if the IDE has remembered a different active configuration. Both projects treat warning-level-4 compiler warnings as errors. Output is placed in the repository's `bin\x64\Debug\` or `bin\x64\Release\`.
-The separate RPR client solution is documented in the [Remote build guide](Remote/README.md#build-the-windows-x64-client-with-msvc); it is not part of the controller solution.
+The separate RPR client solution is documented in the [Remote build guide](Remote/README.md#build-the-windows-x64-client-with-msvc); it is not part of the controller solution. For binary distribution, see the [v1.2.0 release notes](docs/releases/v1.2.0.md) and [local packaging instructions](Projects/MSVC/Release.md).
 
-For a release, update the three product-version components in `Common/Version.h`. Both binaries receive native Windows version resources at build time; the controller title and startup banner use the same version. Product versioning is independent of the shared-memory protocol, source tag, build timestamps and binary hashes.
+For a release, update the three product-version components in `Common/Version.h`. All three Windows binaries (controller, DLL and Remote client) receive native Windows version resources at build time; the controller title and startup banner use the same version. Product versioning is independent of the shared-memory protocol, source tag, build timestamps and binary hashes.
 
 | Location | Purpose |
 | --- | --- |
@@ -171,7 +173,7 @@ For a release, update the three product-version components in `Common/Version.h`
 | `Projects/MSVC/ReflexProbeRemote/` | Separate native client solution/project files; requires FLTK |
 | `Projects/MSVC/RepositoryPaths.props` | Shared MSVC repository-relative output and intermediate paths |
 | `ThirdParty/FLTK/` | Pinned FLTK source archive and provenance for both client platforms |
-| `Common/Version.h` | Manually maintained product version, shared by the controller and DLL version resources |
+| `Common/Version.h` | Manually maintained product version, shared by all Windows binary version resources |
 
 ## Usage
 

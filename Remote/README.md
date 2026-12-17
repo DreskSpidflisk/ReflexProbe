@@ -6,8 +6,11 @@ control using independent Remote protocol v4.
 
 The Windows controller and native Linux FLTK client have been built and
 tested together by the maintainer, including extended gameplay and live
-configuration edits. The intended Windows client build has not yet been
-validated. Remote is not included in the published v1.1.1 release.
+configuration edits. The Windows x64 MSVC client has also been built and
+connected to the controller with read-write permission, displaying the
+initial idle snapshot and settings. Starting with v1.2.0, a separate prebuilt
+Windows x64 client is available through the [release downloads](https://github.com/DreskSpidflisk/ReflexProbe/releases).
+The Linux client remains available from source; v1.2.0 has no Linux binary.
 See [Development.md](Development.md) for the historical checkpoints and
 remaining validation.
 
@@ -48,7 +51,9 @@ If updating from the old layout, copy the former ignored `Controller/ReflexProbe
 file to that location while Visual Studio is closed, or set the preference again.
 The maintainer validated the property page, both build variants and a clean
 tracked Git working tree on Visual Studio 2022 17.5.1 before the project
-relocation; native regression validation of the new layout is pending.
+relocation. The maintainer subsequently built the relocated controller
+with Remote enabled and used it with the native Windows client. The
+relocated compile-out variant has not been separately reported.
 
 For scripted builds, the equivalent command-line override remains
 available in an x64 Developer Command Prompt:
@@ -89,7 +94,8 @@ The separate checked-in solution is
 It does not require the controller solution, the Streamline SDK or a
 CMake-generated RPR project. The intended Windows build uses Visual Studio
 2022, MSVC v143 and upstream FLTK 1.4.5, statically linked with the MSVC
-runtime. Native Windows client validation remains pending.
+runtime. The maintainer has successfully built and launched the Windows
+client and connected to the controller with read-write approval.
 
 **1. Extract the pinned source archive, then build and install FLTK once.**
 The Windows and Linux builds use the same [FLTK source archive](../ThirdParty/FLTK/README.md).
@@ -148,8 +154,9 @@ the repository-relative default. Neither override modifies tracked files.
 
 **3. Build RPR.** Open the checked-in ReflexProbeRemote.sln and build
 Release x64 (or Debug x64 if the matching FLTK library was installed).
-The executable is placed in bin\x64\Release\ReflexProbeRemote.exe at
-the repository root. The solution compiles the same three client source
+The executable is placed in `bin\x64\Release\ReflexProbeRemote.exe` at
+the repository root. Its Windows file and product version resources use
+`Common/Version.h`, the same product version as the controller and DLL. The solution compiles the same three client source
 files as the portable CMake target, using /MT for Release and /MTd for
 Debug. Command-line MSBuild defaults to Release x64 through the shared
 `Projects/MSVC/Directory.Build.rsp`. Visual Studio remembers the active
@@ -186,8 +193,10 @@ cmake --build build-rpr-msvc-x64 --config Release
 ctest --test-dir build-rpr-msvc-x64 -C Release --output-on-failure
 ```
 
-For distribution, retain the ReflexProbe license and review the license
-notices of all linked libraries. FLTK's [licensing exception](https://www.fltk.org/doc-1.4/intro.html)
+For distribution, retain the ReflexProbe license and the third-party
+notices, including FLTK's upstream license file. The local
+[release packaging helper](../Projects/MSVC/Release.md) prepares the
+Windows client archive from a completed Release build. FLTK's [licensing exception](https://www.fltk.org/doc-1.4/intro.html)
 permits static linking; use unmodified upstream source and include
 relevant third-party notices with the binary archive.
 

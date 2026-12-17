@@ -6,18 +6,19 @@ Implementation checkpoint: [`05ff662`](https://github.com/DreskSpidflisk/ReflexP
 December 14–15, 2026. The maintainer has exercised the Windows controller
 and Linux client, including live edits and extended Death Stranding 2
 gameplay. See the latest validation entry below. Remote protocol v4 is
-independent of controller/DLL IPC v32. Product version and published
-release v1.1.1 are unchanged.
+independent of controller/DLL IPC v32. Product release v1.2.0 includes
+Remote support; neither protocol version changes with this product version.
 
 Remote networking is compiled in by default; listening is off at startup.
 The maintainer validated the controller's Remote Support build preference
 and both build variants in Visual Studio 2022 17.5.1; changing the local
 preference left the tracked Git working tree clean. The remote-control branch
-was fast-forwarded into main at `e1d44969`. Windows client build/packaging
-and targeted multi-peer editing validation remain outstanding. Native MSVC
-build definitions are now organized under `Projects/MSVC/`, with separate
-controller and client solutions. Native validation of the relocated projects
-and the new RPR project is pending. Live log delivery is deferred to a separate branch and release.
+was fast-forwarded into main at `e1d44969`. Native MSVC build definitions
+are now organized under `Projects/MSVC/`, with separate controller and
+client solutions. The maintainer built both Windows applications and
+connected the client with read-write approval on December 17, 2026.
+Extended Windows gameplay and targeted multi-peer editing validation remain
+unreported. Live log delivery is deferred to a separate branch and release.
 
 Historical checkpoints below describe their respective revisions,
 not the current feature set.
@@ -400,19 +401,27 @@ establish generated frame output or continuous connectivity. No fresh
 native compilation or runtime tests were performed by the documentation
 reviewer.
 
+## December 17, 2026: Native Windows client validation
+
+The maintainer built the controller and RPR as native Windows x64
+applications using Visual Studio 2022. A screenshot at idle showed the
+controller listening with one connection and RPR connected with read-write
+permission over unencrypted TCP; the initial configuration, operational
+labels and acquisition state agreed. This establishes successful Windows
+compilation, launch, connection, permission assignment and initial snapshot
+presentation. It is not a report of extended Windows gameplay, a complete
+permission/edit regression matrix or a dependency audit.
+
 ## Remaining release work
 
 - Preserve default-enabled compilation and explicit listener startup.
   Rebuild when changing the validated per-user Remote Support property;
   the scripted MSBuild override remains supported.
-- Validate the [Windows x64 MSVC client build](README.md#build-the-windows-x64-client-with-msvc)
-  and packaging, and perform targeted simultaneous editing and remaining
-  lifecycle/permission/focus regression tests.
-- A prebuilt Linux client is not planned for the next release; the existing
-  Linux source build remains supported. Portable Linux packaging can be
-  revisited separately.
-- Keep release publication separate from branch integration. No version
-  bump or published release change is implied by the integration.
+- Complete final Release binary packaging and verify dependencies, and
+  perform targeted simultaneous editing and remaining lifecycle/permission/focus
+  regression tests as needed.
+- v1.2.0 includes the Windows client binary; the Linux source build remains
+  supported. Portable Linux packaging can be revisited separately.
 
 ## Deferred scope
 
