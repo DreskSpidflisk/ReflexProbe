@@ -26,14 +26,15 @@ assigns each peer read-only or read-write access.
 Remote support is compiled into the controller by default, but listening
 is always off at startup. The controller project's **ReflexProbe Features**
 property page exposes **Remote Support** as a local build preference
-(native validation pending); scripted builds can use
+(validated on Visual Studio 2022 17.5.1); scripted builds can use
 `/p:ReflexProbeRemote=false`. See [controller build](Remote/README.md#controller-build).
 The controller does not depend on FLTK.
 
 The Linux FLTK client has been tested with the Windows controller,
 including extended Death Stranding 2 gameplay and live configuration edits.
-The intended Windows client build is not yet validated. Remote is not
-included in the published v1.1.1 release.
+The [Windows x64 MSVC client build](Remote/README.md#build-the-windows-x64-client-with-msvc)
+is documented in the Remote guide; native validation remains pending. Remote is not included
+in the published v1.1.1 release.
 
 TCP is unencrypted; local approval is not cryptographic authentication.
 Network security is the operator's responsibility. Target selection and

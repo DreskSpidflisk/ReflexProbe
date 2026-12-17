@@ -1,6 +1,6 @@
 # ReflexProbe Remote — engineering checkpoint
 
-**Current checkpoint: v4 authorized configuration control; integration preparation**
+**Current checkpoint: v4 authorized configuration control; integrated into main**
 
 Implementation checkpoint: [`05ff662`](https://github.com/DreskSpidflisk/ReflexProbe/commit/05ff662febcd0d52400570e27915fc0d1ebbbca9),
 December 14–15, 2026. The maintainer has exercised the Windows controller
@@ -10,9 +10,11 @@ independent of controller/DLL IPC v32. Product version and published
 release v1.1.1 are unchanged.
 
 Remote networking is compiled in by default; listening is off at startup.
-The compile-out build awaits regression validation. Windows client
-build/packaging and targeted multi-peer editing validation remain
-outstanding. Live log delivery is deferred to a separate branch and release.
+The maintainer validated the controller's Remote Support build preference
+and both build variants in Visual Studio 2022 17.5.1; changing the local
+preference left the tracked Git working tree clean. The remote-control branch
+was fast-forwarded into main at `e1d44969`. Windows client build/packaging
+and targeted multi-peer editing validation remain outstanding. Live log delivery is deferred to a separate branch and release.
 
 Historical checkpoints below describe their respective revisions,
 not the current feature set.
@@ -395,19 +397,17 @@ establish generated frame output or continuous connectivity. No fresh
 native compilation or runtime tests were performed by the documentation
 reviewer.
 
-## Remaining integration and release work
+## Remaining release work
 
 - Preserve default-enabled compilation and explicit listener startup.
-  A native Visual Studio property page exposes Remote Support as a
-  configuration-independent, per-user build preference. Validate the
-  page, persistence, clean tracked working tree and both controller build
-  variants on Visual Studio 2022 17.5.1 before integration. Rebuild when
-  changing the property; scripted MSBuild override remains supported.
-- Integrate the configuration checkpoint into main after that validation.
-  UI cleanup can follow integration, before release.
-- Establish the Windows client build and packaging, measure actual final
-  Linux dependencies and compatibility, and perform targeted simultaneous
-  editing and remaining lifecycle/permission/focus regression tests.
+  Rebuild when changing the validated per-user Remote Support property;
+  the scripted MSBuild override remains supported.
+- Validate the [Windows x64 MSVC client build](README.md#build-the-windows-x64-client-with-msvc)
+  and packaging, and perform targeted simultaneous editing and remaining
+  lifecycle/permission/focus regression tests.
+- A prebuilt Linux client is not planned for the next release; the existing
+  Linux source build remains supported. Portable Linux packaging can be
+  revisited separately.
 - Keep release publication separate from branch integration. No version
   bump or published release change is implied by the integration.
 
