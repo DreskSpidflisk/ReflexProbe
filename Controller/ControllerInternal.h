@@ -332,7 +332,6 @@ extern AppState g_app;
 
 PresentationPolicy ReadPresentationPolicyFromUi();
 void LogInitialPresentationPolicy(bool probingEnabled);
-void LayoutControls(int clientWidth, int clientHeight);
 void CleanupTarget();
 void UpdateAcquisitionControls();
 #ifdef REFLEXPROBE_REMOTE
