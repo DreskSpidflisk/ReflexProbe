@@ -12,6 +12,6 @@ namespace ReflexProbeController {
 
 // Native Controller geometry; no control creation or configuration changes.
 void LayoutControls(int clientWidth, int clientHeight);
-int MinimumWindowTrackWidth(HWND window);
+void ApplyMinimumWindowTrackSize(HWND window, MINMAXINFO& info);
 
 } // namespace ReflexProbeController

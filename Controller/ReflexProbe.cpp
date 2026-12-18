@@ -2010,8 +2010,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 
     case WM_GETMINMAXINFO: {
         auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
-        info->ptMinTrackSize.x = MinimumWindowTrackWidth(window);
-        info->ptMinTrackSize.y = kMinimumWindowHeight;
+        ApplyMinimumWindowTrackSize(window, *info);
         return 0;
     }
 

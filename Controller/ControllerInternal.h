@@ -18,9 +18,6 @@ namespace ReflexProbeController {
 constexpr UINT_PTR kPollTimer = 1;
 constexpr UINT_PTR kWatchTimer = 2;
 constexpr UINT kWatchPollIntervalMs = 10;
-constexpr int kMargin = 12;
-constexpr int kStatusTop = 438;
-constexpr int kMinimumWindowHeight = 677;
 constexpr WPARAM kStatusTextLimit = 16u * 1024u * 1024u;
 constexpr size_t kInitialTextBufferCapacity = 8 * 1024;
 constexpr size_t kRawDebugCapacity = 131072;

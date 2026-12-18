@@ -6,8 +6,9 @@
 namespace ReflexProbeController {
 namespace {
 
+constexpr int kMargin = 12;
 constexpr int kBrowseWidth = 96;
-constexpr int kAcquisitionButtonWidth = 116;
+constexpr int kMinAcquisitionButtonWidth = 116;
 constexpr int kAcquisitionButtonHeight = 28;
 constexpr int kAcquisitionGap = 8;
 constexpr int kPolicyGap = 8;
@@ -21,6 +22,7 @@ constexpr int kMinStatusZoomWidth = 46;
 // Preserve the established minimum window width; control spacing is tightened
 // independently rather than letting the narrower Reflex row shrink the window.
 constexpr int kMinimumClientWidth = 743;
+constexpr int kMinimumWindowHeight = 677;
 
 constexpr int kReflexGroupTop = 71;
 constexpr int kReflexGroupHeight = 56;
@@ -31,15 +33,20 @@ constexpr int kPresentationGroupHeight = 56;
 constexpr int kPresentationToRuntimeGap = 4;
 constexpr int kRuntimeToStatusHeading = 71;
 constexpr int kStatusHeadingToLog = 30;
+constexpr int kMinimumLogWidth = 50;
+constexpr int kMinimumLogHeight = 80;
 constexpr int kGroupContentInset = 18;
 constexpr int kGroupHeadingInset = 14;
 constexpr int kGroupHeadingOffset = -9;
 constexpr int kCheckboxHeight = 22;
 constexpr int kComboOffset = -2;
-constexpr int kFgGroupGap = 5;
-constexpr int kFgRadioGap = 1;
-constexpr int kFgComboGap = 3;
+constexpr int kCompactSettingGap = 5;
+constexpr int kRadioGap = 1;
+constexpr int kComboGap = 3;
 constexpr int kAcquisitionStatusGap = 8;
+constexpr int kCaptureLabelGap = 2;
+constexpr int kRuntimeStatusRowHeight = 16;
+constexpr int kTopInputGap = 10;
 #ifdef REFLEXPROBE_REMOTE
 constexpr int kRemoteActionWidth = 130;
 #endif
@@ -193,32 +200,62 @@ void PlaceGroup(HWND frame, HWND heading, int top, int width, int height)
         MeasureGroupHeadingWidth(heading), kCheckboxHeight);
 }
 
-int StatusZoomWidth()
+int StatusZoomWidth(const AppState& ui)
 {
-    const int measured = MeasurePlainLabelWidth(g_app.statusZoom, L"200%") +
+    const int measured = MeasurePlainLabelWidth(ui.statusZoom, L"200%") +
         GetSystemMetrics(SM_CXVSCROLL) + 12;
     return measured > kMinStatusZoomWidth ? measured : kMinStatusZoomWidth;
 }
 
-int CaptureModeChoiceWidth()
+int CaptureModeChoiceWidth(const AppState& ui)
 {
-    const int state = MeasurePlainLabelWidth(g_app.captureModeChoice, L"State Changes");
-    const int bootstrap = MeasurePlainLabelWidth(g_app.captureModeChoice, L"Bootstrap Only");
+    const int state = MeasurePlainLabelWidth(ui.captureModeChoice, L"State Changes");
+    const int bootstrap = MeasurePlainLabelWidth(ui.captureModeChoice, L"Bootstrap Only");
     return (state > bootstrap ? state : bootstrap) + GetSystemMetrics(SM_CXVSCROLL) + 12;
 }
 
-int MinimumStatusHeaderWidth()
+// Both minimum-window sizing and runtime placement use these same widths.
+// The left cluster is anchored to the left margin, the right cluster to the
+// right margin. Only the empty space between them expands on resize.
+struct CaptureToolbarMetrics {
+    int headingWidth;
+    int zoomWidth;
+    int captureLabelWidth;
+    int captureChoiceWidth;
+    int wrapWidth;
+
+    int LeftWidth() const
+    {
+        return headingWidth + kPolicyGap + kInventoryWidth + kCaptureGap + zoomWidth;
+    }
+
+    int RightWidth() const
+    {
+        return captureLabelWidth + kCaptureLabelGap + captureChoiceWidth +
+            kCaptureGap + kClearWidth + kCaptureGap + wrapWidth;
+    }
+};
+
+CaptureToolbarMetrics MeasureCaptureToolbar(const AppState& ui)
 {
-    if (!g_app.statusZoom || !g_app.wordWrap)
-        return 0;
-    return 2 * kMargin + MeasurePlainLabelWidth(g_app.statusLabel) +
-        kPolicyGap + kInventoryWidth + kCaptureGap + StatusZoomWidth() +
-        kCaptureGap + MeasurePlainLabelWidth(g_app.captureModeLabel) + 2 +
-        CaptureModeChoiceWidth() + kCaptureGap +
-        kClearWidth + kCaptureGap + MeasureInlineCheckboxWidth(g_app.wordWrap);
+    return {
+        MeasurePlainLabelWidth(ui.statusLabel),
+        StatusZoomWidth(ui),
+        MeasurePlainLabelWidth(ui.captureModeLabel),
+        CaptureModeChoiceWidth(ui),
+        MeasureInlineCheckboxWidth(ui.wordWrap)
+    };
 }
 
-constexpr int kTopInputGap = 10;
+int MinimumStatusHeaderWidth(const AppState& ui)
+{
+    // WM_GETMINMAXINFO can arrive before WM_CREATE has all its controls.
+    if (!ui.statusZoom || !ui.wordWrap)
+        return 0;
+    const auto toolbar = MeasureCaptureToolbar(ui);
+    return 2 * kMargin + toolbar.LeftWidth() + kCaptureGap + toolbar.RightWidth();
+}
+
 #ifdef REFLEXPROBE_REMOTE
 int RemoteStatusWidth(const AppState& ui)
 {
@@ -327,18 +364,18 @@ int LayoutFgGroup(const AppState& ui, int top, int width)
 
     // Row 1: Auto, menu detection and resource retention.
     ControlRow overrides(startX, top + 22);
-    overrides.FullCheckbox(ui.fgForceAutoOn, kFgGroupGap);
-    overrides.FullCheckbox(ui.fgMenuOverride, kFgRadioGap);
-    overrides.RadioPair(ui.fgMenuFrame, ui.fgMenuOff, ui.fgMenuOn, kFgGroupGap);
-    overrides.FullCheckbox(ui.fgRetentionOverride, kFgRadioGap);
+    overrides.FullCheckbox(ui.fgForceAutoOn, kCompactSettingGap);
+    overrides.FullCheckbox(ui.fgMenuOverride, kRadioGap);
+    overrides.RadioPair(ui.fgMenuFrame, ui.fgMenuOff, ui.fgMenuOn, kCompactSettingGap);
+    overrides.FullCheckbox(ui.fgRetentionOverride, kRadioGap);
     overrides.RadioPair(ui.fgRetentionFrame, ui.fgRetentionOff, ui.fgRetentionOn);
 
     // Row 2: multiplier, Off policy and synthetic inputs.
     ControlRow policies(startX, top + 52);
-    policies.Checkbox(ui.fgMultiplierOverride, kFgGroupGap);
-    policies.Combo(ui.fgMultiplierChoice, 56, 112, kFgComboGap);
-    policies.Checkbox(ui.fgOverrideOffAfterOn, kFgGroupGap);
-    policies.Combo(ui.fgOffModeChoice, 112, 90, kFgComboGap);
+    policies.Checkbox(ui.fgMultiplierOverride, kCompactSettingGap);
+    policies.Combo(ui.fgMultiplierChoice, 56, 112, kComboGap);
+    policies.Checkbox(ui.fgOverrideOffAfterOn, kCompactSettingGap);
+    policies.Combo(ui.fgOffModeChoice, 112, 90, kComboGap);
     policies.Checkbox(ui.fgSyntheticInputs);
 
     // Row 3: observation and diagnostics.
@@ -355,28 +392,128 @@ int LayoutPresentationGroup(const AppState& ui, int top, int width)
         kPresentationGroupHeight);
 
     ControlRow row(kMargin + kGroupContentInset, top + 20);
-    row.Checkbox(ui.presentationSyncOverride, kFgGroupGap);
-    row.Combo(ui.presentationSyncChoice, 56, 124, kFgComboGap);
-    row.Checkbox(ui.presentationTearingOverride, kFgRadioGap);
+    row.Checkbox(ui.presentationSyncOverride, kCompactSettingGap);
+    row.Combo(ui.presentationSyncChoice, 56, 124, kComboGap);
+    row.Checkbox(ui.presentationTearingOverride, kRadioGap);
     row.RadioPair(ui.presentationTearingFrame, ui.presentationTearingOff,
         ui.presentationTearingOn);
     return top + kPresentationGroupHeight;
 }
 
+// The runtime status uses representative longest captions so changing
+// status text does not cause a resize or move adjacent controls.
+void LayoutRuntimeState(const AppState& ui, int top, int width)
+{
+    const int reflexWidth = MeasurePlainLabelWidth(ui.currentState,
+        L"Reflex: On + Boost | Limit: 1000000.000 FPS");
+    const int fgWidth = MeasurePlainLabelWidth(ui.fgState,
+        L"DLSS FG: Dynamic | 6X | Menu detection: Off");
+    const int presentWidth = MeasurePlainLabelWidth(ui.presentState,
+        L"Present: SyncInterval 4 | Allow Tearing: Off");
+    const int syntheticWidth = MeasurePlainLabelWidth(ui.syntheticState,
+        L"Synthetic FG Inputs: Incompatible");
+    const int leftWidth = reflexWidth > fgWidth ? reflexWidth : fgWidth;
+    const int rightWidth = presentWidth > syntheticWidth ? presentWidth : syntheticWidth;
+    constexpr int dividerGap = kPolicyGap;
+    constexpr int dividerWidth = 2;
+    constexpr int rowHeight = kRuntimeStatusRowHeight;
+    const bool twoColumns = width >= leftWidth + rightWidth + 2 * dividerGap + dividerWidth;
+
+    if (twoColumns) {
+        // Spare width belongs between the status block and acquisition buttons.
+        const int rightX = kMargin + leftWidth + 2 * dividerGap + dividerWidth;
+        const int firstY = top + (kAcquisitionButtonHeight - rowHeight) / 2;
+        const int secondY = firstY + rowHeight;
+        Place(ui.currentState, kMargin, firstY, leftWidth, rowHeight);
+        Place(ui.fgState, kMargin, secondY, leftWidth, rowHeight);
+        Place(ui.presentState, rightX, firstY, rightWidth, rowHeight);
+        Place(ui.syntheticState, rightX, secondY, rightWidth, rowHeight);
+        Place(ui.stateDivider, kMargin + leftWidth + dividerGap,
+            firstY, dividerWidth, 2 * rowHeight);
+        ShowWindow(ui.stateDivider, SW_SHOWNA);
+    } else {
+        Place(ui.currentState, kMargin, top, width, rowHeight);
+        Place(ui.fgState, kMargin, top + rowHeight, width, rowHeight);
+        Place(ui.syntheticState, kMargin, top + 2 * rowHeight, width, rowHeight);
+        Place(ui.presentState, kMargin, top + 3 * rowHeight, width, rowHeight);
+        ShowWindow(ui.stateDivider, SW_HIDE);
+    }
+}
+
+void LayoutRuntime(const AppState& ui, int top, int right, const CaptureToolbarMetrics& toolbar)
+{
+    // Preserve the established acquisition area: the two stacked buttons
+    // occupy the right half of the reserved horizontal space.
+    constexpr int minWidth = 2 * kMinAcquisitionButtonWidth + kAcquisitionGap;
+    const int rightColumnWidth = toolbar.RightWidth();
+    const int acquisitionWidth = rightColumnWidth >= minWidth ? rightColumnWidth : minWidth;
+    const int leftHalfWidth = (acquisitionWidth - kAcquisitionGap) / 2;
+    const int buttonX = right - acquisitionWidth + leftHalfWidth + kAcquisitionGap;
+    const int buttonWidth = right - buttonX;
+
+    Place(ui.launch, buttonX, top, buttonWidth, kAcquisitionButtonHeight);
+    Place(ui.watch, buttonX, top + kAcquisitionButtonHeight + kAcquisitionGap,
+        buttonWidth, kAcquisitionButtonHeight);
+    LayoutRuntimeState(ui, top, buttonX - kMargin - kAcquisitionStatusGap);
+}
+
+int StatusZoomDropdownHeight(HWND zoom)
+{
+    const LRESULT rowHeight = SendMessageW(zoom, CB_GETITEMHEIGHT, 0, 0);
+    const LRESULT selectionHeight = SendMessageW(zoom, CB_GETITEMHEIGHT,
+        static_cast<WPARAM>(-1), 0);
+    // Request all fourteen rows; the native list can scroll if screen space
+    // is insufficient.
+    return rowHeight > 0 && selectionHeight > 0
+        ? static_cast<int>(rowHeight * kStatusZoomCount + selectionHeight) + 12
+        : 320;
+}
+
+void LayoutCaptureToolbar(const AppState& ui, int top, int right,
+    const CaptureToolbarMetrics& toolbar)
+{
+    // Keep the inventory button the same width regardless of current count.
+    const int inventoryX = kMargin + toolbar.headingWidth + kPolicyGap;
+    const int zoomX = inventoryX + kInventoryWidth + kCaptureGap;
+    Place(ui.statusLabel, kMargin, top - 3, toolbar.headingWidth, 24);
+    Place(ui.wrappedInventory, inventoryX, top - 3, kInventoryWidth, 24);
+    if (ui.statusZoom)
+        Place(ui.statusZoom, zoomX, top - 3, toolbar.zoomWidth,
+            StatusZoomDropdownHeight(ui.statusZoom));
+
+    const int wrapX = right - toolbar.wrapWidth;
+    const int clearX = wrapX - kCaptureGap - kClearWidth;
+    const int captureX = clearX - kCaptureGap - toolbar.captureChoiceWidth;
+    const int captureLabelX = captureX - kCaptureLabelGap - toolbar.captureLabelWidth;
+    Place(ui.captureModeLabel, captureLabelX, top, toolbar.captureLabelWidth, 20);
+    Place(ui.captureModeChoice, captureX, top - 3, toolbar.captureChoiceWidth, 120);
+    Place(ui.clearHistory, clearX, top - 3, kClearWidth, 24);
+    Place(ui.wordWrap, wrapX, top - 2, toolbar.wrapWidth, kCheckboxHeight);
+}
+
+// The entire remaining client area is reserved for diagnostics. The current
+// content is a native EDIT; any future diagnostic pages belong in this region.
+void LayoutDiagnosticContent(const AppState& ui, int top, int width, int clientHeight)
+{
+    const int height = clientHeight - top - kMargin;
+    Place(ui.status, kMargin, top, width > kMinimumLogWidth ? width : kMinimumLogWidth,
+        height > kMinimumLogHeight ? height : kMinimumLogHeight);
+}
+
 } // namespace
 
-int MinimumWindowTrackWidth(HWND window)
+void ApplyMinimumWindowTrackSize(HWND window, MINMAXINFO& info)
 {
-    const int statusWidth = MinimumStatusHeaderWidth();
+    const int statusWidth = MinimumStatusHeaderWidth(g_app);
     int clientWidth = statusWidth > kMinimumClientWidth ? statusWidth : kMinimumClientWidth;
     const int topWidth = MinimumTopHeaderWidth(g_app);
     if (topWidth > clientWidth) clientWidth = topWidth;
     RECT frame{ 0, 0, clientWidth, 1 };
     const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE));
     const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE));
-    if (AdjustWindowRectEx(&frame, style, FALSE, exStyle))
-        return frame.right - frame.left;
-    return clientWidth;
+    info.ptMinTrackSize.x = AdjustWindowRectEx(&frame, style, FALSE, exStyle)
+        ? frame.right - frame.left : clientWidth;
+    info.ptMinTrackSize.y = kMinimumWindowHeight;
 }
 
 void LayoutControls(int clientWidth, int clientHeight)
@@ -395,104 +532,11 @@ void LayoutControls(int clientWidth, int clientHeight)
     const int headingY = runtimeY + kRuntimeToStatusHeading;
     const int logY = headingY + kStatusHeadingToLog;
 
-    // Keep the acquisition area aligned with the capture controls below.
-    const int wrapWidth = MeasureInlineCheckboxWidth(g_app.wordWrap);
-    const int wrapX = clientWidth - kMargin - wrapWidth;
-    const int clearX = wrapX - kCaptureGap - kClearWidth;
-    const int captureWidth = CaptureModeChoiceWidth();
-    const int labelWidth = MeasurePlainLabelWidth(g_app.captureModeLabel);
-    const int captureX = clearX - kCaptureGap - captureWidth;
-    const int captureLabelX = captureX - 2 - labelWidth;
-    const int minAcquisitionWidth = 2 * kAcquisitionButtonWidth + kAcquisitionGap;
-    const int rightColumnWidth = clientWidth - kMargin - captureLabelX;
-    const int acquisitionWidth = rightColumnWidth >= minAcquisitionWidth
-        ? rightColumnWidth : minAcquisitionWidth;
-    const int leftButtonWidth = (acquisitionWidth - kAcquisitionGap) / 2;
-    const int launchX = clientWidth - kMargin - acquisitionWidth + leftButtonWidth + kAcquisitionGap;
-    const int buttonWidth = clientWidth - kMargin - launchX;
-    const int secondButtonY = runtimeY + kAcquisitionButtonHeight + kAcquisitionGap;
-    if (g_app.launch)
-        MoveWindow(g_app.launch, launchX, runtimeY, buttonWidth, kAcquisitionButtonHeight, TRUE);
-    if (g_app.watch)
-        MoveWindow(g_app.watch, launchX, secondButtonY, buttonWidth, kAcquisitionButtonHeight, TRUE);
-
-    // Measure representative active captions; narrow windows use four rows.
-    const int stateWidth = launchX - kMargin - kAcquisitionStatusGap;
-    const int reflexWidth = MeasurePlainLabelWidth(g_app.currentState,
-        L"Reflex: On + Boost | Limit: 1000000.000 FPS");
-    const int fgWidth = MeasurePlainLabelWidth(g_app.fgState,
-        L"DLSS FG: Dynamic | 6X | Menu detection: Off");
-    const int presentWidth = MeasurePlainLabelWidth(g_app.presentState,
-        L"Present: SyncInterval 4 | Allow Tearing: Off");
-    const int syntheticWidth = MeasurePlainLabelWidth(g_app.syntheticState,
-        L"Synthetic FG Inputs: Incompatible");
-    const int leftMin = reflexWidth > fgWidth ? reflexWidth : fgWidth;
-    const int rightMin = presentWidth > syntheticWidth ? presentWidth : syntheticWidth;
-    constexpr int dividerGap = kPolicyGap;
-    constexpr int dividerWidth = 2;
-    const bool twoColumns = stateWidth >= leftMin + rightMin + 2 * dividerGap + dividerWidth;
-    if (twoColumns) {
-        // Keep related status fields together; spare width belongs between
-        // the status block and the acquisition controls, not inside the block.
-        const int leftWidth = leftMin;
-        const int rightX = kMargin + leftWidth + 2 * dividerGap + dividerWidth;
-        const int rightWidth = rightMin;
-        constexpr int statusRowHeight = 16;
-        const int firstY = runtimeY + (kAcquisitionButtonHeight - statusRowHeight) / 2;
-        const int secondY = firstY + statusRowHeight;
-        MoveWindow(g_app.currentState, kMargin, firstY, leftWidth, 16, TRUE);
-        MoveWindow(g_app.fgState, kMargin, secondY, leftWidth, 16, TRUE);
-        MoveWindow(g_app.presentState, rightX, firstY, rightWidth, 16, TRUE);
-        MoveWindow(g_app.syntheticState, rightX, secondY, rightWidth, 16, TRUE);
-        MoveWindow(g_app.stateDivider, kMargin + leftWidth + dividerGap,
-            firstY, dividerWidth, 2 * statusRowHeight, TRUE);
-        ShowWindow(g_app.stateDivider, SW_SHOWNA);
-    } else {
-        MoveWindow(g_app.currentState, kMargin, runtimeY, stateWidth, 16, TRUE);
-        MoveWindow(g_app.fgState, kMargin, runtimeY + 16, stateWidth, 16, TRUE);
-        MoveWindow(g_app.syntheticState, kMargin, runtimeY + 32, stateWidth, 16, TRUE);
-        MoveWindow(g_app.presentState, kMargin, runtimeY + 48, stateWidth, 16, TRUE);
-        ShowWindow(g_app.stateDivider, SW_HIDE);
-    }
-
-    // Reserve room for the longest count caption, independent of resize or
-    // count changes. Keep the static heading and button visually separate.
-    const int headingWidth = MeasurePlainLabelWidth(g_app.statusLabel);
-    const int inventoryX = kMargin + headingWidth + kPolicyGap;
-    const int inventoryWidth = kInventoryWidth;
-    const int zoomWidth = StatusZoomWidth();
-    const int zoomX = inventoryX + inventoryWidth + kCaptureGap;
-    if (g_app.statusLabel)
-        MoveWindow(g_app.statusLabel, kMargin, headingY - 3, headingWidth, 24, TRUE);
-    if (g_app.wrappedInventory)
-        MoveWindow(g_app.wrappedInventory, inventoryX, headingY - 3,
-            inventoryWidth, 24, TRUE);
-    if (g_app.statusZoom) {
-        const LRESULT rowHeight = SendMessageW(g_app.statusZoom, CB_GETITEMHEIGHT, 0, 0);
-        const LRESULT selectionHeight = SendMessageW(g_app.statusZoom, CB_GETITEMHEIGHT,
-            static_cast<WPARAM>(-1), 0);
-        // Request all fourteen rows; the native list can scroll if screen
-        // space is insufficient.
-        const int dropHeight = rowHeight > 0 && selectionHeight > 0
-            ? static_cast<int>(rowHeight * kStatusZoomCount + selectionHeight) + 12
-            : 320;
-        MoveWindow(g_app.statusZoom, zoomX, headingY - 3, zoomWidth, dropHeight, TRUE);
-    }
-    if (g_app.captureModeLabel)
-        MoveWindow(g_app.captureModeLabel, captureLabelX, headingY, labelWidth, 20, TRUE);
-    if (g_app.captureModeChoice)
-        MoveWindow(g_app.captureModeChoice, captureX, headingY - 3, captureWidth, 120, TRUE);
-    if (g_app.clearHistory)
-        MoveWindow(g_app.clearHistory, clearX, headingY - 3, kClearWidth, 24, TRUE);
-    if (g_app.wordWrap)
-        MoveWindow(g_app.wordWrap, wrapX, headingY - 2, wrapWidth, 22, TRUE);
-
-    if (g_app.status) {
-        int statusHeight = clientHeight - logY - kMargin;
-        if (statusHeight < 80)
-            statusHeight = 80;
-        MoveWindow(g_app.status, kMargin, logY, usableWidth > 50 ? usableWidth : 50, statusHeight, TRUE);
-    }
+    const int right = clientWidth - kMargin;
+    const auto toolbar = MeasureCaptureToolbar(g_app);
+    LayoutRuntime(g_app, runtimeY, right, toolbar);
+    LayoutCaptureToolbar(g_app, headingY, right, toolbar);
+    LayoutDiagnosticContent(g_app, logY, usableWidth, clientHeight);
 }
 
 } // namespace ReflexProbeController
