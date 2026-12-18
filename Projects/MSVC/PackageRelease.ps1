@@ -17,9 +17,9 @@ $versionParts = foreach ($part in @('MAJOR', 'MINOR', 'PATCH')) {
 $version = $versionParts -join '.'
 $revision = & git -C $root rev-parse HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Cannot determine the source revision.' }
-$dirty = & git -C $root status --porcelain
+$dirty = & git -C $root status --porcelain --untracked-files=no
 if ($LASTEXITCODE -ne 0) { throw 'Cannot determine repository status.' }
-if ($dirty) { throw 'The Git working tree is not clean. Commit the release source and dependency archive before packaging.' }
+if ($dirty) { throw 'Tracked Git files have uncommitted changes. Commit the release source before packaging.' }
 
 $archivePath = 'ThirdParty/FLTK/fltk-1.4.5-source.zip'
 $expectedArchiveHash = '44acb437ceec11c776ef64f2025b3b50ac99d5c14ddb11e064532e2bf609b7a0'

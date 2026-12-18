@@ -7,7 +7,8 @@ helper does not invoke MSBuild, CMake, GitHub, or publish anything.
 
 - Ensure the release version is set in `Common/Version.h`. Commit and
   push the pinned FLTK ZIP in `ThirdParty/FLTK/` as well as all release
-  source changes. The script requires a clean working tree.
+  source changes. The script requires no uncommitted changes to tracked
+  files; unrelated untracked files do not prevent packaging.
 - Build **Release x64** in both checked-in Visual Studio solutions, after
   the final source changes. Confirm Remote Support is **Yes** in the
   controller project.
@@ -28,7 +29,7 @@ From a PowerShell session at the repository root:
 
 Pass actual build details and test results; omitting these parameters records
 that they were not supplied. The helper checks the product version embedded
-in all three binaries, the clean source revision, and the pinned source
+in all three binaries, the committed source revision, and the pinned source
 archive hash. It records the source revision at packaging and binary hashes;
 it cannot prove that a binary was built from that revision.
 
