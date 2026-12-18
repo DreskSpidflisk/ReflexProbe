@@ -1,12 +1,14 @@
 # ReflexProbe — Architecture and Non-Regression Invariants
 
-> Persistent engineering reference for ReflexProbe's Windows x64 controller and injected DLL. Updated for the December 11, 2026 .98 (protocol 32) merge; retains the October presentation-probing regression history. Not a claim that all paths are build- or runtime-verified. Read current source and `docs/TestFindings.md` alongside it.
+> Persistent engineering reference for ReflexProbe's Windows x64 controller and injected DLL. Updated for the December 11, 2026 .98 (protocol 32) merge and the December 17 Controller UI layout refactor; retains the October presentation-probing regression history. Not a claim that all paths are build- or runtime-verified. Read current source and `docs/TestFindings.md` alongside it.
 
 ## Reference documents and source map
 
 - `README.md`: user-visible features, defaults and build instructions. `docs/TestFindings.md`: empirical, per-game observations that must **not be retroactively rewritten** when instrumentation changes.
 - `Common/Protocol.h`: versioned POD shared-memory policy/events, build tag and 4,096-event transport ring. Change protocol version whenever the layout changes; rebuild controller and DLL together.
-- `Controller/ReflexProbe.cpp` and `Controller/ControllerInternal.h`: native Win32 user interface (BUTTON/CHECKBOX/RADIOBUTTON/COMBOBOX, standard font, measured widths, `MoveWindow`, `WM_COMMAND`). This is **not** a browser or custom graphics toolkit.
+- `Controller/ReflexProbe.cpp`: Controller window, native child creation (`CreateControllerControls`), message handling, settings and navigation. `Controller/ControllerInternal.h`: internal state shared between Controller modules.
+- `Controller/ControllerLayout.cpp` and `.h`: native Win32 geometry, measured control widths, minimum window tracking size, stacked probe sections, packed rows and the diagnostic content region. The layout positions existing child HWNDs; it does not create, reparent or change settings. This is **not** a browser or custom graphics toolkit.
+- `Common/ControlDescriptions.h`: shared stable field identities, captions, control types, radio relationships and logical group order, independent of native geometry. `Controller/ControllerView.cpp` and `.h`: read-only projection of current Controller configuration and availability.
 - `Controller/Process.cpp`: Launch / exact-path Watch / Attach (in progress; retained internally, no current UI entry point), initial policy, injection and startup diagnostics.
 - `Controller/Capture.cpp`: Reflex and FG events, state-change compression, optional Sleep accounting, Raw debug. `Controller/PresentationCapture.cpp`: DXGI formatting and per-swap-chain Present comparisons. `Controller/Status.cpp`: bounded Win32 EDIT display and session-local font zoom.
 - `Injected/ReflexProbe64.cpp`: module discovery, Reflex/Streamline/NVAPI/FG function-pointer substitution, overrides and event publication. `Injected/PresentationDxgi.cpp`: independently enabled DXGI factory/swap-chain observation and Present overrides.
@@ -72,9 +74,19 @@ Resolver discovery must allow late module loading: SL1 may load its interposer a
 - State-change log transitions use `+` and preceding-state repetition summaries use `-`; Raw retains its original API-call event presentation. UI labels are cached by their effective visible values. The window title is static (**ReflexProbe - v** followed by the product version), not a repeatedly updated Reflex/FPS report.
 - The fourth **Present** status row displays only successfully observed *forwarded* SyncInterval and ALLOW_TEARING On/Off. It does not claim physical tearing, displayed FPS, or PresentMon-equivalent scanout classification; it avoids Win32 text changes when those two visible fields are unchanged.
 - `frameLimitUs=0` is no explicit Reflex frame limit, **not** Reflex Off. A successful intercepted setter is not proof of observed framerate or functioning FG.
-- UI is native Win32: checkboxes, radios, combo boxes, editable FPS field, measured inline widths, explicit group spacing, and `WM_COMMAND`; inspect the latest supplied screenshot and `LayoutControls` before UI modifications. Feature selections lock for the current target; live overrides remain available when their family is selected.
+- UI is native Win32: checkboxes, radios, combo boxes, editable FPS field, measured inline widths, explicit group spacing, and `WM_COMMAND`; inspect the latest supplied screenshot and `Controller/ControllerLayout.cpp` before UI modifications. Feature selections lock for the current target; live overrides remain available when their family is selected.
 
 - Status font zoom is controller-local and session-only. Ctrl+wheel over the log adjusts the embedded Go Mono font; the percentage dropdown selects 70%–200%, including 100% to reset to the default. The font and its license are embedded resources, privately registered and released with the controller. Zoom does not change capture data, timing policies, or the injected DLL.
+
+## Diagnostic UI follow-up (design notes, not implemented)
+
+- Preserve the existing native controls, resizable window, and current Log behavior. The December 17 layout branch was locally built and tested by the maintainer, including resizing, dropdowns, capture mode, Clear, zoom, word wrap and Watch availability.
+- The diagnostic content region is already isolated from the configuration groups in `LayoutDiagnosticContent`. Introduce tab/page creation, visibility, focus and keyboard navigation when the second page exists, rather than creating an empty tab framework now. The Log EDIT remains the owner of its bounded display text and selection; changing pages must not clear that text.
+- Native common-control linkage and initialization are currently conditional on Remote support. If using a native tab control, make the tab's common-control dependency available independently of Remote support and verify both build variants when implementing it.
+- Keep configuration descriptions separate from diagnostic data. A future FG Inputs view should display structured current observations independent of the visible page and distinguish unknown/unobserved, unavailable, game-provided and synthetic states only where supported by the available evidence. Local and remote viewers should agree on the meaning of these states; do not infer input availability from a formatted log or a synthetic-mode label.
+- Keep capture mode, diagnostic page selection and text presentation independent. Zoom and word wrap are log presentation preferences, not capture policies. Current Clear behavior resets idle capture history and restores the startup banner; it must not acquire a different meaning merely because a different page is visible.
+- `AppendLiveStatus` is the existing formatted-diagnostic boundary for newly emitted text, including Raw Debug batches. Local replay and trimming bypass it. The local log and any future authorized live-only remote view are distinct presentation concerns: no scraping the EDIT, replaying local history, or unbounded retention. Review which diagnostic text is appropriate for remote display before sharing it, since the existing configuration-only Remote contract excludes target paths, arguments and process IDs and some local diagnostics contain identifying information.
+- Defer transport and Remote FLTK diagnostic UI changes to their own feature branch. No changes to Remote protocol, DLL IPC, capture instrumentation, or runtime dependencies are part of this layout refactor.
 
 ## DXGI Presentation experiment
 

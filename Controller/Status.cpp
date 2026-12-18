@@ -1,4 +1,5 @@
 #include "ControllerInternal.h"
+#include "ControllerLayout.h"
 #include "ResourceIds.h"
 
 #include <windowsx.h>

@@ -42,6 +42,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="$(ReflexProbeRoot)Controller\Capture.cpp" />
+    <ClCompile Include="$(ReflexProbeRoot)Controller\ControllerLayout.cpp" />
     <ClCompile Include="$(ReflexProbeRoot)Controller\ControllerView.cpp" />
     <ClCompile Include="$(ReflexProbeRoot)Controller\RemoteListener.cpp">
       <ExcludedFromBuild Condition="'$(ReflexProbeRemote)'!='true'">true</ExcludedFromBuild>
@@ -57,6 +58,7 @@
     <ClInclude Include="$(ReflexProbeRoot)Common\ControlDescriptions.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\Version.h" />
     <ClInclude Include="$(ReflexProbeRoot)Controller\ControllerInternal.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Controller\ControllerLayout.h" />
     <ClInclude Include="$(ReflexProbeRoot)Controller\ControllerView.h" />
     <ClInclude Include="$(ReflexProbeRoot)Controller\RemoteListener.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\RemoteProtocol.h" />

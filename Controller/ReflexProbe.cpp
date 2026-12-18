@@ -11,6 +11,7 @@
 #include <vector>
 #endif
 #include "ControllerInternal.h"
+#include "ControllerLayout.h"
 #include "ResourceIds.h"
 #include "ControllerView.h"
 #include "../Common/ControlDescriptions.h"
@@ -71,34 +72,8 @@ constexpr int kSettingControlIds[] = {
 };
 static_assert(_countof(kSettingControlIds) == Ui::FieldCount);
 
-constexpr int kBrowseWidth = 96;
-constexpr int kAcquisitionButtonWidth = 116;
-constexpr int kAcquisitionButtonHeight = 28;
-constexpr int kAcquisitionGap = 8;
-constexpr int kPolicyGap = 8;
-constexpr int kInlineGap = 5;
-constexpr int kOverrideRefreshWidth = 80;
-constexpr int kOverrideFpsWidth = 68;
 constexpr uint32_t kDefaultRefreshHz = 165;
 constexpr uint32_t kRefreshPresets[] = { 60, 120, 144, 165, 180, 240, 360, 480, 500 };
-constexpr int kClearWidth = 58;
-constexpr int kCaptureGap = 7;
-constexpr int kInventoryWidth = 152;
-constexpr int kMinStatusZoomWidth = 46;
-// Preserve the established minimum window width; control spacing is tightened
-// independently rather than letting the narrower Reflex row shrink the window.
-constexpr int kMinimumClientWidth = 743;
-
-constexpr int kReflexGroupTop = 71;
-constexpr int kReflexGroupHeight = 56;
-constexpr int kFgGroupTop = 142;
-constexpr int kFgGroupHeight = 122;
-constexpr int kPresentationGroupTop = 277;
-constexpr int kPresentationGroupHeight = 56;
-// Preserve the acquisition-button block height at narrow widths.
-constexpr int kRuntimeTop = kPresentationGroupTop + kPresentationGroupHeight + 4;
-constexpr int kStatusHeadingTop = 408;
-constexpr int kAcquisitionStatusGap = 8;
 constexpr int kFgHotkeyBase = 0x4000;
 constexpr int kFgHotkeyCount = 6;
 int g_registeredFgHotkeys = 0;
@@ -116,23 +91,6 @@ bool IsSelectedGameExecutableValid()
     const DWORD attributes = GetFileAttributesW(gamePath);
     return attributes != INVALID_FILE_ATTRIBUTES &&
            (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
-}
-
-int MinimumStatusHeaderWidth();
-int MinimumTopHeaderWidth();
-
-int MinimumWindowTrackWidth(HWND window)
-{
-    const int statusWidth = MinimumStatusHeaderWidth();
-    int clientWidth = statusWidth > kMinimumClientWidth ? statusWidth : kMinimumClientWidth;
-    const int topWidth = MinimumTopHeaderWidth();
-    if (topWidth > clientWidth) clientWidth = topWidth;
-    RECT frame{ 0, 0, clientWidth, 1 };
-    const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE));
-    const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE));
-    if (AdjustWindowRectEx(&frame, style, FALSE, exStyle))
-        return frame.right - frame.left;
-    return clientWidth;
 }
 
 LRESULT CALLBACK GamePathEditProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
@@ -873,7 +831,6 @@ using ReflexProbeRemoteProtocol::Endpoint;
 using ReflexProbeRemoteProtocol::Access;
 namespace Wire = ReflexProbeRemoteProtocol;
 Endpoint remoteEndpoint{};
-constexpr int kRemoteActionWidth = 130;
 HWND peerDialog = nullptr;
 RemotePeersView renderedPeers{};
 bool refreshingPeers = false;
@@ -1657,826 +1614,275 @@ void BrowseForGame()
     }
 }
 
-// A checkbox painted over a group-box caption interrupts its border for the entire
-// checkbox rectangle. Size the caption to its actual font/text instead of leaving
-// a long blank section of border hidden by a fixed-width checkbox.
-int MeasureGroupHeadingWidth(HWND checkbox)
-{
-    if (!checkbox)
-        return 0;
+namespace {
 
-    wchar_t label[128]{};
-    GetWindowTextW(checkbox, label, static_cast<int>(_countof(label)));
+// A startup-only helper for native sibling controls. IDs and native style
+// flags remain visible at the call sites; all geometry belongs to
+// ControllerLayout.cpp. Assign each HWND before sending WM_SETFONT, just
+// as the original inline creation code did.
+class NativeControlFactory {
+public:
+    NativeControlFactory(HWND parent, HFONT font) : parent_(parent), font_(font) {}
 
-    HDC dc = GetDC(checkbox);
-    if (!dc)
-        return 0;
-
-    HFONT font = reinterpret_cast<HFONT>(SendMessageW(checkbox, WM_GETFONT, 0, 0));
-    HGDIOBJ previous = nullptr;
-    if (font)
-        previous = SelectObject(dc, font);
-
-    SIZE extent{};
-    const BOOL measured = GetTextExtentPoint32W(
-        dc, label, static_cast<int>(wcslen(label)), &extent);
-
-    if (previous)
-        SelectObject(dc, previous);
-    ReleaseDC(checkbox, dc);
-
-    if (!measured)
-        return 0;
-
-    // Checkbox glyph + text gap + a little trailing breathing room.
-    return GetSystemMetrics(SM_CXMENUCHECK) + extent.cx + 12;
-}
-
-// The radio glyph is already accounted for by MeasureGroupHeadingWidth.
-// Its heading-specific extra trailing gap is unnecessary in a packed row.
-int MeasureCompactRadioWidth(HWND radio)
-{
-    const int width = MeasureGroupHeadingWidth(radio);
-    return width > 8 ? width - 6 : 40;
-}
-
-// Decorative frames are siblings, not radio-button parents. Keep the existing
-// WS_GROUP boundaries and native radio behavior unchanged.
-int LayoutFramedRadioPair(HWND frame, HWND off, HWND on, int x, int y, int height)
-{
-    const int horizontalPadding = frame ? 4 : 0;
-    const int verticalPadding = 2;
-    const int offWidth = off ? MeasureCompactRadioWidth(off) : 0;
-    const int onWidth = on ? MeasureCompactRadioWidth(on) : 0;
-    const int width = offWidth + onWidth + 2 * horizontalPadding;
-
-    if (frame)
-        MoveWindow(frame, x, y - verticalPadding,
-            width, height + 2 * verticalPadding, TRUE);
-    if (off)
-        MoveWindow(off, x + horizontalPadding, y, offWidth, height, TRUE);
-    if (on)
-        MoveWindow(on, x + horizontalPadding + offWidth, y, onWidth, height, TRUE);
-
-    return width;
-}
-
-int MeasureInlineCheckboxWidth(HWND checkbox)
-{
-    const int width = MeasureGroupHeadingWidth(checkbox);
-    return width > 10 ? width - 8 : 40;
-}
-
-int MeasurePlainLabelWidth(HWND label, const wchar_t* sample = nullptr)
-{
-    if (!label)
-        return 0;
-
-    wchar_t caption[128]{};
-    if (!sample) {
-        GetWindowTextW(label, caption, static_cast<int>(_countof(caption)));
-        sample = caption;
+    void Add(HWND& control, const wchar_t* className, const wchar_t* caption,
+        DWORD style, int id = 0, DWORD exStyle = 0) const
+    {
+        control = Create(className, caption, style, id, exStyle);
+        SetChildFont(control, font_);
     }
-    HDC dc = GetDC(label);
-    if (!dc)
-        return 0;
-    HFONT font = reinterpret_cast<HFONT>(SendMessageW(label, WM_GETFONT, 0, 0));
-    HGDIOBJ previous = font ? SelectObject(dc, font) : nullptr;
-    SIZE extent{};
-    const BOOL measured = GetTextExtentPoint32W(
-        dc, sample, static_cast<int>(wcslen(sample)), &extent);
-    if (previous)
-        SelectObject(dc, previous);
-    ReleaseDC(label, dc);
-    return measured ? extent.cx + 2 : 80;
-}
 
-int StatusZoomWidth()
+    // Etched native dividers/frames have no command ID or custom font.
+    void Decoration(HWND& control, DWORD style) const
+    {
+        control = Create(L"STATIC", L"", style, 0, 0);
+    }
+
+private:
+    HWND Create(const wchar_t* className, const wchar_t* caption, DWORD style,
+        int id, DWORD exStyle) const
+    {
+        const HMENU menu = id ? reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)) : nullptr;
+        return CreateWindowExW(exStyle, className, caption, WS_CHILD | style,
+            0, 0, 0, 0, parent_, menu, g_app.instance, nullptr);
+    }
+
+    HWND parent_;
+    HFONT font_;
+};
+
+void CreateControllerControls(HWND window)
 {
-    const int measured = MeasurePlainLabelWidth(g_app.statusZoom, L"200%") +
-        GetSystemMetrics(SM_CXVSCROLL) + 12;
-    return measured > kMinStatusZoomWidth ? measured : kMinStatusZoomWidth;
-}
+    // This order is intentional: sibling Z order and WS_GROUP boundaries
+    // affect native rendering and radio behavior. Layout is independent of
+    // creation order; do not reorder controls just to match the screen.
+    HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+    g_app.window = window;
+    const NativeControlFactory controls(window, font);
 
-int CaptureModeChoiceWidth()
-{
-    const int state = MeasurePlainLabelWidth(g_app.captureModeChoice, L"State Changes");
-    const int bootstrap = MeasurePlainLabelWidth(g_app.captureModeChoice, L"Bootstrap Only");
-    return (state > bootstrap ? state : bootstrap) + GetSystemMetrics(SM_CXVSCROLL) + 12;
-}
+    controls.Add(g_app.gameLabel, L"STATIC", L"Game Executable",
+        WS_VISIBLE);
 
-int MinimumStatusHeaderWidth()
-{
-    if (!g_app.statusZoom || !g_app.wordWrap)
-        return 0;
-    return 2 * kMargin + MeasurePlainLabelWidth(g_app.statusLabel) +
-        kPolicyGap + kInventoryWidth + kCaptureGap + StatusZoomWidth() +
-        kCaptureGap + MeasurePlainLabelWidth(g_app.captureModeLabel) + 2 +
-        CaptureModeChoiceWidth() + kCaptureGap +
-        kClearWidth + kCaptureGap + MeasureInlineCheckboxWidth(g_app.wordWrap);
-}
+    controls.Add(g_app.gamePath, L"EDIT", L"",
+        WS_VISIBLE | ES_AUTOHSCROLL, IDC_GAME_PATH, WS_EX_CLIENTEDGE);
+    g_app.gamePathOriginalProc = reinterpret_cast<WNDPROC>(
+        SetWindowLongPtrW(g_app.gamePath, GWLP_WNDPROC,
+            reinterpret_cast<LONG_PTR>(&GamePathEditProc)));
 
-constexpr int kTopInputGap = 10;
+    controls.Add(g_app.browse, L"BUTTON", L"Browse...",
+        WS_VISIBLE | BS_PUSHBUTTON, IDC_BROWSE);
+
+    controls.Add(g_app.argumentsLabel, L"STATIC", L"Arguments",
+        WS_VISIBLE);
+
+    controls.Add(g_app.arguments, L"EDIT", L"",
+        WS_VISIBLE | ES_AUTOHSCROLL, IDC_ARGUMENTS, WS_EX_CLIENTEDGE);
+
+    // Independent acquisition-time feature switches in stacked native group boxes.
+    // The checkbox sits over the upper border; the groups are created first for z-order.
+    controls.Add(g_app.reflexGroup, L"BUTTON", L"",
+        WS_VISIBLE | BS_GROUPBOX);
+
+    controls.Add(g_app.reflexProbing, L"BUTTON", Ui::ReflexProbing.wide,
+        WS_VISIBLE | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX, IDC_REFLEX_PROBING);
+    Button_SetCheck(g_app.reflexProbing, BST_CHECKED);
+
+    controls.Add(g_app.fgGroup, L"BUTTON", L"",
+        WS_VISIBLE | BS_GROUPBOX);
+
+    controls.Add(g_app.fgProbing, L"BUTTON", Ui::FgProbing.wide,
+        WS_VISIBLE | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX, IDC_FG_PROBING);
+    controls.Add(g_app.fgInputTrace, L"BUTTON", Ui::InputTrace.wide,
+        WS_VISIBLE | BS_AUTOCHECKBOX, IDC_FG_INPUT_TRACE);
+    controls.Add(g_app.fgSyntheticInputs, L"BUTTON", Ui::Synthetic.wide,
+        WS_VISIBLE | BS_AUTOCHECKBOX, IDC_FG_SYNTHETIC_INPUTS);
+
+    controls.Add(g_app.presentationGroup, L"BUTTON", L"",
+        WS_VISIBLE | BS_GROUPBOX);
+    controls.Add(g_app.presentationProbing, L"BUTTON", Ui::PresentationProbing.wide,
+        WS_VISIBLE | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX, IDC_PRESENTATION_PROBING);
+
+    controls.Add(g_app.presentationSyncOverride, L"BUTTON", Ui::SyncOverride.wide,
+        WS_VISIBLE | BS_AUTOCHECKBOX, IDC_PRESENTATION_SYNC_OVERRIDE);
+    controls.Add(g_app.presentationSyncChoice, L"COMBOBOX", L"",
+        WS_VISIBLE | WS_DISABLED | WS_VSCROLL | CBS_DROPDOWNLIST, IDC_PRESENTATION_SYNC_CHOICE);
+    for (const auto& caption : Ui::SyncIntervals)
+        SendMessageW(g_app.presentationSyncChoice, CB_ADDSTRING, 0,
+            reinterpret_cast<LPARAM>(caption.wide));
+    SendMessageW(g_app.presentationSyncChoice, CB_SETCURSEL, 0, 0);
+
+    controls.Add(g_app.presentationTearingOverride, L"BUTTON", Ui::TearingOverride.wide,
+        WS_VISIBLE | BS_AUTOCHECKBOX, IDC_PRESENTATION_TEARING_OVERRIDE);
+    controls.Add(g_app.presentationTearingOff, L"BUTTON", Ui::Off.wide,
+        WS_VISIBLE | WS_GROUP | BS_AUTORADIOBUTTON, IDC_PRESENTATION_TEARING_OFF);
+    Button_SetCheck(g_app.presentationTearingOff, BST_CHECKED);
+    controls.Add(g_app.presentationTearingOn, L"BUTTON", Ui::On.wide,
+        WS_VISIBLE | BS_AUTORADIOBUTTON, IDC_PRESENTATION_TEARING_ON);
+
+    // Remaining FG settings. Keep native sibling creation order.
+    controls.Add(g_app.fgForceAutoOn, L"BUTTON", Ui::ForceAuto.wide,
+        WS_VISIBLE | BS_AUTOCHECKBOX, IDC_FG_FORCE_AUTO_ON);
+    Button_SetCheck(g_app.fgForceAutoOn, BST_CHECKED);
+
+    controls.Add(g_app.fgMultiplierOverride, L"BUTTON", Ui::MultiplierOverride.wide,
+        WS_VISIBLE | BS_AUTOCHECKBOX, IDC_FG_MULTIPLIER_OVERRIDE);
+
+    controls.Add(g_app.fgMultiplierChoice, L"COMBOBOX", L"",
+        WS_VISIBLE | WS_DISABLED | WS_VSCROLL | CBS_DROPDOWNLIST, IDC_FG_MULTIPLIER_CHOICE);
+    for (const auto& caption : Ui::Multipliers)
+        SendMessageW(g_app.fgMultiplierChoice, CB_ADDSTRING, 0,
+            reinterpret_cast<LPARAM>(caption.wide));
+    SendMessageW(g_app.fgMultiplierChoice, CB_SETCURSEL, 0, 0);
+
+    controls.Add(g_app.fgOverrideOffAfterOn, L"BUTTON", Ui::FgOffOverride.wide,
+        WS_VISIBLE | BS_AUTOCHECKBOX, IDC_FG_OVERRIDE_OFF_AFTER_ON);
+    Button_SetCheck(g_app.fgOverrideOffAfterOn, BST_CHECKED);
+
+    controls.Add(g_app.fgOffModeChoice, L"COMBOBOX", L"",
+        WS_VISIBLE | WS_DISABLED | WS_VSCROLL | CBS_DROPDOWNLIST, IDC_FG_OFF_MODE_CHOICE);
+    for (const auto& caption : Ui::FgOffModes)
+        SendMessageW(g_app.fgOffModeChoice, CB_ADDSTRING, 0,
+            reinterpret_cast<LPARAM>(caption.wide));
+    SendMessageW(g_app.fgOffModeChoice, CB_SETCURSEL, 0, 0);
+
+    controls.Add(g_app.fgMenuOverride, L"BUTTON", Ui::MenuOverride.wide,
+        WS_VISIBLE | BS_AUTOCHECKBOX, IDC_FG_MENU_OVERRIDE);
+    Button_SetCheck(g_app.fgMenuOverride, BST_CHECKED);
+
+    controls.Add(g_app.fgMenuOff, L"BUTTON", Ui::Off.wide,
+        WS_VISIBLE | WS_GROUP | BS_AUTORADIOBUTTON, IDC_FG_MENU_OFF);
+    Button_SetCheck(g_app.fgMenuOff, BST_CHECKED);
+
+    controls.Add(g_app.fgMenuOn, L"BUTTON", Ui::On.wide,
+        WS_VISIBLE | BS_AUTORADIOBUTTON, IDC_FG_MENU_ON);
+
+    controls.Add(g_app.fgRetentionOverride, L"BUTTON", Ui::RetentionOverride.wide,
+        WS_VISIBLE | BS_AUTOCHECKBOX, IDC_FG_RETENTION_OVERRIDE);
+    Button_SetCheck(g_app.fgRetentionOverride, BST_CHECKED);
+
+    // Independent radio group: On is the default selection.
+    // The override applies only when FG probing is enabled.
+    controls.Add(g_app.fgRetentionOff, L"BUTTON", Ui::Off.wide,
+        WS_VISIBLE | WS_GROUP | BS_AUTORADIOBUTTON, IDC_FG_RETENTION_OFF);
+
+    controls.Add(g_app.fgRetentionOn, L"BUTTON", Ui::On.wide,
+        WS_VISIBLE | BS_AUTORADIOBUTTON, IDC_FG_RETENTION_ON);
+    Button_SetCheck(g_app.fgRetentionOn, BST_CHECKED);
+
+    controls.Add(g_app.fgGetState, L"BUTTON", Ui::GetState.wide,
+        WS_VISIBLE | BS_AUTOCHECKBOX | WS_GROUP, IDC_FG_WRAP_GET_STATE);
+
+    controls.Add(g_app.fgDetailedDiagnosticsControl, L"BUTTON", Ui::Diagnostics.wide,
+        WS_VISIBLE | BS_AUTOCHECKBOX, IDC_FG_DETAILED_DIAGNOSTICS);
+
+    // Remaining Reflex settings.
+    controls.Add(g_app.overrideEnable, L"BUTTON", Ui::ReflexLimit.wide,
+        WS_VISIBLE | BS_AUTOCHECKBOX, IDC_OVERRIDE_ENABLE);
+    Button_SetCheck(g_app.overrideEnable, BST_CHECKED);
+
+    controls.Add(g_app.overrideRefreshChoice, L"COMBOBOX", L"",
+        WS_VISIBLE | WS_VSCROLL | CBS_DROPDOWNLIST, IDC_OVERRIDE_REFRESH_CHOICE);
+
+    controls.Add(g_app.overrideFps, L"EDIT", L"158",
+        WS_VISIBLE | ES_AUTOHSCROLL, IDC_OVERRIDE_FPS, WS_EX_CLIENTEDGE);
+    EnableWindow(g_app.overrideFps, FALSE);
+
+    controls.Add(g_app.fpsLabel, L"STATIC", Ui::Fps.wide,
+        WS_VISIBLE);
+
+    controls.Add(g_app.forceBoost, L"BUTTON", Ui::ForceBoost.wide,
+        WS_VISIBLE | BS_AUTOCHECKBOX, IDC_FORCE_BOOST);
+    Button_SetCheck(g_app.forceBoost, BST_CHECKED);
+
+    controls.Add(g_app.countReflexSleep, L"BUTTON", Ui::CountSleep.wide,
+        WS_VISIBLE | BS_AUTOCHECKBOX, IDC_COUNT_REFLEX_SLEEP);
+
+    // Acquisition controls.
+    controls.Add(g_app.launch, L"BUTTON", L"Launch + Inject",
+        WS_VISIBLE | BS_DEFPUSHBUTTON, IDC_LAUNCH);
+
+    controls.Add(g_app.watch, L"BUTTON", L"Watch + Inject",
+        WS_VISIBLE | BS_PUSHBUTTON, IDC_WATCH);
+
+    // Retain the implementation and protocol field, but make hotkeys
+    // unavailable until a future configuration UI restores the feature.
+    controls.Add(g_app.enableHotkeys, L"BUTTON", Ui::Hotkeys.wide,
+        WS_DISABLED | BS_AUTOCHECKBOX, IDC_ENABLE_HOTKEYS);
+    Button_SetCheck(g_app.enableHotkeys, BST_UNCHECKED);
+
 #ifdef REFLEXPROBE_REMOTE
-int RemoteStatusWidth()
-{
-    const int stopped = MeasurePlainLabelWidth(g_app.remoteStatus, L"Not listening");
-    const int active = MeasurePlainLabelWidth(g_app.remoteStatus, L"Listening (8+4)");
-    return stopped > active ? stopped : active;
-}
-int RemoteActionWidth()
-{
-    const int measured = MeasurePlainLabelWidth(g_app.remoteAction) + 18;
-    return measured > kRemoteActionWidth ? measured : kRemoteActionWidth;
-}
+    controls.Decoration(g_app.remoteDivider, WS_VISIBLE | SS_ETCHEDVERT);
+    controls.Add(g_app.remoteStatus, L"STATIC", L"Not listening",
+        WS_VISIBLE | SS_LEFT);
+    controls.Add(g_app.remoteAction, L"BUTTON", L"Remote Management",
+        WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, IDC_REMOTE_ACTION);
+    RefreshRemoteControls();
 #endif
-int TopArgumentsMinimumWidth()
-{
-    int width = MeasurePlainLabelWidth(g_app.argumentsLabel);
-#ifdef REFLEXPROBE_REMOTE
-    if (g_app.remoteAction) width += 3 * kTopInputGap + 2 + RemoteStatusWidth() + RemoteActionWidth();
-#endif
-    return width;
+
+    // Runtime status.
+    controls.Add(g_app.currentState, L"STATIC", L"Reflex: Unknown | Limit: Unknown",
+        WS_VISIBLE);
+
+    controls.Add(g_app.fgState, L"STATIC", L"DLSS FG: Probing disabled",
+        WS_VISIBLE);
+
+    controls.Add(g_app.syntheticState, L"STATIC", L"Synthetic FG Inputs: Disabled",
+        WS_VISIBLE);
+
+    controls.Add(g_app.presentState, L"STATIC", L"Present: Probing disabled",
+        WS_VISIBLE);
+
+    controls.Decoration(g_app.stateDivider, SS_ETCHEDVERT);
+
+    // Log toolbar. The EDIT itself is owned by RecreateStatusControl.
+    controls.Add(g_app.statusLabel, L"STATIC", L"Status / API Requests",
+        WS_VISIBLE | SS_CENTERIMAGE);
+
+    controls.Add(g_app.wrappedInventory, L"BUTTON", L"0 Functions Wrapped \x25BE",
+        WS_VISIBLE | BS_PUSHBUTTON, IDC_WRAPPED_INVENTORY);
+
+    controls.Add(g_app.statusZoom, L"COMBOBOX", L"",
+        WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, IDC_STATUS_ZOOM);
+    for (int percent = kMinStatusZoom; percent <= kMaxStatusZoom; percent += kStatusZoomStep) {
+        wchar_t caption[16]{};
+        swprintf_s(caption, L"%d%%", percent);
+        SendMessageW(g_app.statusZoom, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(caption));
+    }
+    SendMessageW(g_app.statusZoom, CB_SETCURSEL,
+        (g_app.statusZoomPercent - kMinStatusZoom) / kStatusZoomStep, 0);
+
+    controls.Add(g_app.captureModeLabel, L"STATIC", Ui::CaptureMode.wide,
+        WS_VISIBLE);
+
+    controls.Add(g_app.captureModeChoice, L"COMBOBOX", L"",
+        WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, IDC_CAPTURE_MODE);
+    for (const auto& caption : Ui::CaptureModes)
+        SendMessageW(g_app.captureModeChoice, CB_ADDSTRING, 0,
+            reinterpret_cast<LPARAM>(caption.wide));
+    SetCaptureSelection(CaptureModeStateChanges);
+
+    controls.Add(g_app.clearHistory, L"BUTTON", L"Clear",
+        WS_VISIBLE | BS_PUSHBUTTON, IDC_CLEAR_HISTORY);
+
+    controls.Add(g_app.wordWrap, L"BUTTON", L"Word Wrap",
+        WS_VISIBLE | WS_GROUP | BS_AUTOCHECKBOX, IDC_WORD_WRAP);
+    Button_SetCheck(g_app.wordWrap, BST_CHECKED);
+
+    // Native etched frames are created after the interactive controls so
+    // they sit behind the radio buttons in sibling Z order. They are
+    // disabled, have no control IDs or group/tab-stop styles, and draw
+    // only a decorative border without accepting input.
+    controls.Decoration(g_app.fgMenuFrame, WS_VISIBLE | WS_DISABLED | SS_ETCHEDFRAME);
+    controls.Decoration(g_app.fgRetentionFrame, WS_VISIBLE | WS_DISABLED | SS_ETCHEDFRAME);
+    controls.Decoration(g_app.presentationTearingFrame, WS_VISIBLE | WS_DISABLED | SS_ETCHEDFRAME);
 }
-int MinimumTopHeaderWidth()
-{
-    return 2 * kMargin + kBrowseWidth + 2 * kTopInputGap +
-        MeasurePlainLabelWidth(g_app.gameLabel) + TopArgumentsMinimumWidth();
-}
 
-void LayoutControls(int clientWidth, int clientHeight)
-{
-    if (clientWidth <= 0 || clientHeight <= 0)
-        return;
-
-    const int usableWidth = clientWidth - (kMargin * 2);
-
-    // Reduce the former 35% arguments allocation by 15%, transferring the
-    // saved width to the executable. At narrow widths reserve both captions.
-    constexpr int inputGap = kTopInputGap;
-    const int availableEditWidth = usableWidth - kBrowseWidth - 2 * inputGap;
-    const int editWidth = availableEditWidth > 100 ? availableEditWidth : 100;
-    const int argumentsLabelWidth = MeasurePlainLabelWidth(g_app.argumentsLabel);
-    const int minimumArgumentsWidth = TopArgumentsMinimumWidth();
-    int argumentsWidth = editWidth * 35 / 100;
-    argumentsWidth = argumentsWidth * 85 / 100;
-    if (argumentsWidth < minimumArgumentsWidth)
-        argumentsWidth = minimumArgumentsWidth;
-    const int gameCaptionWidth = MeasurePlainLabelWidth(g_app.gameLabel);
-    const int minimumGameWidth = gameCaptionWidth > 50 ? gameCaptionWidth : 50;
-    if (argumentsWidth > editWidth - minimumGameWidth)
-        argumentsWidth = editWidth - minimumGameWidth;
-    const int gameWidth = editWidth - argumentsWidth;
-    const int browseX = kMargin + gameWidth + inputGap;
-    const int argumentsX = browseX + kBrowseWidth + inputGap;
-    const int gameLabelWidth = MeasurePlainLabelWidth(g_app.gameLabel);
-    if (g_app.gameLabel)
-        MoveWindow(g_app.gameLabel, kMargin, 12, gameLabelWidth, 20, TRUE);
-    if (g_app.gamePath)
-        MoveWindow(g_app.gamePath, kMargin, 34, gameWidth, 24, TRUE);
-    if (g_app.browse)
-        MoveWindow(g_app.browse, browseX, 33, kBrowseWidth, 26, TRUE);
-    if (g_app.argumentsLabel)
-        MoveWindow(g_app.argumentsLabel, argumentsX, 12, argumentsLabelWidth, 20, TRUE);
-#ifdef REFLEXPROBE_REMOTE
-    if (g_app.remoteAction) {
-        const int actionWidth = RemoteActionWidth();
-        const int statusWidth = RemoteStatusWidth();
-        const int statusX = clientWidth - kMargin - statusWidth;
-        const int actionX = statusX - inputGap - actionWidth;
-        // Native pushbutton text sits three pixels below the adjacent
-        // static captions at the original top-row position.
-        MoveWindow(g_app.remoteAction, actionX, 7, actionWidth, 24, TRUE);
-        MoveWindow(g_app.remoteStatus, statusX, 12, statusWidth, 20, TRUE);
-        MoveWindow(g_app.remoteDivider, actionX - inputGap - 2, 12, 2, 18, TRUE);
-    }
-#endif
-    if (g_app.arguments)
-        MoveWindow(g_app.arguments, argumentsX, 34, argumentsWidth, 24, TRUE);
-
-    // Pack the Reflex row using the same measured captions as the FG rows.
-    // If a larger font leaves insufficient room, wrap the two policy checkboxes
-    // rather than clipping them or increasing the established minimum width.
-    const int reflexStartX = kMargin + 18;
-    const int overrideWidth = MeasureInlineCheckboxWidth(g_app.overrideEnable);
-    const int fpsLabelWidth = MeasurePlainLabelWidth(g_app.fpsLabel);
-    const int boostWidth = MeasureInlineCheckboxWidth(g_app.forceBoost);
-    const int sleepWidth = MeasureInlineCheckboxWidth(g_app.countReflexSleep);
-    const int reflexRowWidth = overrideWidth + kOverrideRefreshWidth +
-        kOverrideFpsWidth + fpsLabelWidth + boostWidth + sleepWidth +
-        3 * kInlineGap + 2 * kPolicyGap;
-    const bool wrapReflexPolicies =
-        reflexStartX + reflexRowWidth > clientWidth - kMargin - 10;
-    const int reflexExtraHeight = wrapReflexPolicies ? 28 : 0;
-
-    if (g_app.reflexGroup)
-        MoveWindow(g_app.reflexGroup, kMargin, kReflexGroupTop,
-            usableWidth, kReflexGroupHeight + reflexExtraHeight, TRUE);
-    if (g_app.reflexProbing)
-        MoveWindow(g_app.reflexProbing, kMargin + 14, kReflexGroupTop - 9,
-            MeasureGroupHeadingWidth(g_app.reflexProbing), 22, TRUE);
-
-    int reflexX = reflexStartX;
-    if (g_app.overrideEnable) {
-        MoveWindow(g_app.overrideEnable, reflexX, kReflexGroupTop + 22, overrideWidth, 22, TRUE);
-        reflexX += overrideWidth + kInlineGap;
-    }
-    if (g_app.overrideRefreshChoice) {
-        MoveWindow(g_app.overrideRefreshChoice, reflexX, kReflexGroupTop + 20,
-            kOverrideRefreshWidth, 220, TRUE);
-        reflexX += kOverrideRefreshWidth + kInlineGap;
-    }
-    if (g_app.overrideFps) {
-        MoveWindow(g_app.overrideFps, reflexX, kReflexGroupTop + 21, kOverrideFpsWidth, 24, TRUE);
-        reflexX += kOverrideFpsWidth + kInlineGap;
-    }
-    if (g_app.fpsLabel) {
-        MoveWindow(g_app.fpsLabel, reflexX, kReflexGroupTop + 24, fpsLabelWidth, 20, TRUE);
-        reflexX += fpsLabelWidth + kPolicyGap;
-    }
-    const int reflexPolicyY = kReflexGroupTop + 22 + reflexExtraHeight;
-    if (wrapReflexPolicies)
-        reflexX = reflexStartX;
-    if (g_app.forceBoost) {
-        MoveWindow(g_app.forceBoost, reflexX, reflexPolicyY, boostWidth, 22, TRUE);
-        reflexX += boostWidth + kPolicyGap;
-    }
-    if (g_app.countReflexSleep)
-        MoveWindow(g_app.countReflexSleep, reflexX, reflexPolicyY, sleepWidth, 22, TRUE);
-
-    if (g_app.fgGroup)
-        MoveWindow(g_app.fgGroup, kMargin, kFgGroupTop + reflexExtraHeight,
-            usableWidth, kFgGroupHeight, TRUE);
-    if (g_app.fgProbing)
-        MoveWindow(g_app.fgProbing, kMargin + 14, kFgGroupTop + reflexExtraHeight - 9,
-            MeasureGroupHeadingWidth(g_app.fgProbing), 22, TRUE);
-
-    // Compact one-line FG override layout, including both independent Off/On
-    // radio groups. Text-derived widths reclaim the blank areas of fixed slots
-    // at the minimum window size while still using the actual UI font.
-    int fgX = kMargin + 18;
-    const int fgRowY = kFgGroupTop + 22 + reflexExtraHeight;
-    const int fgControlHeight = 22;
-    const int fgGroupGap = 5;
-    const int fgRadioGap = 1;
-    if (g_app.fgForceAutoOn) {
-        const int width = MeasureGroupHeadingWidth(g_app.fgForceAutoOn);
-        MoveWindow(g_app.fgForceAutoOn, fgX, fgRowY, width, fgControlHeight, TRUE);
-        fgX += width + fgGroupGap;
-    }
-    if (g_app.fgMenuOverride) {
-        const int width = MeasureGroupHeadingWidth(g_app.fgMenuOverride);
-        MoveWindow(g_app.fgMenuOverride, fgX, fgRowY, width, fgControlHeight, TRUE);
-        fgX += width + fgRadioGap;
-    }
-    fgX += LayoutFramedRadioPair(g_app.fgMenuFrame, g_app.fgMenuOff,
-        g_app.fgMenuOn, fgX, fgRowY, fgControlHeight) + fgGroupGap;
-    if (g_app.fgRetentionOverride) {
-        const int width = MeasureGroupHeadingWidth(g_app.fgRetentionOverride);
-        MoveWindow(g_app.fgRetentionOverride, fgX, fgRowY, width, fgControlHeight, TRUE);
-        fgX += width + fgRadioGap;
-    }
-    LayoutFramedRadioPair(g_app.fgRetentionFrame, g_app.fgRetentionOff,
-        g_app.fgRetentionOn, fgX, fgRowY, fgControlHeight);
-    // Pack the second FG row by actual caption widths, just like the first.
-    // The multiplier combo only contains 2X-6X; do not reserve room for
-    // longer placeholder labels or stretch the row to align with the one above.
-    int fgLowerX = kMargin + 18;
-    const int fgLowerY = kFgGroupTop + 52 + reflexExtraHeight;
-    const int fgMultiplierComboWidth = 56;
-    const int fgOffModeComboWidth = 112;
-    const int fgLowerGap = 3;
-    if (g_app.fgMultiplierOverride) {
-        const int width = MeasureInlineCheckboxWidth(g_app.fgMultiplierOverride);
-        MoveWindow(g_app.fgMultiplierOverride, fgLowerX, fgLowerY,
-            width, fgControlHeight, TRUE);
-        fgLowerX += width + fgGroupGap;
-    }
-    if (g_app.fgMultiplierChoice) {
-        MoveWindow(g_app.fgMultiplierChoice, fgLowerX, fgLowerY - 2,
-            fgMultiplierComboWidth, 112, TRUE);
-        fgLowerX += fgMultiplierComboWidth + fgLowerGap;
-    }
-    if (g_app.fgOverrideOffAfterOn) {
-        const int width = MeasureInlineCheckboxWidth(g_app.fgOverrideOffAfterOn);
-        MoveWindow(g_app.fgOverrideOffAfterOn, fgLowerX, fgLowerY,
-            width, fgControlHeight, TRUE);
-        fgLowerX += width + fgGroupGap;
-    }
-    if (g_app.fgOffModeChoice) {
-        MoveWindow(g_app.fgOffModeChoice, fgLowerX, fgLowerY - 2,
-            fgOffModeComboWidth, 90, TRUE);
-        fgLowerX += fgOffModeComboWidth + fgLowerGap;
-    }
-    if (g_app.fgSyntheticInputs)
-        MoveWindow(g_app.fgSyntheticInputs, fgLowerX, fgLowerY,
-            MeasureInlineCheckboxWidth(g_app.fgSyntheticInputs), fgControlHeight, TRUE);
-
-    // Keep intervention on the upper rows and observation on the third row.
-    int fgThirdX = kMargin + 18;
-    const int fgThirdY = kFgGroupTop + 82 + reflexExtraHeight;
-    const HWND thirdRow[] = {g_app.fgGetState, g_app.fgInputTrace,
-        g_app.fgDetailedDiagnosticsControl};
-    for (HWND control : thirdRow) {
-        if (!control) continue;
-        const int width = MeasureInlineCheckboxWidth(control);
-        MoveWindow(control, fgThirdX, fgThirdY, width, fgControlHeight, TRUE);
-        fgThirdX += width + kPolicyGap;
-    }
-
-    if (g_app.presentationGroup)
-        MoveWindow(g_app.presentationGroup, kMargin, kPresentationGroupTop + reflexExtraHeight,
-            usableWidth, kPresentationGroupHeight, TRUE);
-    if (g_app.presentationProbing)
-        MoveWindow(g_app.presentationProbing, kMargin + 14, kPresentationGroupTop + reflexExtraHeight - 9,
-            MeasureGroupHeadingWidth(g_app.presentationProbing), 22, TRUE);
-
-    // Match the FG multiplier checkbox/dropdown and the gap before FG Off.
-    int presentationX = kMargin + 18;
-    const int presentationY = kPresentationGroupTop + reflexExtraHeight + 20;
-    if (g_app.presentationSyncOverride) {
-        const int width = MeasureInlineCheckboxWidth(g_app.presentationSyncOverride);
-        MoveWindow(g_app.presentationSyncOverride, presentationX, presentationY, width, 22, TRUE);
-        presentationX += width + fgGroupGap;
-    }
-    if (g_app.presentationSyncChoice) {
-        MoveWindow(g_app.presentationSyncChoice, presentationX, presentationY - 2, 56, 124, TRUE);
-        presentationX += 56 + fgLowerGap;
-    }
-    if (g_app.presentationTearingOverride) {
-        const int width = MeasureInlineCheckboxWidth(g_app.presentationTearingOverride);
-        MoveWindow(g_app.presentationTearingOverride, presentationX, presentationY, width, 22, TRUE);
-        presentationX += width + fgRadioGap;
-    }
-    LayoutFramedRadioPair(g_app.presentationTearingFrame, g_app.presentationTearingOff,
-        g_app.presentationTearingOn, presentationX, presentationY, 22);
-
-    // Keep the acquisition area aligned with the capture controls below.
-    const int wrapWidth = MeasureInlineCheckboxWidth(g_app.wordWrap);
-    const int wrapX = clientWidth - kMargin - wrapWidth;
-    const int clearX = wrapX - kCaptureGap - kClearWidth;
-    const int captureWidth = CaptureModeChoiceWidth();
-    const int labelWidth = MeasurePlainLabelWidth(g_app.captureModeLabel);
-    const int captureX = clearX - kCaptureGap - captureWidth;
-    const int captureLabelX = captureX - 2 - labelWidth;
-    const int minAcquisitionWidth = 2 * kAcquisitionButtonWidth + kAcquisitionGap;
-    const int rightColumnWidth = clientWidth - kMargin - captureLabelX;
-    const int acquisitionWidth = rightColumnWidth >= minAcquisitionWidth
-        ? rightColumnWidth : minAcquisitionWidth;
-    const int leftButtonWidth = (acquisitionWidth - kAcquisitionGap) / 2;
-    const int launchX = clientWidth - kMargin - acquisitionWidth + leftButtonWidth + kAcquisitionGap;
-    const int buttonWidth = clientWidth - kMargin - launchX;
-    const int runtimeY = kRuntimeTop + reflexExtraHeight;
-    const int secondButtonY = runtimeY + kAcquisitionButtonHeight + kAcquisitionGap;
-    if (g_app.launch)
-        MoveWindow(g_app.launch, launchX, runtimeY, buttonWidth, kAcquisitionButtonHeight, TRUE);
-    if (g_app.watch)
-        MoveWindow(g_app.watch, launchX, secondButtonY, buttonWidth, kAcquisitionButtonHeight, TRUE);
-
-    // Measure representative active captions; narrow windows use four rows.
-    const int stateWidth = launchX - kMargin - kAcquisitionStatusGap;
-    const int reflexWidth = MeasurePlainLabelWidth(g_app.currentState,
-        L"Reflex: On + Boost | Limit: 1000000.000 FPS");
-    const int fgWidth = MeasurePlainLabelWidth(g_app.fgState,
-        L"DLSS FG: Dynamic | 6X | Menu detection: Off");
-    const int presentWidth = MeasurePlainLabelWidth(g_app.presentState,
-        L"Present: SyncInterval 4 | Allow Tearing: Off");
-    const int syntheticWidth = MeasurePlainLabelWidth(g_app.syntheticState,
-        L"Synthetic FG Inputs: Incompatible");
-    const int leftMin = reflexWidth > fgWidth ? reflexWidth : fgWidth;
-    const int rightMin = presentWidth > syntheticWidth ? presentWidth : syntheticWidth;
-    constexpr int dividerGap = kPolicyGap;
-    constexpr int dividerWidth = 2;
-    const bool twoColumns = stateWidth >= leftMin + rightMin + 2 * dividerGap + dividerWidth;
-    if (twoColumns) {
-        // Keep related status fields together; spare width belongs between
-        // the status block and the acquisition controls, not inside the block.
-        const int leftWidth = leftMin;
-        const int rightX = kMargin + leftWidth + 2 * dividerGap + dividerWidth;
-        const int rightWidth = rightMin;
-        constexpr int statusRowHeight = 16;
-        const int firstY = runtimeY + (kAcquisitionButtonHeight - statusRowHeight) / 2;
-        const int secondY = firstY + statusRowHeight;
-        MoveWindow(g_app.currentState, kMargin, firstY, leftWidth, 16, TRUE);
-        MoveWindow(g_app.fgState, kMargin, secondY, leftWidth, 16, TRUE);
-        MoveWindow(g_app.presentState, rightX, firstY, rightWidth, 16, TRUE);
-        MoveWindow(g_app.syntheticState, rightX, secondY, rightWidth, 16, TRUE);
-        MoveWindow(g_app.stateDivider, kMargin + leftWidth + dividerGap,
-            firstY, dividerWidth, 2 * statusRowHeight, TRUE);
-        ShowWindow(g_app.stateDivider, SW_SHOWNA);
-    } else {
-        MoveWindow(g_app.currentState, kMargin, runtimeY, stateWidth, 16, TRUE);
-        MoveWindow(g_app.fgState, kMargin, runtimeY + 16, stateWidth, 16, TRUE);
-        MoveWindow(g_app.syntheticState, kMargin, runtimeY + 32, stateWidth, 16, TRUE);
-        MoveWindow(g_app.presentState, kMargin, runtimeY + 48, stateWidth, 16, TRUE);
-        ShowWindow(g_app.stateDivider, SW_HIDE);
-    }
-
-    // Reserve room for the longest count caption, independent of resize or
-    // count changes. Keep the static heading and button visually separate.
-    const int headingY = kStatusHeadingTop + reflexExtraHeight;
-    const int headingWidth = MeasurePlainLabelWidth(g_app.statusLabel);
-    const int inventoryX = kMargin + headingWidth + kPolicyGap;
-    const int inventoryWidth = kInventoryWidth;
-    const int zoomWidth = StatusZoomWidth();
-    const int zoomX = inventoryX + inventoryWidth + kCaptureGap;
-    if (g_app.statusLabel)
-        MoveWindow(g_app.statusLabel, kMargin, headingY - 3, headingWidth, 24, TRUE);
-    if (g_app.wrappedInventory)
-        MoveWindow(g_app.wrappedInventory, inventoryX, headingY - 3,
-            inventoryWidth, 24, TRUE);
-    if (g_app.statusZoom) {
-        const LRESULT rowHeight = SendMessageW(g_app.statusZoom, CB_GETITEMHEIGHT, 0, 0);
-        const LRESULT selectionHeight = SendMessageW(g_app.statusZoom, CB_GETITEMHEIGHT,
-            static_cast<WPARAM>(-1), 0);
-        // Request all fourteen rows; the native list can scroll if screen
-        // space is insufficient.
-        const int dropHeight = rowHeight > 0 && selectionHeight > 0
-            ? static_cast<int>(rowHeight * kStatusZoomCount + selectionHeight) + 12
-            : 320;
-        MoveWindow(g_app.statusZoom, zoomX, headingY - 3, zoomWidth, dropHeight, TRUE);
-    }
-    if (g_app.captureModeLabel)
-        MoveWindow(g_app.captureModeLabel, captureLabelX, kStatusHeadingTop + reflexExtraHeight, labelWidth, 20, TRUE);
-    if (g_app.captureModeChoice)
-        MoveWindow(g_app.captureModeChoice, captureX, kStatusHeadingTop + reflexExtraHeight - 3, captureWidth, 120, TRUE);
-    if (g_app.clearHistory)
-        MoveWindow(g_app.clearHistory, clearX, kStatusHeadingTop + reflexExtraHeight - 3, kClearWidth, 24, TRUE);
-    if (g_app.wordWrap)
-        MoveWindow(g_app.wordWrap, wrapX, kStatusHeadingTop + reflexExtraHeight - 2, wrapWidth, 22, TRUE);
-
-    if (g_app.status) {
-        int statusHeight = clientHeight - kStatusTop - reflexExtraHeight - kMargin;
-        if (statusHeight < 80)
-            statusHeight = 80;
-        MoveWindow(g_app.status, kMargin, kStatusTop + reflexExtraHeight, usableWidth > 50 ? usableWidth : 50, statusHeight, TRUE);
-    }
-}
+} // namespace
 
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 {
     switch (message) {
     case WM_CREATE: {
-        HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
-        g_app.window = window;
-
-        g_app.gameLabel = CreateWindowExW(0, L"STATIC", L"Game Executable",
-            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
-        SetChildFont(g_app.gameLabel, font);
-
-        g_app.gamePath = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
-            WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_GAME_PATH), g_app.instance, nullptr);
-        SetChildFont(g_app.gamePath, font);
-        g_app.gamePathOriginalProc = reinterpret_cast<WNDPROC>(
-            SetWindowLongPtrW(g_app.gamePath, GWLP_WNDPROC,
-                reinterpret_cast<LONG_PTR>(&GamePathEditProc)));
-
-        g_app.browse = CreateWindowExW(0, L"BUTTON", L"Browse...",
-            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_BROWSE), g_app.instance, nullptr);
-        SetChildFont(g_app.browse, font);
-
-        g_app.argumentsLabel = CreateWindowExW(0, L"STATIC", L"Arguments",
-            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
-        SetChildFont(g_app.argumentsLabel, font);
-
-        g_app.arguments = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
-            WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_ARGUMENTS), g_app.instance, nullptr);
-        SetChildFont(g_app.arguments, font);
-
-        // Independent acquisition-time feature switches in stacked native group boxes.
-        // The checkbox sits over the upper border; the groups are created first for z-order.
-        g_app.reflexGroup = CreateWindowExW(0, L"BUTTON", L"",
-            WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
-            0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
-        SetChildFont(g_app.reflexGroup, font);
-
-        g_app.reflexProbing = CreateWindowExW(0, L"BUTTON", Ui::ReflexProbing.wide,
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_REFLEX_PROBING),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.reflexProbing, font);
-        Button_SetCheck(g_app.reflexProbing, BST_CHECKED);
-
-        g_app.fgGroup = CreateWindowExW(0, L"BUTTON", L"",
-            WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
-            0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
-        SetChildFont(g_app.fgGroup, font);
-
-        g_app.fgProbing = CreateWindowExW(0, L"BUTTON", Ui::FgProbing.wide,
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_PROBING),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.fgProbing, font);
-        g_app.fgInputTrace = CreateWindowExW(0, L"BUTTON", Ui::InputTrace.wide,
-            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_INPUT_TRACE), g_app.instance, nullptr);
-        SetChildFont(g_app.fgInputTrace, font);
-        g_app.fgSyntheticInputs = CreateWindowExW(0, L"BUTTON", Ui::Synthetic.wide,
-            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_SYNTHETIC_INPUTS),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.fgSyntheticInputs, font);
-
-        g_app.presentationGroup = CreateWindowExW(0, L"BUTTON", L"",
-            WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
-            0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
-        SetChildFont(g_app.presentationGroup, font);
-        g_app.presentationProbing = CreateWindowExW(0, L"BUTTON",
-            Ui::PresentationProbing.wide,
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_PRESENTATION_PROBING),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.presentationProbing, font);
-
-        g_app.presentationSyncOverride = CreateWindowExW(0, L"BUTTON", Ui::SyncOverride.wide,
-            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_PRESENTATION_SYNC_OVERRIDE),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.presentationSyncOverride, font);
-        g_app.presentationSyncChoice = CreateWindowExW(0, L"COMBOBOX", L"",
-            WS_CHILD | WS_VISIBLE | WS_DISABLED | WS_VSCROLL | CBS_DROPDOWNLIST,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_PRESENTATION_SYNC_CHOICE),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.presentationSyncChoice, font);
-        for (const auto& caption : Ui::SyncIntervals)
-            SendMessageW(g_app.presentationSyncChoice, CB_ADDSTRING, 0,
-                reinterpret_cast<LPARAM>(caption.wide));
-        SendMessageW(g_app.presentationSyncChoice, CB_SETCURSEL, 0, 0);
-
-        g_app.presentationTearingOverride = CreateWindowExW(0, L"BUTTON",
-            Ui::TearingOverride.wide,
-            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_PRESENTATION_TEARING_OVERRIDE),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.presentationTearingOverride, font);
-        g_app.presentationTearingOff = CreateWindowExW(0, L"BUTTON", Ui::Off.wide,
-            WS_CHILD | WS_VISIBLE | WS_GROUP | BS_AUTORADIOBUTTON,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_PRESENTATION_TEARING_OFF),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.presentationTearingOff, font);
-        Button_SetCheck(g_app.presentationTearingOff, BST_CHECKED);
-        g_app.presentationTearingOn = CreateWindowExW(0, L"BUTTON", Ui::On.wide,
-            WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_PRESENTATION_TEARING_ON),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.presentationTearingOn, font);
-
-        g_app.fgForceAutoOn = CreateWindowExW(0, L"BUTTON",
-            Ui::ForceAuto.wide,
-            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_FORCE_AUTO_ON),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.fgForceAutoOn, font);
-        Button_SetCheck(g_app.fgForceAutoOn, BST_CHECKED);
-
-        g_app.fgMultiplierOverride = CreateWindowExW(0, L"BUTTON",
-            Ui::MultiplierOverride.wide,
-            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_MULTIPLIER_OVERRIDE),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.fgMultiplierOverride, font);
-
-        g_app.fgMultiplierChoice = CreateWindowExW(0, L"COMBOBOX", L"",
-            WS_CHILD | WS_VISIBLE | WS_DISABLED | WS_VSCROLL | CBS_DROPDOWNLIST,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_MULTIPLIER_CHOICE),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.fgMultiplierChoice, font);
-        for (const auto& caption : Ui::Multipliers)
-            SendMessageW(g_app.fgMultiplierChoice, CB_ADDSTRING, 0,
-                reinterpret_cast<LPARAM>(caption.wide));
-        SendMessageW(g_app.fgMultiplierChoice, CB_SETCURSEL, 0, 0);
-
-        g_app.fgOverrideOffAfterOn = CreateWindowExW(0, L"BUTTON",
-            Ui::FgOffOverride.wide,
-            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_OVERRIDE_OFF_AFTER_ON),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.fgOverrideOffAfterOn, font);
-        Button_SetCheck(g_app.fgOverrideOffAfterOn, BST_CHECKED);
-
-        g_app.fgOffModeChoice = CreateWindowExW(0, L"COMBOBOX", L"",
-            WS_CHILD | WS_VISIBLE | WS_DISABLED | WS_VSCROLL | CBS_DROPDOWNLIST,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_OFF_MODE_CHOICE),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.fgOffModeChoice, font);
-        for (const auto& caption : Ui::FgOffModes)
-            SendMessageW(g_app.fgOffModeChoice, CB_ADDSTRING, 0,
-                reinterpret_cast<LPARAM>(caption.wide));
-        SendMessageW(g_app.fgOffModeChoice, CB_SETCURSEL, 0, 0);
-
-        g_app.fgMenuOverride = CreateWindowExW(0, L"BUTTON",
-            Ui::MenuOverride.wide,
-            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_MENU_OVERRIDE),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.fgMenuOverride, font);
-        Button_SetCheck(g_app.fgMenuOverride, BST_CHECKED);
-
-        g_app.fgMenuOff = CreateWindowExW(0, L"BUTTON", Ui::Off.wide,
-            WS_CHILD | WS_VISIBLE | WS_GROUP | BS_AUTORADIOBUTTON,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_MENU_OFF),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.fgMenuOff, font);
-        Button_SetCheck(g_app.fgMenuOff, BST_CHECKED);
-
-        g_app.fgMenuOn = CreateWindowExW(0, L"BUTTON", Ui::On.wide,
-            WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_MENU_ON),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.fgMenuOn, font);
-
-        g_app.fgRetentionOverride = CreateWindowExW(0, L"BUTTON",
-            Ui::RetentionOverride.wide,
-            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_RETENTION_OVERRIDE),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.fgRetentionOverride, font);
-        Button_SetCheck(g_app.fgRetentionOverride, BST_CHECKED);
-
-        // Independent radio group: On is the default selection.
-        // The override applies only when FG probing is enabled.
-        g_app.fgRetentionOff = CreateWindowExW(0, L"BUTTON", Ui::Off.wide,
-            WS_CHILD | WS_VISIBLE | WS_GROUP | BS_AUTORADIOBUTTON,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_RETENTION_OFF),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.fgRetentionOff, font);
-
-        g_app.fgRetentionOn = CreateWindowExW(0, L"BUTTON", Ui::On.wide,
-            WS_CHILD | WS_VISIBLE | BS_AUTORADIOBUTTON,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_RETENTION_ON),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.fgRetentionOn, font);
-        Button_SetCheck(g_app.fgRetentionOn, BST_CHECKED);
-
-        g_app.fgGetState = CreateWindowExW(0, L"BUTTON",
-            Ui::GetState.wide,
-            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX | WS_GROUP,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FG_WRAP_GET_STATE),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.fgGetState, font);
-
-        g_app.fgDetailedDiagnosticsControl = CreateWindowExW(0, L"BUTTON",
-            Ui::Diagnostics.wide,
-            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window,
-            reinterpret_cast<HMENU>(IDC_FG_DETAILED_DIAGNOSTICS),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.fgDetailedDiagnosticsControl, font);
-
-        g_app.overrideEnable = CreateWindowExW(0, L"BUTTON", Ui::ReflexLimit.wide,
-            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_OVERRIDE_ENABLE), g_app.instance, nullptr);
-        SetChildFont(g_app.overrideEnable, font);
-        Button_SetCheck(g_app.overrideEnable, BST_CHECKED);
-
-        g_app.overrideRefreshChoice = CreateWindowExW(0, L"COMBOBOX", L"",
-            WS_CHILD | WS_VISIBLE | WS_VSCROLL | CBS_DROPDOWNLIST,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_OVERRIDE_REFRESH_CHOICE),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.overrideRefreshChoice, font);
-
-        g_app.overrideFps = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"158",
-            WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_OVERRIDE_FPS), g_app.instance, nullptr);
-        SetChildFont(g_app.overrideFps, font);
-        EnableWindow(g_app.overrideFps, FALSE);
-
-        g_app.fpsLabel = CreateWindowExW(0, L"STATIC", Ui::Fps.wide,
-            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
-        SetChildFont(g_app.fpsLabel, font);
-
-        g_app.forceBoost = CreateWindowExW(0, L"BUTTON", Ui::ForceBoost.wide,
-            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_FORCE_BOOST), g_app.instance, nullptr);
-        SetChildFont(g_app.forceBoost, font);
-        Button_SetCheck(g_app.forceBoost, BST_CHECKED);
-
-        g_app.countReflexSleep = CreateWindowExW(0, L"BUTTON", Ui::CountSleep.wide,
-            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_COUNT_REFLEX_SLEEP), g_app.instance, nullptr);
-        SetChildFont(g_app.countReflexSleep, font);
-
-        g_app.launch = CreateWindowExW(0, L"BUTTON", L"Launch + Inject",
-            WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_LAUNCH), g_app.instance, nullptr);
-        SetChildFont(g_app.launch, font);
-
-        g_app.watch = CreateWindowExW(0, L"BUTTON", L"Watch + Inject",
-            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_WATCH), g_app.instance, nullptr);
-        SetChildFont(g_app.watch, font);
-
-        // Retain the implementation and protocol field, but make hotkeys
-        // unavailable until a future configuration UI restores the feature.
-        g_app.enableHotkeys = CreateWindowExW(0, L"BUTTON", Ui::Hotkeys.wide,
-            WS_CHILD | WS_DISABLED | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_ENABLE_HOTKEYS),
-            g_app.instance, nullptr);
-        SetChildFont(g_app.enableHotkeys, font);
-        Button_SetCheck(g_app.enableHotkeys, BST_UNCHECKED);
-
-#ifdef REFLEXPROBE_REMOTE
-        g_app.remoteDivider = CreateWindowExW(0, L"STATIC", L"",
-            WS_CHILD | WS_VISIBLE | SS_ETCHEDVERT,
-            0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
-        g_app.remoteStatus = CreateWindowExW(0, L"STATIC", L"Not listening",
-            WS_CHILD | WS_VISIBLE | SS_LEFT,
-            0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
-        SetChildFont(g_app.remoteStatus, font);
-        g_app.remoteAction = CreateWindowExW(0, L"BUTTON", L"Remote Management",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_REMOTE_ACTION), g_app.instance, nullptr);
-        SetChildFont(g_app.remoteAction, font);
-        RefreshRemoteControls();
-#endif
-
-        g_app.currentState = CreateWindowExW(0, L"STATIC",
-            L"Reflex: Unknown | Limit: Unknown",
-            WS_CHILD | WS_VISIBLE,
-            0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
-        SetChildFont(g_app.currentState, font);
-
-        g_app.fgState = CreateWindowExW(0, L"STATIC",
-            L"DLSS FG: Probing disabled",
-            WS_CHILD | WS_VISIBLE,
-            0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
-        SetChildFont(g_app.fgState, font);
-
-        g_app.syntheticState = CreateWindowExW(0, L"STATIC", L"Synthetic FG Inputs: Disabled",
-            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
-        SetChildFont(g_app.syntheticState, font);
-
-
-        g_app.presentState = CreateWindowExW(0, L"STATIC",
-            L"Present: Probing disabled",
-            WS_CHILD | WS_VISIBLE,
-            0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
-        SetChildFont(g_app.presentState, font);
-
-        g_app.stateDivider = CreateWindowExW(0, L"STATIC", L"",
-            WS_CHILD | SS_ETCHEDVERT, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
-
-        g_app.statusLabel = CreateWindowExW(0, L"STATIC", L"Status / API Requests",
-            WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
-        SetChildFont(g_app.statusLabel, font);
-
-        g_app.wrappedInventory = CreateWindowExW(0, L"BUTTON", L"0 Functions Wrapped \x25BE",
-            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_WRAPPED_INVENTORY), g_app.instance, nullptr);
-        SetChildFont(g_app.wrappedInventory, font);
-
-        g_app.statusZoom = CreateWindowExW(0, L"COMBOBOX", L"",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_STATUS_ZOOM), g_app.instance, nullptr);
-        SetChildFont(g_app.statusZoom, font);
-        for (int percent = kMinStatusZoom; percent <= kMaxStatusZoom; percent += kStatusZoomStep) {
-            wchar_t caption[16]{};
-            swprintf_s(caption, L"%d%%", percent);
-            SendMessageW(g_app.statusZoom, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(caption));
-        }
-        SendMessageW(g_app.statusZoom, CB_SETCURSEL,
-            (g_app.statusZoomPercent - kMinStatusZoom) / kStatusZoomStep, 0);
-
-        g_app.captureModeLabel = CreateWindowExW(0, L"STATIC", Ui::CaptureMode.wide,
-            WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
-        SetChildFont(g_app.captureModeLabel, font);
-
-        g_app.captureModeChoice = CreateWindowExW(0, L"COMBOBOX", L"",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_CAPTURE_MODE), g_app.instance, nullptr);
-        SetChildFont(g_app.captureModeChoice, font);
-        for (const auto& caption : Ui::CaptureModes)
-            SendMessageW(g_app.captureModeChoice, CB_ADDSTRING, 0,
-                reinterpret_cast<LPARAM>(caption.wide));
-        SetCaptureSelection(CaptureModeStateChanges);
-
-        g_app.clearHistory = CreateWindowExW(0, L"BUTTON", L"Clear",
-            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_CLEAR_HISTORY), g_app.instance, nullptr);
-        SetChildFont(g_app.clearHistory, font);
-
-        g_app.wordWrap = CreateWindowExW(0, L"BUTTON", L"Word Wrap",
-            WS_CHILD | WS_VISIBLE | WS_GROUP | BS_AUTOCHECKBOX,
-            0, 0, 0, 0, window, reinterpret_cast<HMENU>(IDC_WORD_WRAP), g_app.instance, nullptr);
-        SetChildFont(g_app.wordWrap, font);
-        Button_SetCheck(g_app.wordWrap, BST_CHECKED);
-
-        // Native etched frames are created after the interactive controls so
-        // they sit behind the radio buttons in sibling Z order. They are
-        // disabled, have no control IDs or group/tab-stop styles, and draw
-        // only a decorative border without accepting input.
-        g_app.fgMenuFrame = CreateWindowExW(0, L"STATIC", L"",
-            WS_CHILD | WS_VISIBLE | WS_DISABLED | SS_ETCHEDFRAME,
-            0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
-        g_app.fgRetentionFrame = CreateWindowExW(0, L"STATIC", L"",
-            WS_CHILD | WS_VISIBLE | WS_DISABLED | SS_ETCHEDFRAME,
-            0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
-        g_app.presentationTearingFrame = CreateWindowExW(0, L"STATIC", L"",
-            WS_CHILD | WS_VISIBLE | WS_DISABLED | SS_ETCHEDFRAME,
-            0, 0, 0, 0, window, nullptr, g_app.instance, nullptr);
+        CreateControllerControls(window);
 
         InitializeStatusFont();
         if (HMENU menu = GetSystemMenu(window, FALSE)) {
@@ -2509,8 +1915,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 
     case WM_GETMINMAXINFO: {
         auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
-        info->ptMinTrackSize.x = MinimumWindowTrackWidth(window);
-        info->ptMinTrackSize.y = kMinimumWindowHeight;
+        ApplyMinimumWindowTrackSize(window, *info);
         return 0;
     }
 
