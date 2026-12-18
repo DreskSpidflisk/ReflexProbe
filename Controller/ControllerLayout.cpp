@@ -24,13 +24,21 @@ constexpr int kMinimumClientWidth = 743;
 
 constexpr int kReflexGroupTop = 71;
 constexpr int kReflexGroupHeight = 56;
-constexpr int kFgGroupTop = 142;
+constexpr int kReflexToFgGap = 15;
 constexpr int kFgGroupHeight = 122;
-constexpr int kPresentationGroupTop = 277;
+constexpr int kFgToPresentationGap = 13;
 constexpr int kPresentationGroupHeight = 56;
-// Preserve the acquisition-button block height at narrow widths.
-constexpr int kRuntimeTop = kPresentationGroupTop + kPresentationGroupHeight + 4;
-constexpr int kStatusHeadingTop = 408;
+constexpr int kPresentationToRuntimeGap = 4;
+constexpr int kRuntimeToStatusHeading = 71;
+constexpr int kStatusHeadingToLog = 30;
+constexpr int kGroupContentInset = 18;
+constexpr int kGroupHeadingInset = 14;
+constexpr int kGroupHeadingOffset = -9;
+constexpr int kCheckboxHeight = 22;
+constexpr int kComboOffset = -2;
+constexpr int kFgGroupGap = 5;
+constexpr int kFgRadioGap = 1;
+constexpr int kFgComboGap = 3;
 constexpr int kAcquisitionStatusGap = 8;
 #ifdef REFLEXPROBE_REMOTE
 constexpr int kRemoteActionWidth = 130;
@@ -79,6 +87,14 @@ int MeasureCompactRadioWidth(HWND radio)
     return width > 8 ? width - 6 : 40;
 }
 
+// All positions are in the main window's client coordinates. These are
+// existing sibling HWNDs; layout never creates or reparents a control.
+void Place(HWND control, int x, int y, int width, int height)
+{
+    if (control)
+        MoveWindow(control, x, y, width, height, TRUE);
+}
+
 // Decorative frames are siblings, not radio-button parents. Keep the existing
 // WS_GROUP boundaries and native radio behavior unchanged.
 int LayoutFramedRadioPair(HWND frame, HWND off, HWND on, int x, int y, int height)
@@ -89,13 +105,9 @@ int LayoutFramedRadioPair(HWND frame, HWND off, HWND on, int x, int y, int heigh
     const int onWidth = on ? MeasureCompactRadioWidth(on) : 0;
     const int width = offWidth + onWidth + 2 * horizontalPadding;
 
-    if (frame)
-        MoveWindow(frame, x, y - verticalPadding,
-            width, height + 2 * verticalPadding, TRUE);
-    if (off)
-        MoveWindow(off, x + horizontalPadding, y, offWidth, height, TRUE);
-    if (on)
-        MoveWindow(on, x + horizontalPadding + offWidth, y, onWidth, height, TRUE);
+    Place(frame, x, y - verticalPadding, width, height + 2 * verticalPadding);
+    Place(off, x + horizontalPadding, y, offWidth, height);
+    Place(on, x + horizontalPadding + offWidth, y, onWidth, height);
 
     return width;
 }
@@ -130,6 +142,57 @@ int MeasurePlainLabelWidth(HWND label, const wchar_t* sample = nullptr)
     return measured ? extent.cx + 2 : 80;
 }
 
+// A packed row advances only for controls that exist. Spacing is explicit
+// at each call site because the native UI uses tighter gaps inside a setting
+// (checkbox + dropdown/radios) than between independent settings.
+class ControlRow {
+public:
+    ControlRow(int x, int y) : x_(x), y_(y) {}
+
+    void Add(HWND control, int width, int height, int gapAfter = 0, int yOffset = 0)
+    {
+        if (!control)
+            return;
+        Place(control, x_, y_ + yOffset, width, height);
+        x_ += width + gapAfter;
+    }
+
+    void Checkbox(HWND control, int gapAfter = 0)
+    {
+        if (control)
+            Add(control, MeasureInlineCheckboxWidth(control), kCheckboxHeight, gapAfter);
+    }
+
+    // The upper FG row retains the full glyph/text padding.
+    void FullCheckbox(HWND control, int gapAfter = 0)
+    {
+        if (control)
+            Add(control, MeasureGroupHeadingWidth(control), kCheckboxHeight, gapAfter);
+    }
+
+    // A native combo box's requested height includes its dropdown list.
+    void Combo(HWND control, int width, int dropdownHeight, int gapAfter = 0)
+    {
+        Add(control, width, dropdownHeight, gapAfter, kComboOffset);
+    }
+
+    void RadioPair(HWND frame, HWND off, HWND on, int gapAfter = 0)
+    {
+        x_ += LayoutFramedRadioPair(frame, off, on, x_, y_, kCheckboxHeight) + gapAfter;
+    }
+
+private:
+    int x_;
+    int y_;
+};
+
+void PlaceGroup(HWND frame, HWND heading, int top, int width, int height)
+{
+    Place(frame, kMargin, top, width, height);
+    Place(heading, kMargin + kGroupHeadingInset, top + kGroupHeadingOffset,
+        MeasureGroupHeadingWidth(heading), kCheckboxHeight);
+}
+
 int StatusZoomWidth()
 {
     const int measured = MeasurePlainLabelWidth(g_app.statusZoom, L"200%") +
@@ -157,30 +220,147 @@ int MinimumStatusHeaderWidth()
 
 constexpr int kTopInputGap = 10;
 #ifdef REFLEXPROBE_REMOTE
-int RemoteStatusWidth()
+int RemoteStatusWidth(const AppState& ui)
 {
-    const int stopped = MeasurePlainLabelWidth(g_app.remoteStatus, L"Not listening");
-    const int active = MeasurePlainLabelWidth(g_app.remoteStatus, L"Listening (8+4)");
+    const int stopped = MeasurePlainLabelWidth(ui.remoteStatus, L"Not listening");
+    const int active = MeasurePlainLabelWidth(ui.remoteStatus, L"Listening (8+4)");
     return stopped > active ? stopped : active;
 }
-int RemoteActionWidth()
+int RemoteActionWidth(const AppState& ui)
 {
-    const int measured = MeasurePlainLabelWidth(g_app.remoteAction) + 18;
+    const int measured = MeasurePlainLabelWidth(ui.remoteAction) + 18;
     return measured > kRemoteActionWidth ? measured : kRemoteActionWidth;
 }
 #endif
-int TopArgumentsMinimumWidth()
+int TopArgumentsMinimumWidth(const AppState& ui)
 {
-    int width = MeasurePlainLabelWidth(g_app.argumentsLabel);
+    int width = MeasurePlainLabelWidth(ui.argumentsLabel);
 #ifdef REFLEXPROBE_REMOTE
-    if (g_app.remoteAction) width += 3 * kTopInputGap + 2 + RemoteStatusWidth() + RemoteActionWidth();
+    if (ui.remoteAction) width += 3 * kTopInputGap + 2 + RemoteStatusWidth(ui) + RemoteActionWidth(ui);
 #endif
     return width;
 }
-int MinimumTopHeaderWidth()
+int MinimumTopHeaderWidth(const AppState& ui)
 {
     return 2 * kMargin + kBrowseWidth + 2 * kTopInputGap +
-        MeasurePlainLabelWidth(g_app.gameLabel) + TopArgumentsMinimumWidth();
+        MeasurePlainLabelWidth(ui.gameLabel) + TopArgumentsMinimumWidth(ui);
+}
+
+void LayoutGameHeader(const AppState& ui, int usableWidth)
+{
+    // Arguments receive 85% of the original 35% allocation (~30% of the
+    // edit area). At narrow widths reserve both captions first.
+    constexpr int inputGap = kTopInputGap;
+    const int availableEditWidth = usableWidth - kBrowseWidth - 2 * inputGap;
+    const int editWidth = availableEditWidth > 100 ? availableEditWidth : 100;
+    const int argumentsLabelWidth = MeasurePlainLabelWidth(ui.argumentsLabel);
+    const int minimumArgumentsWidth = TopArgumentsMinimumWidth(ui);
+    int argumentsWidth = editWidth * 35 / 100;
+    argumentsWidth = argumentsWidth * 85 / 100;
+    if (argumentsWidth < minimumArgumentsWidth)
+        argumentsWidth = minimumArgumentsWidth;
+    const int gameCaptionWidth = MeasurePlainLabelWidth(ui.gameLabel);
+    const int minimumGameWidth = gameCaptionWidth > 50 ? gameCaptionWidth : 50;
+    if (argumentsWidth > editWidth - minimumGameWidth)
+        argumentsWidth = editWidth - minimumGameWidth;
+    const int gameWidth = editWidth - argumentsWidth;
+    const int browseX = kMargin + gameWidth + inputGap;
+    const int argumentsX = browseX + kBrowseWidth + inputGap;
+    Place(ui.gameLabel, kMargin, 12, gameCaptionWidth, 20);
+    Place(ui.gamePath, kMargin, 34, gameWidth, 24);
+    Place(ui.browse, browseX, 33, kBrowseWidth, 26);
+    Place(ui.argumentsLabel, argumentsX, 12, argumentsLabelWidth, 20);
+#ifdef REFLEXPROBE_REMOTE
+    if (ui.remoteAction) {
+        const int actionWidth = RemoteActionWidth(ui);
+        const int statusWidth = RemoteStatusWidth(ui);
+        const int statusX = kMargin + usableWidth - statusWidth;
+        const int actionX = statusX - inputGap - actionWidth;
+        // Native pushbutton text sits three pixels below the adjacent
+        // static captions at the original top-row position.
+        Place(ui.remoteAction, actionX, 7, actionWidth, 24);
+        Place(ui.remoteStatus, statusX, 12, statusWidth, 20);
+        Place(ui.remoteDivider, actionX - inputGap - 2, 12, 2, 18);
+    }
+#endif
+    Place(ui.arguments, argumentsX, 34, argumentsWidth, 24);
+}
+
+// Each probe section returns its bottom edge, so the sections below it move
+// together when a row wraps. Group heights and relative offsets retain the
+// established native layout.
+int LayoutReflexGroup(const AppState& ui, int top, int width)
+{
+    const int startX = kMargin + kGroupContentInset;
+    const int overrideWidth = MeasureInlineCheckboxWidth(ui.overrideEnable);
+    const int fpsLabelWidth = MeasurePlainLabelWidth(ui.fpsLabel);
+    const int boostWidth = MeasureInlineCheckboxWidth(ui.forceBoost);
+    const int sleepWidth = MeasureInlineCheckboxWidth(ui.countReflexSleep);
+    const int rowWidth = overrideWidth + kOverrideRefreshWidth +
+        kOverrideFpsWidth + fpsLabelWidth + boostWidth + sleepWidth +
+        3 * kInlineGap + 2 * kPolicyGap;
+
+    // Wrap the two policy checkboxes if the whole row would not fit.
+    const bool wrapPolicies = startX + rowWidth > kMargin + width - 10;
+    const int extraHeight = wrapPolicies ? 28 : 0;
+    const int height = kReflexGroupHeight + extraHeight;
+    PlaceGroup(ui.reflexGroup, ui.reflexProbing, top, width, height);
+
+    ControlRow row(startX, top + 22);
+    row.Add(ui.overrideEnable, overrideWidth, kCheckboxHeight, kInlineGap);
+    row.Combo(ui.overrideRefreshChoice, kOverrideRefreshWidth, 220, kInlineGap);
+    row.Add(ui.overrideFps, kOverrideFpsWidth, 24, kInlineGap, -1);
+    row.Add(ui.fpsLabel, fpsLabelWidth, 20, kPolicyGap, 2);
+
+    // Continue on the same row or restart immediately below it.
+    if (wrapPolicies)
+        row = ControlRow(startX, top + 22 + extraHeight);
+    row.Add(ui.forceBoost, boostWidth, kCheckboxHeight, kPolicyGap);
+    row.Add(ui.countReflexSleep, sleepWidth, kCheckboxHeight);
+    return top + height;
+}
+
+int LayoutFgGroup(const AppState& ui, int top, int width)
+{
+    PlaceGroup(ui.fgGroup, ui.fgProbing, top, width, kFgGroupHeight);
+    const int startX = kMargin + kGroupContentInset;
+
+    // Row 1: Auto, menu detection and resource retention.
+    ControlRow overrides(startX, top + 22);
+    overrides.FullCheckbox(ui.fgForceAutoOn, kFgGroupGap);
+    overrides.FullCheckbox(ui.fgMenuOverride, kFgRadioGap);
+    overrides.RadioPair(ui.fgMenuFrame, ui.fgMenuOff, ui.fgMenuOn, kFgGroupGap);
+    overrides.FullCheckbox(ui.fgRetentionOverride, kFgRadioGap);
+    overrides.RadioPair(ui.fgRetentionFrame, ui.fgRetentionOff, ui.fgRetentionOn);
+
+    // Row 2: multiplier, Off policy and synthetic inputs.
+    ControlRow policies(startX, top + 52);
+    policies.Checkbox(ui.fgMultiplierOverride, kFgGroupGap);
+    policies.Combo(ui.fgMultiplierChoice, 56, 112, kFgComboGap);
+    policies.Checkbox(ui.fgOverrideOffAfterOn, kFgGroupGap);
+    policies.Combo(ui.fgOffModeChoice, 112, 90, kFgComboGap);
+    policies.Checkbox(ui.fgSyntheticInputs);
+
+    // Row 3: observation and diagnostics.
+    ControlRow diagnostics(startX, top + 82);
+    diagnostics.Checkbox(ui.fgGetState, kPolicyGap);
+    diagnostics.Checkbox(ui.fgInputTrace, kPolicyGap);
+    diagnostics.Checkbox(ui.fgDetailedDiagnosticsControl);
+    return top + kFgGroupHeight;
+}
+
+int LayoutPresentationGroup(const AppState& ui, int top, int width)
+{
+    PlaceGroup(ui.presentationGroup, ui.presentationProbing, top, width,
+        kPresentationGroupHeight);
+
+    ControlRow row(kMargin + kGroupContentInset, top + 20);
+    row.Checkbox(ui.presentationSyncOverride, kFgGroupGap);
+    row.Combo(ui.presentationSyncChoice, 56, 124, kFgComboGap);
+    row.Checkbox(ui.presentationTearingOverride, kFgRadioGap);
+    row.RadioPair(ui.presentationTearingFrame, ui.presentationTearingOff,
+        ui.presentationTearingOn);
+    return top + kPresentationGroupHeight;
 }
 
 } // namespace
@@ -189,7 +369,7 @@ int MinimumWindowTrackWidth(HWND window)
 {
     const int statusWidth = MinimumStatusHeaderWidth();
     int clientWidth = statusWidth > kMinimumClientWidth ? statusWidth : kMinimumClientWidth;
-    const int topWidth = MinimumTopHeaderWidth();
+    const int topWidth = MinimumTopHeaderWidth(g_app);
     if (topWidth > clientWidth) clientWidth = topWidth;
     RECT frame{ 0, 0, clientWidth, 1 };
     const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE));
@@ -206,205 +386,14 @@ void LayoutControls(int clientWidth, int clientHeight)
 
     const int usableWidth = clientWidth - (kMargin * 2);
 
-    // Reduce the former 35% arguments allocation by 15%, transferring the
-    // saved width to the executable. At narrow widths reserve both captions.
-    constexpr int inputGap = kTopInputGap;
-    const int availableEditWidth = usableWidth - kBrowseWidth - 2 * inputGap;
-    const int editWidth = availableEditWidth > 100 ? availableEditWidth : 100;
-    const int argumentsLabelWidth = MeasurePlainLabelWidth(g_app.argumentsLabel);
-    const int minimumArgumentsWidth = TopArgumentsMinimumWidth();
-    int argumentsWidth = editWidth * 35 / 100;
-    argumentsWidth = argumentsWidth * 85 / 100;
-    if (argumentsWidth < minimumArgumentsWidth)
-        argumentsWidth = minimumArgumentsWidth;
-    const int gameCaptionWidth = MeasurePlainLabelWidth(g_app.gameLabel);
-    const int minimumGameWidth = gameCaptionWidth > 50 ? gameCaptionWidth : 50;
-    if (argumentsWidth > editWidth - minimumGameWidth)
-        argumentsWidth = editWidth - minimumGameWidth;
-    const int gameWidth = editWidth - argumentsWidth;
-    const int browseX = kMargin + gameWidth + inputGap;
-    const int argumentsX = browseX + kBrowseWidth + inputGap;
-    const int gameLabelWidth = MeasurePlainLabelWidth(g_app.gameLabel);
-    if (g_app.gameLabel)
-        MoveWindow(g_app.gameLabel, kMargin, 12, gameLabelWidth, 20, TRUE);
-    if (g_app.gamePath)
-        MoveWindow(g_app.gamePath, kMargin, 34, gameWidth, 24, TRUE);
-    if (g_app.browse)
-        MoveWindow(g_app.browse, browseX, 33, kBrowseWidth, 26, TRUE);
-    if (g_app.argumentsLabel)
-        MoveWindow(g_app.argumentsLabel, argumentsX, 12, argumentsLabelWidth, 20, TRUE);
-#ifdef REFLEXPROBE_REMOTE
-    if (g_app.remoteAction) {
-        const int actionWidth = RemoteActionWidth();
-        const int statusWidth = RemoteStatusWidth();
-        const int statusX = clientWidth - kMargin - statusWidth;
-        const int actionX = statusX - inputGap - actionWidth;
-        // Native pushbutton text sits three pixels below the adjacent
-        // static captions at the original top-row position.
-        MoveWindow(g_app.remoteAction, actionX, 7, actionWidth, 24, TRUE);
-        MoveWindow(g_app.remoteStatus, statusX, 12, statusWidth, 20, TRUE);
-        MoveWindow(g_app.remoteDivider, actionX - inputGap - 2, 12, 2, 18, TRUE);
-    }
-#endif
-    if (g_app.arguments)
-        MoveWindow(g_app.arguments, argumentsX, 34, argumentsWidth, 24, TRUE);
-
-    // Pack the Reflex row using the same measured captions as the FG rows.
-    // If a larger font leaves insufficient room, wrap the two policy checkboxes
-    // rather than clipping them or increasing the established minimum width.
-    const int reflexStartX = kMargin + 18;
-    const int overrideWidth = MeasureInlineCheckboxWidth(g_app.overrideEnable);
-    const int fpsLabelWidth = MeasurePlainLabelWidth(g_app.fpsLabel);
-    const int boostWidth = MeasureInlineCheckboxWidth(g_app.forceBoost);
-    const int sleepWidth = MeasureInlineCheckboxWidth(g_app.countReflexSleep);
-    const int reflexRowWidth = overrideWidth + kOverrideRefreshWidth +
-        kOverrideFpsWidth + fpsLabelWidth + boostWidth + sleepWidth +
-        3 * kInlineGap + 2 * kPolicyGap;
-    const bool wrapReflexPolicies =
-        reflexStartX + reflexRowWidth > clientWidth - kMargin - 10;
-    const int reflexExtraHeight = wrapReflexPolicies ? 28 : 0;
-
-    if (g_app.reflexGroup)
-        MoveWindow(g_app.reflexGroup, kMargin, kReflexGroupTop,
-            usableWidth, kReflexGroupHeight + reflexExtraHeight, TRUE);
-    if (g_app.reflexProbing)
-        MoveWindow(g_app.reflexProbing, kMargin + 14, kReflexGroupTop - 9,
-            MeasureGroupHeadingWidth(g_app.reflexProbing), 22, TRUE);
-
-    int reflexX = reflexStartX;
-    if (g_app.overrideEnable) {
-        MoveWindow(g_app.overrideEnable, reflexX, kReflexGroupTop + 22, overrideWidth, 22, TRUE);
-        reflexX += overrideWidth + kInlineGap;
-    }
-    if (g_app.overrideRefreshChoice) {
-        MoveWindow(g_app.overrideRefreshChoice, reflexX, kReflexGroupTop + 20,
-            kOverrideRefreshWidth, 220, TRUE);
-        reflexX += kOverrideRefreshWidth + kInlineGap;
-    }
-    if (g_app.overrideFps) {
-        MoveWindow(g_app.overrideFps, reflexX, kReflexGroupTop + 21, kOverrideFpsWidth, 24, TRUE);
-        reflexX += kOverrideFpsWidth + kInlineGap;
-    }
-    if (g_app.fpsLabel) {
-        MoveWindow(g_app.fpsLabel, reflexX, kReflexGroupTop + 24, fpsLabelWidth, 20, TRUE);
-        reflexX += fpsLabelWidth + kPolicyGap;
-    }
-    const int reflexPolicyY = kReflexGroupTop + 22 + reflexExtraHeight;
-    if (wrapReflexPolicies)
-        reflexX = reflexStartX;
-    if (g_app.forceBoost) {
-        MoveWindow(g_app.forceBoost, reflexX, reflexPolicyY, boostWidth, 22, TRUE);
-        reflexX += boostWidth + kPolicyGap;
-    }
-    if (g_app.countReflexSleep)
-        MoveWindow(g_app.countReflexSleep, reflexX, reflexPolicyY, sleepWidth, 22, TRUE);
-
-    if (g_app.fgGroup)
-        MoveWindow(g_app.fgGroup, kMargin, kFgGroupTop + reflexExtraHeight,
-            usableWidth, kFgGroupHeight, TRUE);
-    if (g_app.fgProbing)
-        MoveWindow(g_app.fgProbing, kMargin + 14, kFgGroupTop + reflexExtraHeight - 9,
-            MeasureGroupHeadingWidth(g_app.fgProbing), 22, TRUE);
-
-    // Compact one-line FG override layout, including both independent Off/On
-    // radio groups. Text-derived widths reclaim the blank areas of fixed slots
-    // at the minimum window size while still using the actual UI font.
-    int fgX = kMargin + 18;
-    const int fgRowY = kFgGroupTop + 22 + reflexExtraHeight;
-    const int fgControlHeight = 22;
-    const int fgGroupGap = 5;
-    const int fgRadioGap = 1;
-    if (g_app.fgForceAutoOn) {
-        const int width = MeasureGroupHeadingWidth(g_app.fgForceAutoOn);
-        MoveWindow(g_app.fgForceAutoOn, fgX, fgRowY, width, fgControlHeight, TRUE);
-        fgX += width + fgGroupGap;
-    }
-    if (g_app.fgMenuOverride) {
-        const int width = MeasureGroupHeadingWidth(g_app.fgMenuOverride);
-        MoveWindow(g_app.fgMenuOverride, fgX, fgRowY, width, fgControlHeight, TRUE);
-        fgX += width + fgRadioGap;
-    }
-    fgX += LayoutFramedRadioPair(g_app.fgMenuFrame, g_app.fgMenuOff,
-        g_app.fgMenuOn, fgX, fgRowY, fgControlHeight) + fgGroupGap;
-    if (g_app.fgRetentionOverride) {
-        const int width = MeasureGroupHeadingWidth(g_app.fgRetentionOverride);
-        MoveWindow(g_app.fgRetentionOverride, fgX, fgRowY, width, fgControlHeight, TRUE);
-        fgX += width + fgRadioGap;
-    }
-    LayoutFramedRadioPair(g_app.fgRetentionFrame, g_app.fgRetentionOff,
-        g_app.fgRetentionOn, fgX, fgRowY, fgControlHeight);
-    // Pack the second FG row by actual caption widths, just like the first.
-    // The multiplier combo only contains 2X-6X; do not reserve room for
-    // longer placeholder labels or stretch the row to align with the one above.
-    int fgLowerX = kMargin + 18;
-    const int fgLowerY = kFgGroupTop + 52 + reflexExtraHeight;
-    const int fgMultiplierComboWidth = 56;
-    const int fgOffModeComboWidth = 112;
-    const int fgLowerGap = 3;
-    if (g_app.fgMultiplierOverride) {
-        const int width = MeasureInlineCheckboxWidth(g_app.fgMultiplierOverride);
-        MoveWindow(g_app.fgMultiplierOverride, fgLowerX, fgLowerY,
-            width, fgControlHeight, TRUE);
-        fgLowerX += width + fgGroupGap;
-    }
-    if (g_app.fgMultiplierChoice) {
-        MoveWindow(g_app.fgMultiplierChoice, fgLowerX, fgLowerY - 2,
-            fgMultiplierComboWidth, 112, TRUE);
-        fgLowerX += fgMultiplierComboWidth + fgLowerGap;
-    }
-    if (g_app.fgOverrideOffAfterOn) {
-        const int width = MeasureInlineCheckboxWidth(g_app.fgOverrideOffAfterOn);
-        MoveWindow(g_app.fgOverrideOffAfterOn, fgLowerX, fgLowerY,
-            width, fgControlHeight, TRUE);
-        fgLowerX += width + fgGroupGap;
-    }
-    if (g_app.fgOffModeChoice) {
-        MoveWindow(g_app.fgOffModeChoice, fgLowerX, fgLowerY - 2,
-            fgOffModeComboWidth, 90, TRUE);
-        fgLowerX += fgOffModeComboWidth + fgLowerGap;
-    }
-    if (g_app.fgSyntheticInputs)
-        MoveWindow(g_app.fgSyntheticInputs, fgLowerX, fgLowerY,
-            MeasureInlineCheckboxWidth(g_app.fgSyntheticInputs), fgControlHeight, TRUE);
-
-    // Keep intervention on the upper rows and observation on the third row.
-    int fgThirdX = kMargin + 18;
-    const int fgThirdY = kFgGroupTop + 82 + reflexExtraHeight;
-    const HWND thirdRow[] = {g_app.fgGetState, g_app.fgInputTrace,
-        g_app.fgDetailedDiagnosticsControl};
-    for (HWND control : thirdRow) {
-        if (!control) continue;
-        const int width = MeasureInlineCheckboxWidth(control);
-        MoveWindow(control, fgThirdX, fgThirdY, width, fgControlHeight, TRUE);
-        fgThirdX += width + kPolicyGap;
-    }
-
-    if (g_app.presentationGroup)
-        MoveWindow(g_app.presentationGroup, kMargin, kPresentationGroupTop + reflexExtraHeight,
-            usableWidth, kPresentationGroupHeight, TRUE);
-    if (g_app.presentationProbing)
-        MoveWindow(g_app.presentationProbing, kMargin + 14, kPresentationGroupTop + reflexExtraHeight - 9,
-            MeasureGroupHeadingWidth(g_app.presentationProbing), 22, TRUE);
-
-    // Match the FG multiplier checkbox/dropdown and the gap before FG Off.
-    int presentationX = kMargin + 18;
-    const int presentationY = kPresentationGroupTop + reflexExtraHeight + 20;
-    if (g_app.presentationSyncOverride) {
-        const int width = MeasureInlineCheckboxWidth(g_app.presentationSyncOverride);
-        MoveWindow(g_app.presentationSyncOverride, presentationX, presentationY, width, 22, TRUE);
-        presentationX += width + fgGroupGap;
-    }
-    if (g_app.presentationSyncChoice) {
-        MoveWindow(g_app.presentationSyncChoice, presentationX, presentationY - 2, 56, 124, TRUE);
-        presentationX += 56 + fgLowerGap;
-    }
-    if (g_app.presentationTearingOverride) {
-        const int width = MeasureInlineCheckboxWidth(g_app.presentationTearingOverride);
-        MoveWindow(g_app.presentationTearingOverride, presentationX, presentationY, width, 22, TRUE);
-        presentationX += width + fgRadioGap;
-    }
-    LayoutFramedRadioPair(g_app.presentationTearingFrame, g_app.presentationTearingOff,
-        g_app.presentationTearingOn, presentationX, presentationY, 22);
+    LayoutGameHeader(g_app, usableWidth);
+    const int reflexBottom = LayoutReflexGroup(g_app, kReflexGroupTop, usableWidth);
+    const int fgBottom = LayoutFgGroup(g_app, reflexBottom + kReflexToFgGap, usableWidth);
+    const int presentationBottom = LayoutPresentationGroup(g_app,
+        fgBottom + kFgToPresentationGap, usableWidth);
+    const int runtimeY = presentationBottom + kPresentationToRuntimeGap;
+    const int headingY = runtimeY + kRuntimeToStatusHeading;
+    const int logY = headingY + kStatusHeadingToLog;
 
     // Keep the acquisition area aligned with the capture controls below.
     const int wrapWidth = MeasureInlineCheckboxWidth(g_app.wordWrap);
@@ -421,7 +410,6 @@ void LayoutControls(int clientWidth, int clientHeight)
     const int leftButtonWidth = (acquisitionWidth - kAcquisitionGap) / 2;
     const int launchX = clientWidth - kMargin - acquisitionWidth + leftButtonWidth + kAcquisitionGap;
     const int buttonWidth = clientWidth - kMargin - launchX;
-    const int runtimeY = kRuntimeTop + reflexExtraHeight;
     const int secondButtonY = runtimeY + kAcquisitionButtonHeight + kAcquisitionGap;
     if (g_app.launch)
         MoveWindow(g_app.launch, launchX, runtimeY, buttonWidth, kAcquisitionButtonHeight, TRUE);
@@ -469,7 +457,6 @@ void LayoutControls(int clientWidth, int clientHeight)
 
     // Reserve room for the longest count caption, independent of resize or
     // count changes. Keep the static heading and button visually separate.
-    const int headingY = kStatusHeadingTop + reflexExtraHeight;
     const int headingWidth = MeasurePlainLabelWidth(g_app.statusLabel);
     const int inventoryX = kMargin + headingWidth + kPolicyGap;
     const int inventoryWidth = kInventoryWidth;
@@ -492,19 +479,19 @@ void LayoutControls(int clientWidth, int clientHeight)
         MoveWindow(g_app.statusZoom, zoomX, headingY - 3, zoomWidth, dropHeight, TRUE);
     }
     if (g_app.captureModeLabel)
-        MoveWindow(g_app.captureModeLabel, captureLabelX, kStatusHeadingTop + reflexExtraHeight, labelWidth, 20, TRUE);
+        MoveWindow(g_app.captureModeLabel, captureLabelX, headingY, labelWidth, 20, TRUE);
     if (g_app.captureModeChoice)
-        MoveWindow(g_app.captureModeChoice, captureX, kStatusHeadingTop + reflexExtraHeight - 3, captureWidth, 120, TRUE);
+        MoveWindow(g_app.captureModeChoice, captureX, headingY - 3, captureWidth, 120, TRUE);
     if (g_app.clearHistory)
-        MoveWindow(g_app.clearHistory, clearX, kStatusHeadingTop + reflexExtraHeight - 3, kClearWidth, 24, TRUE);
+        MoveWindow(g_app.clearHistory, clearX, headingY - 3, kClearWidth, 24, TRUE);
     if (g_app.wordWrap)
-        MoveWindow(g_app.wordWrap, wrapX, kStatusHeadingTop + reflexExtraHeight - 2, wrapWidth, 22, TRUE);
+        MoveWindow(g_app.wordWrap, wrapX, headingY - 2, wrapWidth, 22, TRUE);
 
     if (g_app.status) {
-        int statusHeight = clientHeight - kStatusTop - reflexExtraHeight - kMargin;
+        int statusHeight = clientHeight - logY - kMargin;
         if (statusHeight < 80)
             statusHeight = 80;
-        MoveWindow(g_app.status, kMargin, kStatusTop + reflexExtraHeight, usableWidth > 50 ? usableWidth : 50, statusHeight, TRUE);
+        MoveWindow(g_app.status, kMargin, logY, usableWidth > 50 ? usableWidth : 50, statusHeight, TRUE);
     }
 }
 
