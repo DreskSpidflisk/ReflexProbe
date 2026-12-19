@@ -140,15 +140,33 @@ struct Peer {
     ULONGLONG pingAt = 0;
     ULONGLONG nextPingAt = 0;
     bool pingOutstanding = false;
+    bool logSubscribed = false;
+    bool logFailed = false;
+    uint64_t logSequence = 0;
+    size_t logSent = 0;
+    ULONGLONG logQueuedAt = 0;
     uint32_t ipv4 = 0;
     bool automatic = false;
     RemotePeerView view{};
+};
+// One shared queue of sealed frames plus one writable slot. The extra slot
+// prevents overwriting the oldest retained frame until the next seal.
+// With 256 retained frames this is approximately 1 MiB, allocated only
+// upon the first live-log subscription. No per-message allocation.
+constexpr size_t kLogSlots = 256;
+struct LogPacket {
+    uint8_t data[Wire::kMaxFrame];
+    size_t size;
 };
 struct Listener {
     SOCKET listening = INVALID_SOCKET;
     Peer peers[Wire::kMaxPeers]{};
     size_t first = 0;
     bool localOnly = true;
+    LogPacket* logs = nullptr;
+    size_t logSubscribers = 0;
+    uint64_t nextLog = 0;
+    size_t logFill = 0;
 };
 Listener* listener = nullptr;
 constexpr ULONGLONG kSendDeadlineMs = 5000;
@@ -175,6 +193,16 @@ void DropPeer(Peer& peer)
     peer.pingId = 0;
     peer.pingAt = peer.nextPingAt = 0;
     peer.pingOutstanding = false;
+    if (peer.logSubscribed && --listener->logSubscribers == 0) {
+        delete[] listener->logs;
+        listener->logs = nullptr;
+        listener->nextLog = 0;
+        listener->logFill = 0;
+    }
+    peer.logSubscribed = peer.logFailed = false;
+    peer.logSequence = 0;
+    peer.logSent = 0;
+    peer.logQueuedAt = 0;
     peer.ipv4 = 0;
     peer.automatic = false;
     peer.view = {};
@@ -185,6 +213,47 @@ Peer* FindPeer(uint64_t id)
     for (auto& peer : listener->peers)
         if (peer.socket != INVALID_SOCKET && peer.view.id == id) return &peer;
     return nullptr;
+}
+LogPacket& WritableLog()
+{
+    return listener->logs[listener->nextLog % (kLogSlots + 1)];
+}
+void SealLog()
+{
+    if (!listener->logFill) return;
+    auto& packet = WritableLog();
+    Wire::WriteHeader(packet.data, Wire::kLiveLog, listener->logFill);
+    packet.size = Wire::kHeaderBytes + listener->logFill;
+    ++listener->nextLog;
+    listener->logFill = 0;
+}
+bool SubscribeLog(Peer& peer)
+{
+    if (peer.logSubscribed) return false;
+    if (!listener->logs) {
+        // Default initialization leaves the packet bytes untouched.
+        listener->logs = new (std::nothrow) LogPacket[kLogSlots + 1];
+        if (!listener->logs) return false;
+    }
+    // The joining viewer must not receive any earlier log, even an
+    // as-yet-unsealed batch. Existing viewers retain their cursor.
+    SealLog();
+    peer.logSequence = listener->nextLog;
+    peer.logSubscribed = true;
+    ++listener->logSubscribers;
+    return true;
+}
+bool LogOverrun(const Peer& peer)
+{
+    return peer.logSubscribed &&
+        (peer.logFailed || listener->nextLog - peer.logSequence > kLogSlots);
+}
+void FailLogSubscribers()
+{
+    // Appends can occur within a setting commit on the controller thread.
+    // Mark only; the pump closes affected sockets after the commit returns.
+    for (auto& peer : listener->peers)
+        if (peer.logSubscribed) peer.logFailed = true;
 }
 bool Nonblocking(SOCKET socket)
 {
@@ -202,6 +271,7 @@ bool ReceivePeer(Peer& peer, ULONGLONG now)
         const int count = recv(peer.socket, &byte, 1, 0);
         return count < 0 && WSAGetLastError() == WSAEWOULDBLOCK;
     }
+    if (LogOverrun(peer)) return false;
     if (peer.pingOutstanding && now - peer.pingAt >= kHeartbeatDeadlineMs) return false;
     if (peer.request.size && now - peer.requestAt >= kSendDeadlineMs) return false;
     auto& frame = peer.request;
@@ -238,6 +308,10 @@ bool ReceivePeer(Peer& peer, ULONGLONG now)
             if (Wire::GetLittle(p + Wire::kHeaderBytes, Wire::kHeartbeatPayload) != peer.pingId)
                 return false;
             peer.pingOutstanding = false;
+        } else if (header.type == Wire::kLogSubscribe) {
+            if (header.payload != 1 || peer.logSubscribed) return false;
+            if (header.Size() > frame.size - consumed) break;
+            if (p[Wire::kHeaderBytes] != 1 || !SubscribeLog(peer)) return false;
         } else return false;
         consumed += header.Size();
     }
@@ -318,9 +392,35 @@ SendProgress SendConfiguration(Peer& peer, Packet& common, bool& encoded, bool& 
     return ConfigurationPending(peer) ? SendProgress::Blocked : SendProgress::Complete;
 }
 
+SendProgress SendLog(Peer& peer, ULONGLONG now)
+{
+    if (LogOverrun(peer)) return SendProgress::Failed;
+    if (!peer.logSubscribed || peer.logSequence == listener->nextLog)
+        return SendProgress::Complete;
+    if (!peer.logQueuedAt) peer.logQueuedAt = now;
+    if (now - peer.logQueuedAt >= kSendDeadlineMs) return SendProgress::Failed;
+    const auto& packet = listener->logs[peer.logSequence % (kLogSlots + 1)];
+    const auto progress = SendBytes(peer, packet.data, packet.size, peer.logSent);
+    if (progress == SendProgress::Complete) {
+        ++peer.logSequence;
+        peer.logSent = 0;
+        peer.logQueuedAt = 0;
+    }
+    return progress;
+}
+
 bool SendPeer(Peer& peer, Packet& common, bool& encoded, bool& valid, ULONGLONG now)
 {
+    if (LogOverrun(peer)) return false;
     // Never interleave a partially submitted frame with another message.
+    // A completed log frame is no longer needed by this peer; control
+    // messages take precedence over the remaining unsent log frames.
+    size_t logFrames = 0;
+    if (peer.logSent) {
+        const auto progress = SendLog(peer, now);
+        if (progress != SendProgress::Complete) return progress == SendProgress::Blocked;
+        ++logFrames;
+    }
     const bool pendingConfiguration = ConfigurationPending(peer);
     if (pendingConfiguration) {
         const auto progress = SendConfiguration(peer, common, encoded, valid, now);
@@ -339,8 +439,20 @@ bool SendPeer(Peer& peer, Packet& common, bool& encoded, bool& valid, ULONGLONG 
         const auto progress = SendBytes(peer, peer.ping, Wire::kControlFrameBytes, peer.pingSent);
         if (progress != SendProgress::Complete) return progress == SendProgress::Blocked;
     }
-    return pendingConfiguration ||
-        SendConfiguration(peer, common, encoded, valid, now) != SendProgress::Failed;
+    if (!pendingConfiguration) {
+        const auto progress = SendConfiguration(peer, common, encoded, valid, now);
+        if (progress != SendProgress::Complete) return progress == SendProgress::Blocked;
+    }
+    // One bounded batch of sends; no log traffic or scanning without a
+    // subscriber. Never wait for a slow socket or move another peer's cursor.
+    if (peer.logSubscribed) {
+        while (logFrames < Wire::kLogFramesPerPoll && peer.logSequence != listener->nextLog) {
+            const auto progress = SendLog(peer, now);
+            if (progress != SendProgress::Complete) return progress == SendProgress::Blocked;
+            ++logFrames;
+        }
+    }
+    return true;
 }
 
 bool AcceptOne(int& error)
@@ -385,6 +497,41 @@ bool AcceptOne(int& error)
     return true;
 }
 } // namespace
+
+void AppendRemoteLog(const wchar_t* text)
+{
+    if (!listener || !listener->logSubscribers || !text || !*text) return;
+
+    // Convert once for the whole audience, in bounded UTF-16 chunks. Each
+    // packet is valid UTF-8 on its own; never split a surrogate pair.
+    // A batch bigger than the whole queue cannot be delivered faithfully.
+    size_t remaining = std::wcslen(text);
+    if (remaining > kLogSlots * Wire::kMaxPayload) {
+        FailLogSubscribers();
+        return;
+    }
+    char utf8[Wire::kMaxPayload];
+    constexpr size_t maxChars = Wire::kMaxPayload / 3;
+    while (remaining) {
+        size_t chars = remaining < maxChars ? remaining : maxChars;
+        if (chars < remaining && text[chars - 1] >= 0xd800 && text[chars - 1] <= 0xdbff)
+            --chars;
+        const int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text,
+            static_cast<int>(chars), utf8, static_cast<int>(sizeof(utf8)), nullptr, nullptr);
+        if (bytes <= 0) {
+            FailLogSubscribers();
+            return;
+        }
+        const size_t count = static_cast<size_t>(bytes);
+        if (count > Wire::kMaxPayload - listener->logFill) SealLog();
+        auto& packet = WritableLog();
+        std::memcpy(packet.data + Wire::kHeaderBytes + listener->logFill, utf8, count);
+        listener->logFill += count;
+        if (listener->logFill == Wire::kMaxPayload) SealLog();
+        text += chars;
+        remaining -= chars;
+    }
+}
 
 bool StartRemoteListener(const Wire::Endpoint& endpoint, int& error)
 {
@@ -492,6 +639,7 @@ bool PumpRemoteListener(int& error)
         if (!ReceivePeer(peer, GetTickCount64())) DropPeer(peer);
     }
     if (!AcceptOne(error)) return false;
+    SealLog();
 
     // Avoid even the temporary packet initialization with no approved peer.
     bool haveApproved = false;

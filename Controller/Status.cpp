@@ -1,6 +1,9 @@
 #include "ControllerInternal.h"
 #include "ControllerLayout.h"
 #include "ResourceIds.h"
+#ifdef REFLEXPROBE_REMOTE
+#include "RemoteListener.h"
+#endif
 
 #include <windowsx.h>
 #include <wchar.h>
@@ -110,6 +113,9 @@ void AppendLiveStatus(const wchar_t* text)
     // One boundary for newly emitted, already formatted diagnostics.
     // Local history trimming and replay deliberately bypass it.
     AppendStatus(text);
+#ifdef REFLEXPROBE_REMOTE
+    AppendRemoteLog(text);
+#endif
 }
 
 void AppendStatusCount(const wchar_t* text, size_t count)

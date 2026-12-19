@@ -11,6 +11,9 @@ bool StartRemoteListener(const ReflexProbeRemoteProtocol::Endpoint& endpoint, in
 void StopRemoteListener();
 bool RemoteListening();
 bool PumpRemoteListener(int& error);
+// Complete already-formatted live text; no history replay or work without
+// a subscribing approved peer. Called on the same Controller thread.
+void AppendRemoteLog(const wchar_t* text);
 // Controller-thread only; caller checks current peer permission.
 ReflexProbeRemoteProtocol::SettingOutcome ApplyRemoteSetting(
     const ReflexProbeRemoteProtocol::SettingRequest& request);
