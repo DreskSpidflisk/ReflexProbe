@@ -88,43 +88,29 @@ constexpr bool ValidSettingResult(const SettingResult& result)
 }
 
 namespace SettingsDetail {
-inline void Put(uint8_t* p, uint32_t value, size_t n)
-{
-    for (size_t i = 0; i < n; ++i) p[i] = static_cast<uint8_t>(value >> (8 * i));
-}
-inline uint32_t Get(const uint8_t* p, size_t n)
-{
-    uint32_t value = 0;
-    for (size_t i = 0; i < n; ++i) value |= static_cast<uint32_t>(p[i]) << (8 * i);
-    return value;
-}
+inline void Put(uint8_t* p, uint32_t value, size_t n) { PutLittle(p, value, n); }
+inline uint32_t Get(const uint8_t* p, size_t n) { return GetLittle(p, n); }
 inline void Header(SettingFrame& frame, uint16_t type, size_t payload)
 {
-    auto* p = frame.bytes.data();
-    p[0] = 'R'; p[1] = 'P'; p[2] = 'R'; p[3] = '1';
-    Put(p + 4, kVersion, 2);
-    Put(p + 6, type, 2);
-    Put(p + 8, static_cast<uint32_t>(payload), 4);
+    WriteHeader(frame.bytes.data(), type, payload);
     frame.size = kHeaderBytes + payload;
 }
 inline bool HeaderMatches(const uint8_t* p, size_t size, uint16_t type)
 {
-    return p && size >= kHeaderBytes && size <= kMaxSettingFrame &&
-        p[0] == 'R' && p[1] == 'P' && p[2] == 'R' && p[3] == '1' &&
-        Get(p + 4, 2) == kVersion && Get(p + 6, 2) == type &&
-        Get(p + 8, 4) == size - kHeaderBytes;
+    FrameHeader header{};
+    return size <= kMaxSettingFrame && ReadHeader(p, size, header) &&
+        header.type == type && header.Size() == size;
 }
 } // namespace SettingsDetail
 
 // Once the header is available, determine a single bounded request frame.
 inline bool RequestFrameLength(const uint8_t* p, size_t available, size_t& length)
 {
-    if (!p || available < kHeaderBytes || p[0] != 'R' || p[1] != 'P' || p[2] != 'R' || p[3] != '1' ||
-        SettingsDetail::Get(p + 4, 2) != kVersion ||
-        SettingsDetail::Get(p + 6, 2) != kSettingRequest) return false;
-    const auto payload = SettingsDetail::Get(p + 8, 4);
-    if (payload <= kSettingPrefix || payload > kSettingPrefix + kMaxFpsText) return false;
-    length = kHeaderBytes + payload;
+    FrameHeader header{};
+    if (!ReadHeader(p, available, header) || header.type != kSettingRequest ||
+        header.payload <= kSettingPrefix || header.payload > kSettingPrefix + kMaxFpsText)
+        return false;
+    length = header.Size();
     return true;
 }
 

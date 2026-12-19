@@ -8,10 +8,7 @@ namespace Wire = ReflexProbeRemoteProtocol;
 
 uint32_t Little(const uint8_t* p, size_t count)
 {
-    uint32_t v = 0;
-    for (size_t i = 0; i < count; ++i)
-        v |= static_cast<uint32_t>(p[i]) << (8 * i);
-    return v;
+    return Wire::GetLittle(p, count);
 }
 
 bool ValidUtf8(const uint8_t* p, size_t n)
@@ -103,13 +100,13 @@ bool Stream::Commit(size_t count, Snapshot& latest, bool& updated,
     size_t consumed = 0;
     while (used_ - consumed >= Wire::kHeaderBytes) {
         const uint8_t* p = bytes_.data() + consumed;
-        const uint32_t n = Little(p + 8, 4);
-        const auto type = Little(p + 6, 2);
-        if (std::memcmp(p, "RPR1", 4) != 0 || Little(p + 4, 2) != Wire::kVersion ||
-            !n || n > Wire::kMaxPayload ||
-            (type != Wire::kSnapshot && (type != Wire::kSettingResult || !result || n != 5)))
+        Wire::FrameHeader header{};
+        if (!Wire::ReadHeader(p, used_ - consumed, header)) return false;
+        const auto type = header.type;
+        const auto n = header.payload;
+        if (type != Wire::kSnapshot && (type != Wire::kSettingResult || !result || n != 5))
             return false;
-        const size_t frame = Wire::kHeaderBytes + n;
+        const size_t frame = header.Size();
         if (frame > used_ - consumed) break;
         if (type == Wire::kSnapshot) {
             if (!Decode(p + Wire::kHeaderBytes, n, latest)) return false;

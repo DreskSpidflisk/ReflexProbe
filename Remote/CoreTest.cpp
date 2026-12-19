@@ -12,7 +12,7 @@ void Require(bool result) { if (!result) { std::cerr << "RPR core test failed\n"
 void Append(Bytes& b, uint32_t v, size_t n) { for (size_t i = 0; i < n; ++i) b.push_back(static_cast<uint8_t>(v >> (8*i))); }
 Bytes Frame()
 {
-    Bytes b = {'R','P','R','1',4,0,1,0,0,0,0,0,2};
+    Bytes b = {'R','P','R','1',5,0,1,0,0,0,0,0,2};
     b.insert(b.end(), 24, 1);
     b[14] = 5; // checked, locked
     b[15] = 14; // unchecked, unknown reason 7
@@ -49,6 +49,7 @@ int main()
     auto v1 = frame; v1[4] = 1; s.Reset(); Require(!Feed(s, v1, v, updated));
     auto v2 = frame; v2[4] = 2; s.Reset(); Require(!Feed(s, v2, v, updated));
     auto v3 = frame; v3[4] = 3; s.Reset(); Require(!Feed(s, v3, v, updated));
+    auto v4 = frame; v4[4] = 4; s.Reset(); Require(!Feed(s, v4, v, updated));
     auto rw = frame; rw.back() = 2; s.Reset();
     Require(Feed(s, rw, v, updated) && updated && v.access == ReflexProbeRemoteProtocol::Access::ReadWrite);
     for (uint8_t access : {uint8_t(0), uint8_t(3), uint8_t(255)}) {
