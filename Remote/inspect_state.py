@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Development-only, read-only RPR v4 client. Python standard library only."""
+"""Development-only, read-only RPR v5 client. Python standard library only."""
 import argparse
 import json
 import socket
 import struct
 import sys
+import time
 
 PORT = 52191
-VERSION = 4
+VERSION = 5
 HEADER = struct.Struct('<4sHHI')
 MAX_PAYLOAD = 4096
+HEARTBEAT_SECONDS = 20
+SNAPSHOT, PING, PONG, LOG_SUBSCRIBE, LIVE_LOG = 1, 4, 5, 6, 7
 CHECKS = (
     'reflexProbing', 'overrideEnable', 'forceBoost', 'countReflexSleep',
     'fgProbing', 'fgForceAutoOn', 'fgMultiplierOverride', 'fgOverrideOff',
@@ -43,16 +46,35 @@ def read_exact(sock, count, allow_eof=False):
     return bytes(data)
 
 
-def read_frame(sock):
+def encode_frame(kind, payload):
+    return HEADER.pack(b'RPR1', VERSION, kind, len(payload)) + payload
+
+
+def read_frame(sock, established=False, live_log=False):
     raw = read_exact(sock, HEADER.size, allow_eof=True)
     if raw is None:
         return None
     magic, version, kind, length = HEADER.unpack(raw)
-    if magic != b'RPR1' or version != VERSION or kind != 1:
-        raise ProtocolError('Unsupported RPR protocol or message type')
+    if magic != b'RPR1' or version != VERSION:
+        raise ProtocolError('Unsupported RPR protocol')
     if not 0 < length <= MAX_PAYLOAD:
         raise ProtocolError('Invalid payload length')
-    return decode_snapshot(read_exact(sock, length))
+    if kind == SNAPSHOT:
+        return kind, decode_snapshot(read_exact(sock, length))
+    if not established:
+        raise ProtocolError('Initial snapshot required')
+    if kind == PING and length == 4:
+        payload = read_exact(sock, length)
+        if not int.from_bytes(payload, 'little'):
+            raise ProtocolError('Invalid heartbeat')
+        return kind, payload
+    if kind == LIVE_LOG and live_log:
+        payload = read_exact(sock, length)
+        payload.decode('utf-8', errors='strict')
+        if b'\x00' in payload:
+            raise ProtocolError('Embedded NUL in log')
+        return kind, payload
+    raise ProtocolError('Unsupported RPR message type or length')
 
 
 def decode_snapshot(payload):
@@ -156,12 +178,13 @@ def self_test():
 
     frame = HEADER.pack(b'RPR1', VERSION, 1, len(payload)) + payload
     source = Fragmented(frame + frame)
-    assert read_frame(source) == expected
-    assert read_frame(source) == expected
+    assert read_frame(source) == (SNAPSHOT, expected)
+    assert read_frame(source) == (SNAPSHOT, expected)
     assert read_frame(source) is None
     for bad in (frame[:-1], HEADER.pack(b'RPR1', 1, 1, len(payload)),
                 HEADER.pack(b'RPR1', 2, 1, len(payload)),
                 HEADER.pack(b'RPR1', 3, 1, len(payload)),
+                HEADER.pack(b'RPR1', 4, 1, len(payload)),
                 HEADER.pack(b'RPR1', VERSION, 1, MAX_PAYLOAD + 1)):
         try:
             read_frame(Fragmented(bad))
@@ -169,12 +192,37 @@ def self_test():
             pass
         else:
             raise AssertionError('Malformed frame accepted')
-    print('RPR v4 decoder self-test passed.')
+    ping = struct.pack('<I', 42)
+    log = 'line one\r\nline two →\r\n'.encode('utf-8')
+    mixed = Fragmented(frame + encode_frame(PING, ping) +
+                       encode_frame(LIVE_LOG, log) + frame)
+    assert read_frame(mixed) == (SNAPSHOT, expected)
+    assert read_frame(mixed, True) == (PING, ping)
+    assert read_frame(mixed, True, True) == (LIVE_LOG, log)
+    assert read_frame(mixed, True, True) == (SNAPSHOT, expected)
+    assert read_frame(mixed, True, True) is None
+    for bad, established, subscribed in (
+            (encode_frame(PING, ping), False, False),
+            (encode_frame(PING, b'\0' * 4), True, False),
+            (encode_frame(PING, b'abc'), True, False),
+            (encode_frame(PONG, ping), True, False),
+            (encode_frame(LIVE_LOG, log), True, False),
+            (encode_frame(LIVE_LOG, b'\xff'), True, True),
+            (encode_frame(LIVE_LOG, b'\0'), True, True)):
+        try:
+            read_frame(Fragmented(bad), established, subscribed)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('Malformed or unexpected frame accepted')
+    print('RPR v5 decoder self-test passed.')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--self-test', action='store_true')
+    parser.add_argument('--live-log', action='store_true',
+                        help='Subscribe to newly emitted text (stderr); snapshots remain JSON on stdout')
     args = parser.parse_args()
     if args.self_test:
         self_test()
@@ -182,14 +230,34 @@ def main():
     try:
         with socket.create_connection(('127.0.0.1', PORT), timeout=5) as sock:
             sock.settimeout(125)
+            established = False
+            heartbeat_deadline = 0
             print('Connected; waiting for snapshots / approval.', file=sys.stderr, flush=True)
             while True:
-                state = read_frame(sock)
-                if state is None:
+                if established:
+                    remaining = heartbeat_deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise ProtocolError('Server heartbeat timed out')
+                    sock.settimeout(remaining)
+                frame = read_frame(sock, established, args.live_log)
+                if frame is None:
                     print('Disconnected; last state is stale.', file=sys.stderr)
                     return 0
-                sock.settimeout(None)
-                print(json.dumps(state, ensure_ascii=True), flush=True)
+                kind, payload = frame
+                if kind == SNAPSHOT:
+                    if not established:
+                        established = True
+                        heartbeat_deadline = time.monotonic() + HEARTBEAT_SECONDS
+                        sock.settimeout(HEARTBEAT_SECONDS)
+                        if args.live_log:
+                            sock.sendall(encode_frame(LOG_SUBSCRIBE, b'\x01'))
+                    print(json.dumps(payload, ensure_ascii=True), flush=True)
+                elif kind == PING:
+                    sock.sendall(encode_frame(PONG, payload))
+                    heartbeat_deadline = time.monotonic() + HEARTBEAT_SECONDS
+                elif kind == LIVE_LOG:
+                    sys.stderr.buffer.write(payload)
+                    sys.stderr.buffer.flush()
     except KeyboardInterrupt:
         return 0
     except (OSError, ValueError) as error:
