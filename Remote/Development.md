@@ -1,6 +1,11 @@
 # ReflexProbe Remote — engineering checkpoint
 
-**Current checkpoint: v4 authorized configuration control; integrated into main**
+**Current development checkpoint: v5 transport groundwork; not runtime validated**
+
+The December 18 transport branch preserves the v4 configuration schema and
+adds heartbeat, bounded mixed-frame transport and explicitly subscribed
+live log text. The FLTK layout and the controller/DLL IPC v32 are unchanged.
+Release v1.2.0 remains on protocol v4; matching new builds are required.
 
 Implementation checkpoint: [`05ff662`](https://github.com/DreskSpidflisk/ReflexProbe/commit/05ff662febcd0d52400570e27915fc0d1ebbbca9),
 December 14–15, 2026. The maintainer has exercised the Windows controller
@@ -18,7 +23,7 @@ are now organized under `Projects/MSVC/`, with separate controller and
 client solutions. The maintainer built both Windows applications and
 connected the client with read-write approval on December 17, 2026.
 Extended Windows gameplay and targeted multi-peer editing validation remain
-unreported. Live log delivery is deferred to a separate branch and release.
+unreported. The earlier v4 milestone had no live log delivery.
 
 Historical checkpoints below describe their respective revisions,
 not the current feature set.
@@ -35,9 +40,9 @@ not the current feature set.
 | `Common/RemoteAdmission.h` | Bounded admission policy, independent of sockets/UI |
 | `Controller/ControllerView.*` | On-demand authoritative controller snapshot, including accepted choices and actual control availability |
 | `Controller/ReflexProbe.cpp` | Native controller UI, availability decisions, listener lifecycle and peer approval |
-| `Controller/RemoteListener.*` | Bounded, nonblocking listener, request handling and snapshot serialization |
-| `Remote/Snapshot.*` | Portable snapshot/result decoder and bounded TCP stream assembly |
-| `Remote/Connection.*` | Portable connection lifecycle, deadlines, socket polling and single outstanding edit |
+| `Controller/RemoteListener.*` | Bounded, nonblocking listener, requests, snapshots, heartbeat and shared live log queue |
+| `Remote/Snapshot.*` | Portable mixed-frame decoder and bounded TCP stream assembly |
+| `Remote/Connection.*` | Portable connection lifecycle, deadlines, socket polling, single outstanding edit and opt-in log delivery |
 | `Remote/Main.cpp` | Native FLTK client interface, rendering and interaction |
 | `Remote/Presentation.h` | Logical display rows, radio-pair consolidation, formatting and splitter constraints |
 | `Remote/RecentRows.h` | Independent per-field highlight deadlines |
@@ -58,6 +63,7 @@ seven-bit space; unknown reasons are non-editable. The current inventory
 occupied four extra payload bytes compared with v1. Version 3 appends
 one per-peer access byte, without changing other fields. Version 4 retains
 that snapshot representation and adds typed setting requests and results.
+Version 5 retains both payload layouts and adds heartbeat and live log messages.
 
 ## Runtime and resource constraints
 
@@ -73,25 +79,35 @@ that snapshot representation and adds typed setting requests and results.
   Approved peers have no per-address cap beyond total capacity.
   Local approval is specific to the accepted connection, not reusable
   based on its IP. No unsolicited modal interrupts gameplay.
-- At most one accept per tick, one receive per occupied slot, one complete
-  request per peer per tick and one scatter/gather send per approved peer.
-  Rotate the starting slot. Read and encode common state at most once per
-  tick, only when an approved peer is ready for a new frame. Each peer
-  retains one snapshot frame (maximum 4,108 bytes) and two 80-byte
-  request/result buffers, plus a shared temporary common candidate.
-  No queue of superseded snapshots. Send changed snapshots or a fresh
-  authoritative snapshot preceding a request result.
+- At most one accept and one receive per occupied slot per tick. Rotate
+  the starting slot. One setting transaction and one snapshot/result
+  scatter-gather send, one ping send and up to eight log sends per peer.
+  The common configuration state is read and serialized at most once per
+  tick, only when a peer is ready for a new frame. Each peer retains a
+  fixed snapshot packet, two 80-byte setting buffers, and small heartbeat
+  and log cursor state. New configuration replaces superseded state.
 - TCP connection deadline 5 seconds, initial snapshot deadline 125
-  seconds after connection, approval deadline 120 seconds, pending
-  server send and partial request deadlines 5 seconds. An unanswered client
-  request times out after 15 seconds and disconnects; no automatic retry.
-  No established-session heartbeat.
-  A quiet connection does not prove the other application is responsive.
+  seconds after connection, approval deadline 120 seconds, pending sends
+  and partial inbound frame deadlines 5 seconds, and unanswered client
+  request deadline 15 seconds. Ping interval 5 seconds, pong deadline
+  15 seconds from queuing, client missing-ping deadline 20 seconds from
+  initial snapshot or last ping. No automatic retry or reconnect.
 - Only typed configuration edits from approved read-write peers can change
-  settings. Current native availability and permission govern acceptance.
-  One outstanding edit per client; no replay, general commands, acquisition,
-  remote logs or capture history. No paths, executable arguments or process
-  IDs are transmitted.
+  settings; current availability and permission govern acceptance. One
+  outstanding edit per client, no replay, acquisition or general commands.
+- An approved peer may opt into live-only text. No log work beyond one
+  early-out condition per live append without subscriptions, and no log
+  code in the compile-out build. One lazily allocated ~1 MiB frame queue
+  is shared by all viewers, UTF-8 conversion once for the whole audience,
+  independently tracked nonblocking sends. No per-line packet allocations,
+  replay, disk capture or waiting for a slow peer. Close an overrun
+  subscriber independently; the local log carries on. The configuration
+  snapshot still excludes paths/arguments/PIDs; subscribed diagnostic
+  text is the same text already emitted locally.
+- The current FLTK window retains its configuration-only behavior.
+  `Connection::Poll` supports a caller-owned string for the bounded live
+  batch; the inspector can opt in with `--live-log`. Capture mode, log
+  subscription and the future structured FG input status are independent.
 - Plain TCP with explicit per-connection authorization. No encryption,
   obfuscation, cryptographic authentication or persistent credentials.
   State this concisely in the GUI and documentation; the operator
@@ -425,10 +441,11 @@ permission/edit regression matrix or a dependency audit.
 
 ## Deferred scope
 
-Live log viewing is a separate later branch and release: opt-in, live-only,
-no remote history replay; local presentation controls remain local.
-Slow consumers must not stall the controller. Optional stream integration
-remains undecided. Target selection/acquisition, peer management from the
+Graphical live log viewing and structured FG Inputs remain later work.
+No new graphics observation, capture instrumentation or DLL IPC changes
+belong to the transport branch. Local presentation controls remain local.
+FG input state will be a separately replaceable observation, not text
+history or an expansion of the configuration snapshot. Target selection/acquisition, peer management from the
 client, hotkeys, local presentation preferences, automatic reconnection,
 persistent credentials and general conflict arbitration remain outside
 the configuration milestone. The desired distribution remains a native
@@ -449,3 +466,30 @@ metadata on RemoteListener.cpp. All source/header entries remain visible
 in the project. The dialog resource is now conditionally compiled.
 Native IDE evaluation, actual exclusion, persistence and both build
 variants remain to be tested; no runtime code or protocol changes.
+
+
+## December 18, 2026: Transport refactor validation checklist
+
+Source changes only; no C++ builds or runtime tests were performed by the
+editing session. The existing v4 testing records above are not v5 results.
+
+- Build the controller with Remote Support enabled and disabled, and
+  rebuild the native Windows and Linux clients using protocol v5.
+- Confirm the existing approval, permission changes, setting transactions,
+  configuration synchronization, acquisition and disconnection behavior.
+- Leave a configuration-only client connected and idle beyond 20 seconds;
+  verify it continues responding. Stop one client process temporarily or
+  disconnect its network and verify only that connection times out.
+- Use the inspector with and without `--live-log` after local approval.
+  Check that the first snapshot arrives in both modes; only the subscriber
+  receives future text. Test two viewers, one joining mid-session, and
+  confirm no replay and identical chronological text thereafter.
+- Exercise State Changes, Bootstrap Only and a short Raw Debug run.
+  Confirm local text and capture behavior are unchanged, and a deliberately
+  stalled log consumer does not block the other viewers or controller.
+  Verify Clear and history trimming do not replay old text.
+- Run the existing core/settings/inspector tests if desired; new cases cover
+  fragmented/coalesced ping, log and setting result frames, maximum frame
+  length, invalid direction, duplicate ping, version and UTF-8 rejection.
+- Performance is not measured yet. The bounded host work and absence of
+  new game-process work are source-level design properties.

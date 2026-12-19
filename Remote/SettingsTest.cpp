@@ -23,7 +23,7 @@ int main()
         const bool valid = Ui::IsDisplayedField(field);
         Require(W::EncodeSettingRequest({0x12345678u, field, value, {}}, frame) == valid);
         if (!valid) { Require(frame.size == 0); continue; }
-        Require(frame.size == 21 && frame.bytes[4] == 4 && frame.bytes[6] == 2 &&
+        Require(frame.size == 21 && frame.bytes[4] == 5 && frame.bytes[6] == 2 &&
             frame.bytes[8] == 9 && frame.bytes[12] == 0x78 && frame.bytes[15] == 0x12);
         Require(W::DecodeSettingRequest(frame.bytes.data(), frame.size, out));
         Require(out.id == 0x12345678u && out.field == field && out.value == value && out.fps.empty());

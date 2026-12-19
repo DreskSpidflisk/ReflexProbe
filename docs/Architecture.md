@@ -18,7 +18,7 @@
 ## Remote companion boundary
 
 Remote provides a separate controller-side observation and configuration
-transport with a native FLTK client. Remote protocol v4 is independent of
+transport with a native FLTK client. Remote protocol v5 is independent of
 controller/DLL IPC v32. The controller remains authoritative: read-write
 requests use existing local setting commit paths, and the last accepted edit
 wins. Configuration availability, acquisition locks and game-side policy
@@ -28,7 +28,12 @@ remain local.
 Remote is compiled in by default, explicitly enabled by Start Listening,
 and can be excluded with `ReflexProbeRemote=false`. It reuses the controller's
 existing nominal 50 ms timer and introduces no worker thread or injected DLL
-changes. See [Remote development](../Remote/Development.md) for resource
+changes. Configuration snapshots, heartbeat and opt-in chronological
+log messages share a connection but remain distinct message types.
+Live text is converted once into a bounded shared queue only when a
+peer subscribes; per-peer cursors prevent slow consumers from blocking
+the controller. Release v1.2.0 uses Remote v4; v5 requires matching
+controller/client builds. See [Remote development](../Remote/Development.md) for resource
 constraints, validation history and outstanding work, and
 [Remote protocol](../Remote/Protocol.md) for the wire contract.
 
@@ -85,8 +90,8 @@ Resolver discovery must allow late module loading: SL1 may load its interposer a
 - Native common-control linkage and initialization are currently conditional on Remote support. If using a native tab control, make the tab's common-control dependency available independently of Remote support and verify both build variants when implementing it.
 - Keep configuration descriptions separate from diagnostic data. A future FG Inputs view should display structured current observations independent of the visible page and distinguish unknown/unobserved, unavailable, game-provided and synthetic states only where supported by the available evidence. Local and remote viewers should agree on the meaning of these states; do not infer input availability from a formatted log or a synthetic-mode label.
 - Keep capture mode, diagnostic page selection and text presentation independent. Zoom and word wrap are log presentation preferences, not capture policies. Current Clear behavior resets idle capture history and restores the startup banner; it must not acquire a different meaning merely because a different page is visible.
-- `AppendLiveStatus` is the existing formatted-diagnostic boundary for newly emitted text, including Raw Debug batches. Local replay and trimming bypass it. The local log and any future authorized live-only remote view are distinct presentation concerns: no scraping the EDIT, replaying local history, or unbounded retention. Review which diagnostic text is appropriate for remote display before sharing it, since the existing configuration-only Remote contract excludes target paths, arguments and process IDs and some local diagnostics contain identifying information.
-- Defer transport and Remote FLTK diagnostic UI changes to their own feature branch. No changes to Remote protocol, DLL IPC, capture instrumentation, or runtime dependencies are part of this layout refactor.
+- `AppendLiveStatus` is the formatted-diagnostic boundary for newly emitted text, including Raw Debug batches. Local replay and trimming bypass it. The v5 transport forwards the emitted text only to subscribed approved peers, independently of the local presentation and without scraping the EDIT, replaying history or retaining unbounded text. The configuration-only snapshot still excludes target paths, arguments and process IDs; the emitted diagnostic text may contain identifying information.
+- The transport branch does not alter the DLL IPC, instrumentation or runtime dependencies. Defer the Remote and local diagnostic UI pages and actual FG input state collection to later work.
 
 ## DXGI Presentation experiment
 

@@ -2,7 +2,8 @@
 
 ReflexProbe Remote (RPR) is the optional native companion to the Windows
 ReflexProbe controller. It implements observation and authorized configuration
-control using independent Remote protocol v4.
+control using independent Remote protocol v5 on this development branch.
+Release v1.2.0 uses v4; rebuild both Controller and Remote together for v5.
 
 The Windows controller and native Linux FLTK client have been built and
 tested together by the maintainer, including extended gameplay and live
@@ -29,10 +30,12 @@ Current capabilities:
 
 The controller accepts configuration requests only from approved
 read-write peers. Both access levels use the same native controls;
-read-only peers can observe but cannot edit. Live logs, cryptographic
-authentication, encryption and automatic reconnection are **not implemented**.
-See [development architecture and validation](Development.md) and
-[binary protocol v4](Protocol.md).
+read-only peers can observe but cannot edit. Established connections now
+exchange a periodic heartbeat. Live log transport is available to an
+explicitly subscribing client, but its FLTK log view is not implemented
+yet. Cryptographic authentication, encryption and automatic reconnection
+remain unimplemented. See [development architecture and validation](Development.md)
+and [binary protocol v5](Protocol.md).
 
 ## Controller build
 
@@ -317,8 +320,8 @@ permission changes its access without disconnecting.
 
 The listener permits at most eight peers, including at most four pending
 peers and one pending peer per source IPv4 address. Pending connections
-expire 120 seconds after acceptance. Approved connections have no idle
-deadline. The limits bound application resources; they are not a general
+expire 120 seconds after acceptance. Approved connections exchange a
+heartbeat even while idle; stalled or unresponsive peers are disconnected. The limits bound application resources; they are not a general
 network denial-of-service defense.
 
 **Disconnect** in either interface ends that individual session.
@@ -330,7 +333,7 @@ no settings file, registry persistence or service is introduced.
 
 If the controller reports Winsock error 10049, verify that the configured
 bind address belongs to the Windows machine, not to the client.
-Remote protocol versions 1 through 4 are incompatible; use matching builds.
+Remote protocol versions 1 through 5 are incompatible; use matching builds.
 
 ### Loopback protocol inspection
 
@@ -340,11 +343,14 @@ endpoint selected and listening:
 ```cmd
 python Remote/inspect_state.py --self-test
 python Remote/inspect_state.py
+python Remote/inspect_state.py --live-log
 ```
 
-The inspector prints one JSON line per binary snapshot. It sends no
-application data. JSON is not the wire format. The inspector also
-reports the connection's assigned access level.
+The inspector prints one JSON line per binary snapshot to stdout. It
+responds to heartbeats and makes no setting edits. With `--live-log`,
+it subscribes after the first snapshot and writes newly emitted UTF-8
+text to stderr. Without that option it generates no log traffic.
+The inspector reports the assigned access level; JSON is not the wire format.
 
 ## Read the interface
 
@@ -395,6 +401,7 @@ to adjust operational height within its limits. Each configuration panel
 scrolls independently when necessary. Window sizing uses font metrics
 and visible row counts, with ordinary text alignment retained.
 
-Live log delivery is deferred to a separate branch and release.
+The graphical Log and FG Inputs pages are deferred; the v5 transport is
+prepared for separately delivered diagnostics without changing configuration.
 For engineering details, test scope and the next milestone, see
 [Development.md](Development.md).

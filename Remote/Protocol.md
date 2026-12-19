@@ -1,4 +1,4 @@
-# ReflexProbe Remote protocol v4
+# ReflexProbe Remote protocol v5
 
 This is an independent versioned protocol, not the controller/DLL IPC
 protocol. Configuration edits are accepted only from approved read-write
@@ -21,8 +21,9 @@ unencrypted, and the source address is not proof of identity. Network
 security is the operator's responsibility. Pending peers and approved
 peers that have not received an initial snapshot cannot send application
 data. Read-only requests with valid framing are denied without changing
-configuration. Malformed requests and pipelined requests disconnect the
-offending peer.
+configuration. Malformed messages and a second outstanding setting request
+disconnect the offending peer. Pongs and a log subscription may coexist
+with a setting transaction.
 
 ## Framing
 
@@ -33,18 +34,29 @@ The fixed 12-byte header is:
 | Offset | Size | Field |
 | --- | ---: | --- |
 | 0 | 4 | ASCII magic RPR1 |
-| 4 | 2 | Protocol version (4) |
-| 6 | 2 | Message type (1 = snapshot, 2 = setting request, 3 = setting result) |
+| 4 | 2 | Protocol version (5) |
+| 6 | 2 | Message type (see table below) |
 | 8 | 4 | Payload length in bytes, 1–4096 |
+
+| Type | Direction | Payload |
+| --- | --- | --- |
+| 1 | Controller → client | Configuration snapshot |
+| 2 | Client → Controller | Setting request |
+| 3 | Controller → client | Setting result |
+| 4 | Controller → client | Ping, nonzero u32 sequence |
+| 5 | Client → Controller | Pong, same u32 sequence |
+| 6 | Client → Controller | Live log subscription, one byte with value 1 |
+| 7 | Controller → client | Newly emitted UTF-8 log text, 1–4096 bytes |
 
 The receiver must reject unsupported versions/types, invalid lengths,
 truncated frames, malformed UTF-8 and malformed snapshot fields.
 There is no client hello: the server sends the initial approved snapshot
 and the client checks its version before issuing any requests. The server
-checks the version of every configuration request.
-Versions 1 through 4 are incompatible; rebuild both ends together.
-Phase C integrated message types 2 and 3 in the controller and client
-connection layer. Phase D exposes the existing messages through FLTK.
+checks the version of every inbound frame.
+Versions 1 through 5 are incompatible; rebuild both ends together.
+The released v1.2.0 binaries use protocol v4. The v5 snapshot and setting
+payloads are unchanged; new frame types are independent of the configuration
+schema. The controller/DLL IPC is unchanged.
 
 ## Snapshot payload
 
@@ -93,7 +105,7 @@ Fields follow each other without padding, in the exact order below.
    values are invalid; pending peers do not receive snapshots. The
    permission is authoritative server state, not a client request.
    Changing only access produces a new snapshot for that peer.
-   Version 3 added exactly one payload byte to v2. Version 4 retains
+   Version 3 added exactly one payload byte to v2. Versions 4 and 5 retain
    the entire v3 snapshot payload unchanged.
 
 Availability reason codes: 0 = available, 1 = unavailable (configuration
@@ -112,7 +124,7 @@ while a list is open.
 Checkboxes include their actual forced/disabled state. Operational labels
 are the actual controller strings, not independently inferred state.
 No process identifiers, paths, executable arguments or log history are
-included. This is not a native C++ structure or a generic RPC format.
+included in the configuration snapshot. This is not a native C++ structure or a generic RPC format.
 
 ## Configuration messages
 
@@ -164,33 +176,85 @@ queued edits on disconnect. The last accepted edit wins. An Accepted
 result is not an assertion that a later edit has not already superseded
 that value, nor that the game has adopted the policy.
 
+## Heartbeat
+
+After the initial snapshot has been submitted to TCP, the controller
+schedules the first ping in five seconds. An approved peer must echo
+the nonzero little-endian sequence in a pong. Only one ping is outstanding;
+an unsolicited, duplicate or mismatched pong is invalid. The server
+schedules the next ping five seconds after the previous ping was queued,
+but waits for its response before starting another. Heartbeats are
+independent of settings and log traffic.
+
+A ping not answered within 15 seconds from queuing disconnects that peer.
+A ping pending submission for five seconds also disconnects that peer.
+The native client disconnects when 20 seconds elapse from its initial
+snapshot or last valid ping without another ping. Pending approval is
+not subject to the established-session heartbeat.
+
+## Live log
+
+An approved read-only or read-write connection can send type 6 once,
+after receiving its initial snapshot. This subscribes that individual
+connection until disconnect; a duplicate subscription is invalid. There
+is no acknowledgement packet, history replay, compression, disk capture
+or implicit subscription on a configuration-only connection. The current
+FLTK client remains configuration-only; the development inspector and
+the native connection layer support opting in.
+
+Type 7 is the exact newly formatted diagnostic text from
+`AppendLiveStatus`, converted from UTF-16 to UTF-8 (including timestamps
+and original CR/LF). Each frame is valid UTF-8 without embedded NUL;
+a frame need not coincide with a line or an original append. Concatenate
+the payloads in order. Text is not reinterpreted as settings or commands.
+Log messages may include identifying information already displayed by
+the local controller. Local history replay, log trimming and Clear's
+startup replay are not sent. Capture mode controls which text is emitted
+in the first place; subscription does not alter capture mode.
+
+The host allocates a single shared queue on the first subscription:
+256 sealed frame slots and one writable slot (approximately 1 MiB).
+An existing partial batch is sealed before admitting a new subscriber,
+so the new subscriber starts with future text. Each peer has an independent
+sequence and byte offset. Frames are immutable once sealed; if they are
+superseded in the ring before a peer finishes sending, that peer is
+disconnected rather than silently losing text. The queue is released
+when the last subscriber is disconnected. No per-line/per-peer heap
+allocation or conversion occurs. The host stops conversion when every
+subscriber has overrun; oversized or unconvertible text ends affected
+subscriptions without altering the local log.
+
 ## Delivery
 
 The controller sends each approved peer an initial snapshot and then
 complete snapshots when that peer's serialized representation differs
-or a request result needs a preceding snapshot. It samples using the existing nominal 50 ms controller timer
-while listening, including idle. No snapshot is encoded
-without an approved peer that is ready for a new frame. The common
-controller view is read and serialized at most once per tick; the
-trailing access byte is set per peer.
+or a request result needs a preceding snapshot. It samples using the
+existing nominal 50 ms controller timer while listening, including idle.
+No snapshot is encoded without an approved peer ready for a new frame.
+The common controller view is read and serialized at most once per tick;
+the trailing access byte is set per peer.
 
-Network operations are nonblocking and bounded to at most one accept
-per tick, one receive per occupied slot, one complete request per peer
-per tick and one scatter/gather send per approved peer. The starting
-slot rotates. No worker thread or second timer is created. Each peer
-retains one fixed-size snapshot packet (maximum 4,108 bytes) and two
-80-byte request/result frame buffers. The common temporary candidate is
-shared. Partial frames are immutable. A result can follow its snapshot
-in the same send, and an existing partial snapshot is completed first.
-Newer state is not queued; the next complete snapshot reflects current
-state and access. A partial inbound request or outbound packet exceeding
-five seconds disconnects only that peer. The native client abandons an
-unanswered request after 15 seconds by disconnecting; its outcome may be
-unknown, and it is never retried automatically. TCP may buffer accepted
-bytes in the OS.
+Network operations are nonblocking and bounded: at most one accept and
+one receive per occupied slot per tick, one setting transaction per peer
+per tick, and at most one snapshot/result scatter-gather send, one ping
+send and eight log-frame sends per approved peer per tick. The starting
+slot rotates. A partial frame (or snapshot/result group) finishes before
+another begins. A due ping and current configuration take precedence
+over new log frames. Accepted TCP bytes cannot be reordered.
 
-The client treats connection loss as stale state and must explicitly
-reconnect. No heartbeat or automatic reconnection is implemented.
-The native client has a five-second TCP connection deadline and a
-separate 125-second initial snapshot/approval deadline. An idle
-connection is not proof that the remote application is responsive.
+No worker thread, mutex, second timer, queue of superseded configuration
+snapshots or injected DLL change. Each peer retains one fixed snapshot
+packet (maximum 4,108 bytes), two 80-byte request/result buffers, a small
+heartbeat frame and log cursors. The common snapshot candidate is shared.
+A partial inbound frame or pending outbound frame exceeding five
+seconds disconnects only that peer. Kernel-buffered bytes do not prove
+application responsiveness; heartbeat covers the established session.
+
+The client performs at most eight bounded receives per existing poll,
+stopping at the first would-block. Configuration, result, heartbeat and
+optional text are processed independently, maintaining the request/result
+correlation across read boundaries. An unanswered setting request times
+out after 15 seconds; its outcome may be unknown, and it is never
+retried automatically. Connection loss marks state stale; reconnect
+explicitly. Initial TCP connection and approval deadlines remain five
+and 125 seconds respectively.

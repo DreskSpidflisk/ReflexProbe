@@ -42,12 +42,14 @@ available from source; no prebuilt Linux client is provided in v1.2.0.
 
 TCP is unencrypted; local approval is not cryptographic authentication.
 Network security is the operator's responsibility. Target selection and
-acquisition remain local. Live log delivery is deferred to a separate
-branch and release.
+acquisition remain local. The v5 development transport adds heartbeat
+and opt-in live log delivery; graphical log viewing is deferred.
+The v1.2.0 release binaries use remote protocol v4; build matching
+Controller and Remote binaries for v5.
 
 See [Remote build and usage](Remote/README.md),
 [engineering constraints and validation](Remote/Development.md), and
-[remote protocol v4](Remote/Protocol.md).
+[remote protocol v5](Remote/Protocol.md).
 
 ## Why ReflexProbe exists
 
