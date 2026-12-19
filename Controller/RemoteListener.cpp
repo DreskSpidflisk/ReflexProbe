@@ -134,6 +134,12 @@ struct Peer {
     ULONGLONG requestAt = 0;
     bool replyQueued = false;
     size_t replySent = 0;
+    uint8_t ping[Wire::kControlFrameBytes]{};
+    size_t pingSent = Wire::kControlFrameBytes;
+    uint32_t pingId = 0;
+    ULONGLONG pingAt = 0;
+    ULONGLONG nextPingAt = 0;
+    bool pingOutstanding = false;
     uint32_t ipv4 = 0;
     bool automatic = false;
     RemotePeerView view{};
@@ -146,6 +152,8 @@ struct Listener {
 };
 Listener* listener = nullptr;
 constexpr ULONGLONG kSendDeadlineMs = 5000;
+constexpr ULONGLONG kHeartbeatIntervalMs = Wire::kHeartbeatIntervalSeconds * 1000ULL;
+constexpr ULONGLONG kHeartbeatDeadlineMs = Wire::kHeartbeatDeadlineSeconds * 1000ULL;
 constexpr ULONGLONG kApprovalDeadlineMs = Wire::kApprovalSeconds * 1000ULL;
 uint64_t nextPeerId = 0;
 
@@ -163,6 +171,10 @@ void DropPeer(Peer& peer)
     peer.requestAt = 0;
     peer.replyQueued = false;
     peer.replySent = 0;
+    peer.pingSent = Wire::kControlFrameBytes;
+    peer.pingId = 0;
+    peer.pingAt = peer.nextPingAt = 0;
+    peer.pingOutstanding = false;
     peer.ipv4 = 0;
     peer.automatic = false;
     peer.view = {};
@@ -185,11 +197,12 @@ bool ReceivePeer(Peer& peer, ULONGLONG now)
 {
     if (peer.view.access == Wire::Access::Pending &&
         now - peer.acceptedAt >= kApprovalDeadlineMs) return false;
-    if (!Wire::Approved(peer.view.access) || !peer.initialSent || peer.reply.size) {
+    if (!Wire::Approved(peer.view.access) || !peer.initialSent) {
         char byte = 0;
         const int count = recv(peer.socket, &byte, 1, 0);
         return count < 0 && WSAGetLastError() == WSAEWOULDBLOCK;
     }
+    if (peer.pingOutstanding && now - peer.pingAt >= kHeartbeatDeadlineMs) return false;
     if (peer.request.size && now - peer.requestAt >= kSendDeadlineMs) return false;
     auto& frame = peer.request;
     const int count = recv(peer.socket,
@@ -199,21 +212,135 @@ bool ReceivePeer(Peer& peer, ULONGLONG now)
     if (!count) return false;
     if (!frame.size) peer.requestAt = now;
     frame.size += static_cast<size_t>(count);
-    if (frame.size < Wire::kHeaderBytes) return true;
-    size_t length = 0;
-    if (!Wire::RequestFrameLength(frame.bytes.data(), frame.size, length) || frame.size > length)
-        return false;
-    if (frame.size < length) return true;
-    Wire::SettingRequest request{};
-    if (!Wire::DecodeSettingRequest(frame.bytes.data(), frame.size, request)) return false;
-    // Authorization is evaluated at execution, not when the first byte
-    // arrived or when the client last received a snapshot.
-    const auto outcome = peer.view.access == Wire::Access::ReadWrite
-        ? ApplyRemoteSetting(request) : Wire::SettingOutcome::Denied;
-    if (!Wire::EncodeSettingResult({request.id, outcome}, peer.reply)) return false;
-    frame.size = 0;
-    peer.requestAt = 0;
-    return true;
+
+    // A read may contain a setting and a pong, in either order. Keep the
+    // incomplete suffix; do not accept a second outstanding setting.
+    size_t consumed = 0;
+    while (frame.size - consumed >= Wire::kHeaderBytes) {
+        const auto* p = frame.bytes.data() + consumed;
+        Wire::FrameHeader header{};
+        if (!Wire::ReadHeader(p, frame.size - consumed, header)) return false;
+        if (header.type == Wire::kSettingRequest) {
+            size_t length = 0;
+            if (peer.reply.size || !Wire::RequestFrameLength(p, frame.size - consumed, length))
+                return false;
+            if (length > frame.size - consumed) break;
+            Wire::SettingRequest request{};
+            if (!Wire::DecodeSettingRequest(p, length, request)) return false;
+            // Authorization is evaluated when executing the request.
+            const auto outcome = peer.view.access == Wire::Access::ReadWrite
+                ? ApplyRemoteSetting(request) : Wire::SettingOutcome::Denied;
+            if (!Wire::EncodeSettingResult({request.id, outcome}, peer.reply)) return false;
+        } else if (header.type == Wire::kPong) {
+            if (header.payload != Wire::kHeartbeatPayload || !peer.pingOutstanding ||
+                peer.pingSent != Wire::kControlFrameBytes) return false;
+            if (header.Size() > frame.size - consumed) break;
+            if (Wire::GetLittle(p + Wire::kHeaderBytes, Wire::kHeartbeatPayload) != peer.pingId)
+                return false;
+            peer.pingOutstanding = false;
+        } else return false;
+        consumed += header.Size();
+    }
+    if (consumed) {
+        frame.size -= consumed;
+        if (frame.size) std::memmove(frame.bytes.data(), frame.bytes.data() + consumed, frame.size);
+        peer.requestAt = frame.size ? now : 0;
+    }
+    return frame.size < frame.bytes.size();
+}
+
+// Nonblocking sends report only bytes accepted by the local TCP stack.
+enum class SendProgress { Complete, Blocked, Failed };
+SendProgress SendBytes(Peer& peer, const uint8_t* bytes, size_t size, size_t& offset)
+{
+    const int sent = send(peer.socket, reinterpret_cast<const char*>(bytes + offset),
+        static_cast<int>(size - offset), 0);
+    if (sent < 0) return WSAGetLastError() == WSAEWOULDBLOCK
+        ? SendProgress::Blocked : SendProgress::Failed;
+    if (!sent) return SendProgress::Failed;
+    offset += static_cast<size_t>(sent);
+    return offset == size ? SendProgress::Complete : SendProgress::Blocked;
+}
+
+bool ConfigurationPending(const Peer& peer)
+{
+    return peer.sent != peer.packet.size || peer.replyQueued;
+}
+
+SendProgress SendConfiguration(Peer& peer, Packet& common, bool& encoded, bool& valid,
+    ULONGLONG now)
+{
+    if (!ConfigurationPending(peer)) {
+        // Same snapshot encoder, sharing the candidate across all peers.
+        if (!encoded) {
+            valid = EncodeSnapshot(ReadControllerView(), common);
+            encoded = true;
+        }
+        if (!valid) return SendProgress::Failed;
+        common.data[common.size - 1] = static_cast<uint8_t>(peer.view.access);
+        if (!peer.reply.size && common.size == peer.packet.size &&
+            std::memcmp(common.data, peer.packet.data, common.size) == 0)
+            return SendProgress::Complete;
+        peer.packet = common;
+        peer.sent = 0;
+        peer.queuedAt = now;
+        peer.replyQueued = peer.reply.size != 0;
+    }
+    if (now - peer.queuedAt >= kSendDeadlineMs) return SendProgress::Failed;
+    WSABUF buffers[2]{};
+    DWORD bufferCount = 0, sent = 0;
+    const size_t snapshotLeft = peer.packet.size - peer.sent;
+    if (snapshotLeft) {
+        buffers[bufferCount].buf = reinterpret_cast<char*>(peer.packet.data + peer.sent);
+        buffers[bufferCount++].len = static_cast<ULONG>(snapshotLeft);
+    }
+    if (peer.replyQueued) {
+        buffers[bufferCount].buf = reinterpret_cast<char*>(peer.reply.bytes.data() + peer.replySent);
+        buffers[bufferCount++].len = static_cast<ULONG>(peer.reply.size - peer.replySent);
+    }
+    const int status = WSASend(peer.socket, buffers, bufferCount, &sent, 0, nullptr, nullptr);
+    if (status == SOCKET_ERROR) return WSAGetLastError() == WSAEWOULDBLOCK
+        ? SendProgress::Blocked : SendProgress::Failed;
+    if (!sent) return SendProgress::Failed;
+    const size_t snapshotSent = sent < snapshotLeft ? sent : snapshotLeft;
+    peer.sent += snapshotSent;
+    if (!peer.initialSent && peer.sent == peer.packet.size) {
+        peer.initialSent = true;
+        peer.nextPingAt = now + kHeartbeatIntervalMs;
+    }
+    if (peer.replyQueued) {
+        peer.replySent += static_cast<size_t>(sent) - snapshotSent;
+        if (peer.replySent == peer.reply.size) {
+            peer.replyQueued = false;
+            peer.reply.size = peer.replySent = 0;
+        }
+    }
+    return ConfigurationPending(peer) ? SendProgress::Blocked : SendProgress::Complete;
+}
+
+bool SendPeer(Peer& peer, Packet& common, bool& encoded, bool& valid, ULONGLONG now)
+{
+    // Never interleave a partially submitted frame with another message.
+    const bool pendingConfiguration = ConfigurationPending(peer);
+    if (pendingConfiguration) {
+        const auto progress = SendConfiguration(peer, common, encoded, valid, now);
+        if (progress != SendProgress::Complete) return progress == SendProgress::Blocked;
+    }
+    if (peer.initialSent && !peer.pingOutstanding && now >= peer.nextPingAt) {
+        if (++peer.pingId == 0) ++peer.pingId;
+        Wire::WriteHeartbeat(peer.ping, Wire::kPing, peer.pingId);
+        peer.pingSent = 0;
+        peer.pingAt = now;
+        peer.nextPingAt = now + kHeartbeatIntervalMs;
+        peer.pingOutstanding = true;
+    }
+    if (peer.pingSent != Wire::kControlFrameBytes) {
+        if (now - peer.pingAt >= kSendDeadlineMs) return false;
+        const auto progress = SendBytes(peer, peer.ping, Wire::kControlFrameBytes, peer.pingSent);
+        if (progress != SendProgress::Complete) return progress == SendProgress::Blocked;
+    }
+    return pendingConfiguration ||
+        SendConfiguration(peer, common, encoded, valid, now) != SendProgress::Failed;
 }
 
 bool AcceptOne(int& error)
@@ -380,57 +507,7 @@ bool PumpRemoteListener(int& error)
     for (size_t i = 0; i < Wire::kMaxPeers; ++i) {
         auto& peer = listener->peers[(first + i) % Wire::kMaxPeers];
         if (peer.socket == INVALID_SOCKET || !Wire::Approved(peer.view.access)) continue;
-        if (peer.sent == peer.packet.size && !peer.replyQueued) {
-            // Read/serialize the controller once, lazily, only if a peer
-            // can accept a new frame. Keep each peer's partial frame immutable.
-            if (!encoded) {
-                valid = EncodeSnapshot(ReadControllerView(), common);
-                encoded = true;
-            }
-            if (!valid) { DropPeer(peer); continue; }
-            common.data[common.size - 1] = static_cast<uint8_t>(peer.view.access);
-            if (!peer.reply.size && common.size == peer.packet.size &&
-                std::memcmp(common.data, peer.packet.data, common.size) == 0) continue;
-            peer.packet = common;
-            peer.sent = 0;
-            peer.queuedAt = GetTickCount64();
-            // A correlated reply is always preceded by a fresh snapshot,
-            // including denial and no-op. Existing partial frames finish first.
-            peer.replyQueued = peer.reply.size != 0;
-        }
-        if (GetTickCount64() - peer.queuedAt >= kSendDeadlineMs) {
-            DropPeer(peer);
-            continue;
-        }
-        // One nonblocking scatter/gather send per peer: snapshot followed
-        // by its result without an extra poll interval or copy.
-        WSABUF buffers[2]{};
-        DWORD bufferCount = 0, sent = 0;
-        const size_t snapshotLeft = peer.packet.size - peer.sent;
-        if (snapshotLeft) {
-            buffers[bufferCount].buf = reinterpret_cast<char*>(peer.packet.data + peer.sent);
-            buffers[bufferCount++].len = static_cast<ULONG>(snapshotLeft);
-        }
-        if (peer.replyQueued) {
-            buffers[bufferCount].buf = reinterpret_cast<char*>(peer.reply.bytes.data() + peer.replySent);
-            buffers[bufferCount++].len = static_cast<ULONG>(peer.reply.size - peer.replySent);
-        }
-        const int status = WSASend(peer.socket, buffers, bufferCount, &sent, 0, nullptr, nullptr);
-        if (status == SOCKET_ERROR) {
-            if (WSAGetLastError() != WSAEWOULDBLOCK) DropPeer(peer);
-            continue;
-        }
-        if (!sent) { DropPeer(peer); continue; }
-        const size_t snapshotSent = sent < snapshotLeft ? sent : snapshotLeft;
-        peer.sent += snapshotSent;
-        if (peer.sent == peer.packet.size) peer.initialSent = true;
-        if (peer.replyQueued) {
-            peer.replySent += static_cast<size_t>(sent) - snapshotSent;
-            if (peer.replySent == peer.reply.size) {
-                peer.replyQueued = false;
-                peer.reply.size = peer.replySent = 0;
-            }
-        }
+        if (!SendPeer(peer, common, encoded, valid, GetTickCount64())) DropPeer(peer);
     }
     return true;
 }

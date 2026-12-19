@@ -33,7 +33,8 @@ public:
     void Reset() { used_ = 0; }
     bool Commit(size_t count, Snapshot& latest, bool& updated,
         ReflexProbeRemoteProtocol::SettingResult* result = nullptr,
-        bool* snapshotBeforeResult = nullptr);
+        bool* snapshotBeforeResult = nullptr,
+        uint32_t* ping = nullptr, bool established = false);
 private:
     std::array<uint8_t, ReflexProbeRemoteProtocol::kMaxFrame> bytes_{};
     size_t used_ = 0;

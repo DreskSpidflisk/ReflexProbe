@@ -59,6 +59,9 @@ struct Connection::Impl {
     bool snapshotAfterSend = false;
     Clock::time_point requestDeadline{};
     Wire::SettingResult result{};
+    uint8_t pong[Wire::kControlFrameBytes]{};
+    size_t pongSent = Wire::kControlFrameBytes;
+    Clock::time_point heartbeatDeadline{};
 #ifdef _WIN32
     bool started = false;
 #endif
@@ -174,58 +177,83 @@ bool Connection::Poll(Snapshot& latest, bool& updated)
         c.deadline = Clock::now() + std::chrono::seconds(ReflexProbeRemoteProtocol::kInitialSnapshotSeconds);
         status_ = "Awaiting approval";
     }
-    if (c.outstanding && Clock::now() >= c.requestDeadline)
+    const auto now = Clock::now();
+    if (c.outstanding && now >= c.requestDeadline)
         return Fail("Setting request timed out; outcome unknown");
-    if (c.outstanding && c.sent < c.request.size) {
+    if (!c.initial && now >= c.heartbeatDeadline)
+        return Fail("Server heartbeat timed out");
+
+    // Complete whichever outbound frame was partially sent first.
+    const bool partialRequest = c.outstanding && c.sent && c.sent < c.request.size;
+    const bool sendPong = !partialRequest && c.pongSent < Wire::kControlFrameBytes;
+    if (sendPong || (c.outstanding && c.sent < c.request.size)) {
 #ifdef _WIN32
         constexpr int flags = 0;
 #else
         constexpr int flags = MSG_NOSIGNAL;
 #endif
-        const auto sent = send(c.socket,
-            reinterpret_cast<const char*>(c.request.bytes.data() + c.sent),
-            static_cast<int>(c.request.size - c.sent), flags);
-        if (sent > 0) c.sent += static_cast<size_t>(sent);
-        else if (!sent) return Fail("Setting send failed");
+        const uint8_t* bytes = sendPong ? c.pong : c.request.bytes.data();
+        size_t& offset = sendPong ? c.pongSent : c.sent;
+        const size_t size = sendPong ? Wire::kControlFrameBytes : c.request.size;
+        const auto sent = send(c.socket, reinterpret_cast<const char*>(bytes + offset),
+            static_cast<int>(size - offset), flags);
+        if (sent > 0) offset += static_cast<size_t>(sent);
+        else if (!sent) return Fail("Send failed");
         else {
             const int e = Error();
-            if (!Pending(e) && !Interrupted(e)) return Fail(ErrorText("Setting send failed", e));
+            if (!Pending(e) && !Interrupted(e)) return Fail(ErrorText("Send failed", e));
         }
     }
-    if (!c.stream.Space()) return Fail("Invalid frame size");
-    const auto count = recv(c.socket, reinterpret_cast<char*>(c.stream.WritePtr()),
-        static_cast<int>(c.stream.Space()), 0);
-    if (count < 0) {
-        const int e = Error();
-        if (Pending(e) || Interrupted(e)) return true;
-        if (PeerReset(e))
-            return Fail(c.initial ? "Connection rejected or closed" : "Server disconnected");
-        return Fail(ErrorText("Receive failed", e));
-    }
-    if (!count) return Fail(c.stream.Pending() ? "Disconnected mid-frame" :
-        c.initial ? "Connection rejected or closed" : "Server disconnected");
-    Wire::SettingResult result{};
-    bool snapshotBeforeResult = false;
-    if (!c.stream.Commit(static_cast<size_t>(count), latest, updated, &result, &snapshotBeforeResult)) {
-        updated = false;
-        return Fail("Invalid or incompatible RPR frame");
-    }
-    if (result.id && (!c.outstanding || result.id != c.outstanding ||
-        c.sent != c.request.size || (!c.snapshotAfterSend && !snapshotBeforeResult))) {
-        updated = false;
-        return Fail("Unexpected setting result");
-    }
-    if (updated) {
-        c.initial = false;
-        c.access = latest.access;
-        if (c.outstanding && c.sent == c.request.size) c.snapshotAfterSend = true;
-        status_ = latest.access == ReflexProbeRemoteProtocol::Access::ReadWrite ?
-            "Connected | Read-write | Unencrypted" : "Connected | Read-only | Unencrypted";
-    }
-    if (result.id) {
-        c.result = result;
-        c.outstanding = 0;
-        c.request.size = c.sent = 0;
+
+    // Idle still costs one recv. Drain additional data only after a read
+    // succeeds, with finite work per UI poll.
+    for (size_t i = 0; i < Wire::kLogFramesPerPoll; ++i) {
+        if (!c.stream.Space()) return Fail("Invalid frame size");
+        const auto count = recv(c.socket, reinterpret_cast<char*>(c.stream.WritePtr()),
+            static_cast<int>(c.stream.Space()), 0);
+        if (count < 0) {
+            const int e = Error();
+            if (Pending(e) || Interrupted(e)) return true;
+            if (PeerReset(e))
+                return Fail(c.initial ? "Connection rejected or closed" : "Server disconnected");
+            return Fail(ErrorText("Receive failed", e));
+        }
+        if (!count) return Fail(c.stream.Pending() ? "Disconnected mid-frame" :
+            c.initial ? "Connection rejected or closed" : "Server disconnected");
+        Wire::SettingResult result{};
+        bool snapshotBeforeResult = false, changed = false;
+        uint32_t ping = 0;
+        if (!c.stream.Commit(static_cast<size_t>(count), latest, changed, &result,
+                &snapshotBeforeResult, &ping, !c.initial)) {
+            updated = false;
+            return Fail("Invalid or incompatible RPR frame");
+        }
+        if (result.id && (!c.outstanding || result.id != c.outstanding ||
+            c.sent != c.request.size || (!c.snapshotAfterSend && !snapshotBeforeResult))) {
+            updated = false;
+            return Fail("Unexpected setting result");
+        }
+        if (changed) {
+            if (c.initial)
+                c.heartbeatDeadline = now + std::chrono::seconds(Wire::kHeartbeatReceiveSeconds);
+            c.initial = false;
+            c.access = latest.access;
+            if (c.outstanding && c.sent == c.request.size) c.snapshotAfterSend = true;
+            status_ = latest.access == Wire::Access::ReadWrite ?
+                "Connected | Read-write | Unencrypted" : "Connected | Read-only | Unencrypted";
+            updated = true;
+        }
+        if (result.id) {
+            c.result = result;
+            c.outstanding = 0;
+            c.request.size = c.sent = 0;
+        }
+        if (ping) {
+            if (c.pongSent != Wire::kControlFrameBytes) return Fail("Unexpected heartbeat");
+            Wire::WriteHeartbeat(c.pong, Wire::kPong, ping);
+            c.pongSent = 0;
+            c.heartbeatDeadline = now + std::chrono::seconds(Wire::kHeartbeatReceiveSeconds);
+        }
     }
     return true;
 }

@@ -90,10 +90,11 @@ bool Decode(const uint8_t* data, size_t size, Snapshot& out)
 } // namespace
 
 bool Stream::Commit(size_t count, Snapshot& latest, bool& updated,
-    Wire::SettingResult* result, bool* snapshotBeforeResult)
+    Wire::SettingResult* result, bool* snapshotBeforeResult, uint32_t* ping, bool established)
 {
     updated = false;
     if (result) *result = {};
+    if (ping) *ping = 0;
     if (snapshotBeforeResult) *snapshotBeforeResult = false;
     if (count > Space()) return false;
     used_ += count;
@@ -104,13 +105,18 @@ bool Stream::Commit(size_t count, Snapshot& latest, bool& updated,
         if (!Wire::ReadHeader(p, used_ - consumed, header)) return false;
         const auto type = header.type;
         const auto n = header.payload;
-        if (type != Wire::kSnapshot && (type != Wire::kSettingResult || !result || n != 5))
+        if (type != Wire::kSnapshot && (type != Wire::kSettingResult || !result || n != 5) &&
+            (type != Wire::kPing || !ping || n != Wire::kHeartbeatPayload))
             return false;
         const size_t frame = header.Size();
         if (frame > used_ - consumed) break;
         if (type == Wire::kSnapshot) {
             if (!Decode(p + Wire::kHeaderBytes, n, latest)) return false;
             updated = true;
+        } else if (type == Wire::kPing) {
+            if ((!established && !updated) || *ping) return false;
+            *ping = Wire::GetLittle(p + Wire::kHeaderBytes, Wire::kHeartbeatPayload);
+            if (!*ping) return false;
         } else {
             if (result->id || !Wire::DecodeSettingResult(p, frame, *result)) return false;
             if (snapshotBeforeResult) *snapshotBeforeResult = updated;
