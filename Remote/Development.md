@@ -1,6 +1,6 @@
 # ReflexProbe Remote — engineering checkpoint
 
-**Current development checkpoint: v5 transport groundwork; not runtime validated**
+**Current development checkpoint: v5 transport groundwork; maintainer accepted**
 
 The December 18 transport branch preserves the v4 configuration schema and
 adds heartbeat, bounded mixed-frame transport and explicitly subscribed
@@ -470,8 +470,18 @@ variants remain to be tested; no runtime code or protocol changes.
 
 ## December 18, 2026: Transport refactor validation checklist
 
-Source changes only; no C++ builds or runtime tests were performed by the
-editing session. The existing v4 testing records above are not v5 results.
+No C++ builds or runtime tests were performed by the editing session.
+The existing v4 testing records above are not v5 results.
+
+On December 19 the maintainer reported testing complete and accepted the
+transport branch for integration. The supplied loopback inspector output
+confirmed initial state, read-only to read-write approval, live log text
+for changes to Bootstrap Only and Raw Debug, and a separate snapshot for
+each corresponding configuration change without duplicate snapshots.
+This is not a measured performance result or a reported exhaustive
+multi-peer, timeout or cross-platform test matrix.
+
+Retain the following checklist for future regression testing:
 
 - Build the controller with Remote Support enabled and disabled, and
   rebuild the native Windows and Linux clients using protocol v5.
