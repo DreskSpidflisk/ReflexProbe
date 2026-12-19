@@ -165,6 +165,7 @@ struct Listener {
     bool localOnly = true;
     LogPacket* logs = nullptr;
     size_t logSubscribers = 0;
+    bool logAccepting = false;
     uint64_t nextLog = 0;
     size_t logFill = 0;
 };
@@ -198,8 +199,18 @@ void DropPeer(Peer& peer)
         listener->logs = nullptr;
         listener->nextLog = 0;
         listener->logFill = 0;
+        listener->logAccepting = false;
     }
+    const bool wasAccepting = peer.logSubscribed && !peer.logFailed;
     peer.logSubscribed = peer.logFailed = false;
+    if (wasAccepting && listener->logSubscribers) {
+        listener->logAccepting = false;
+        for (const auto& remaining : listener->peers)
+            if (remaining.logSubscribed && !remaining.logFailed) {
+                listener->logAccepting = true;
+                break;
+            }
+    }
     peer.logSequence = 0;
     peer.logSent = 0;
     peer.logQueuedAt = 0;
@@ -226,6 +237,16 @@ void SealLog()
     packet.size = Wire::kHeaderBytes + listener->logFill;
     ++listener->nextLog;
     listener->logFill = 0;
+    if (listener->nextLog > kLogSlots) {
+        // Stop converting a burst as soon as every viewer has overrun.
+        // Do not close sockets from inside the log callback.
+        listener->logAccepting = false;
+        for (auto& peer : listener->peers) {
+            if (!peer.logSubscribed || peer.logFailed) continue;
+            if (listener->nextLog - peer.logSequence > kLogSlots) peer.logFailed = true;
+            else listener->logAccepting = true;
+        }
+    }
 }
 bool SubscribeLog(Peer& peer)
 {
@@ -241,6 +262,7 @@ bool SubscribeLog(Peer& peer)
     peer.logSequence = listener->nextLog;
     peer.logSubscribed = true;
     ++listener->logSubscribers;
+    listener->logAccepting = true;
     return true;
 }
 bool LogOverrun(const Peer& peer)
@@ -252,6 +274,7 @@ void FailLogSubscribers()
 {
     // Appends can occur within a setting commit on the controller thread.
     // Mark only; the pump closes affected sockets after the commit returns.
+    listener->logAccepting = false;
     for (auto& peer : listener->peers)
         if (peer.logSubscribed) peer.logFailed = true;
 }
@@ -283,7 +306,7 @@ bool ReceivePeer(Peer& peer, ULONGLONG now)
     if (!frame.size) peer.requestAt = now;
     frame.size += static_cast<size_t>(count);
 
-    // A read may contain a setting and a pong, in either order. Keep the
+    // A read may contain a setting, pong or subscription. Keep the
     // incomplete suffix; do not accept a second outstanding setting.
     size_t consumed = 0;
     while (frame.size - consumed >= Wire::kHeaderBytes) {
@@ -500,7 +523,7 @@ bool AcceptOne(int& error)
 
 void AppendRemoteLog(const wchar_t* text)
 {
-    if (!listener || !listener->logSubscribers || !text || !*text) return;
+    if (!listener || !listener->logAccepting || !text || !*text) return;
 
     // Convert once for the whole audience, in bounded UTF-16 chunks. Each
     // packet is valid UTF-8 on its own; never split a surrogate pair.
@@ -512,7 +535,7 @@ void AppendRemoteLog(const wchar_t* text)
     }
     char utf8[Wire::kMaxPayload];
     constexpr size_t maxChars = Wire::kMaxPayload / 3;
-    while (remaining) {
+    while (remaining && listener->logAccepting) {
         size_t chars = remaining < maxChars ? remaining : maxChars;
         if (chars < remaining && text[chars - 1] >= 0xd800 && text[chars - 1] <= 0xdbff)
             --chars;
@@ -524,6 +547,7 @@ void AppendRemoteLog(const wchar_t* text)
         }
         const size_t count = static_cast<size_t>(bytes);
         if (count > Wire::kMaxPayload - listener->logFill) SealLog();
+        if (!listener->logAccepting) return;
         auto& packet = WritableLog();
         std::memcpy(packet.data + Wire::kHeaderBytes + listener->logFill, utf8, count);
         listener->logFill += count;

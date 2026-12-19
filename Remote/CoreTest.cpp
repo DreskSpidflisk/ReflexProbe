@@ -92,6 +92,75 @@ int main()
     s.Reset();
     Require(!Feed(s, Bytes(resultFrame.bytes.begin(), resultFrame.bytes.begin() + resultFrame.size), v, updated));
     Require(v.access == Access::ReadOnly);
+    // Mixed server frames: snapshot/result, heartbeat and log batches
+    // share one stream, without a log update looking like config change.
+    Bytes pingFrame(kControlFrameBytes);
+    WriteHeartbeat(pingFrame.data(), kPing, 42);
+    const std::string text = "line one\r\nline two \xe2\x86\x92\r\n";
+    Bytes logFrame(kHeaderBytes + text.size());
+    WriteHeader(logFrame.data(), kLiveLog, text.size());
+    std::memcpy(logFrame.data() + kHeaderBytes, text.data(), text.size());
+    auto mixed = combined;
+    mixed.insert(mixed.end(), pingFrame.begin(), pingFrame.end());
+    mixed.insert(mixed.end(), logFrame.begin(), logFrame.end());
+    mixed.insert(mixed.end(), logFrame.begin(), logFrame.end());
+    uint32_t ping = 0;
+    std::string log;
+    s.Reset();
+    std::memcpy(s.WritePtr(), mixed.data(), mixed.size());
+    Require(s.Commit(mixed.size(), v, updated, &result, &snapshotBeforeResult,
+        &ping, true, &log) && updated && snapshotBeforeResult &&
+        result.id == 7 && ping == 42 && log == text + text && !s.Pending());
+    s.Reset();
+    log.clear();
+    for (size_t i = 0; i < logFrame.size(); ++i) {
+        *s.WritePtr() = logFrame[i];
+        Require(s.Commit(1, v, updated, &result, nullptr, &ping, true, &log));
+        Require(!updated && !result.id && !ping);
+    }
+    Require(log == text && !s.Pending());
+    s.Reset();
+    for (size_t i = 0; i < pingFrame.size(); ++i) {
+        *s.WritePtr() = pingFrame[i];
+        Require(s.Commit(1, v, updated, &result, nullptr, &ping, true));
+        Require(!updated && ping == (i + 1 == pingFrame.size() ? 42u : 0u));
+    }
+    // Pre-approval, unsolicited log, wrong direction, zero/duplicate ping,
+    // invalid lengths and malformed UTF-8 all fail closed.
+    auto checkBad = [&](const Bytes& bytes, bool established, std::string* destination) {
+        s.Reset();
+        std::memcpy(s.WritePtr(), bytes.data(), bytes.size());
+        Require(!s.Commit(bytes.size(), v, updated, &result, nullptr,
+            &ping, established, destination));
+    };
+    checkBad(pingFrame, false, nullptr);
+    checkBad(logFrame, false, &log);
+    checkBad(logFrame, true, nullptr);
+    Bytes pongFrame(kControlFrameBytes);
+    WriteHeartbeat(pongFrame.data(), kPong, 42);
+    checkBad(pongFrame, true, nullptr);
+    auto zeroPing = pingFrame;
+    PutLittle(zeroPing.data() + kHeaderBytes, 0, kHeartbeatPayload);
+    checkBad(zeroPing, true, nullptr);
+    auto duplicatePing = pingFrame;
+    duplicatePing.insert(duplicatePing.end(), pingFrame.begin(), pingFrame.end());
+    checkBad(duplicatePing, true, nullptr);
+    auto shortPing = pingFrame;
+    PutLittle(shortPing.data() + 8, 3, 4);
+    checkBad(shortPing, true, nullptr);
+    auto badLog = logFrame;
+    badLog[kHeaderBytes] = 0xff;
+    checkBad(badLog, true, &log);
+    badLog = logFrame;
+    badLog[kHeaderBytes] = 0;
+    checkBad(badLog, true, &log);
+    s.Reset();
+    log.clear();
+    Bytes maximum(kMaxFrame, 'x');
+    WriteHeader(maximum.data(), kLiveLog, kMaxPayload);
+    std::memcpy(s.WritePtr(), maximum.data(), maximum.size());
+    Require(s.Commit(maximum.size(), v, updated, &result, nullptr, &ping, true, &log)
+        && !updated && log.size() == kMaxPayload && !s.Pending());
     AdmissionSlot slots[kMaxPeers]{};
     Require(Admit(slots, 1, true) == Admission::AutomaticReadOnly);
     slots[0] = {true, 1, Access::ReadOnly, true};
