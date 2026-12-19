@@ -90,7 +90,8 @@ bool Decode(const uint8_t* data, size_t size, Snapshot& out)
 } // namespace
 
 bool Stream::Commit(size_t count, Snapshot& latest, bool& updated,
-    Wire::SettingResult* result, bool* snapshotBeforeResult, uint32_t* ping, bool established)
+    Wire::SettingResult* result, bool* snapshotBeforeResult, uint32_t* ping, bool established,
+    std::string* liveLog)
 {
     updated = false;
     if (result) *result = {};
@@ -106,7 +107,8 @@ bool Stream::Commit(size_t count, Snapshot& latest, bool& updated,
         const auto type = header.type;
         const auto n = header.payload;
         if (type != Wire::kSnapshot && (type != Wire::kSettingResult || !result || n != 5) &&
-            (type != Wire::kPing || !ping || n != Wire::kHeartbeatPayload))
+            (type != Wire::kPing || !ping || n != Wire::kHeartbeatPayload) &&
+            (type != Wire::kLiveLog || !liveLog))
             return false;
         const size_t frame = header.Size();
         if (frame > used_ - consumed) break;
@@ -117,6 +119,10 @@ bool Stream::Commit(size_t count, Snapshot& latest, bool& updated,
             if ((!established && !updated) || *ping) return false;
             *ping = Wire::GetLittle(p + Wire::kHeaderBytes, Wire::kHeartbeatPayload);
             if (!*ping) return false;
+        } else if (type == Wire::kLiveLog) {
+            if ((!established && !updated) || !ValidUtf8(p + Wire::kHeaderBytes, n))
+                return false;
+            liveLog->append(reinterpret_cast<const char*>(p + Wire::kHeaderBytes), n);
         } else {
             if (result->id || !Wire::DecodeSettingResult(p, frame, *result)) return false;
             if (snapshotBeforeResult) *snapshotBeforeResult = updated;

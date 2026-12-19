@@ -34,7 +34,8 @@ public:
     bool Commit(size_t count, Snapshot& latest, bool& updated,
         ReflexProbeRemoteProtocol::SettingResult* result = nullptr,
         bool* snapshotBeforeResult = nullptr,
-        uint32_t* ping = nullptr, bool established = false);
+        uint32_t* ping = nullptr, bool established = false,
+        std::string* liveLog = nullptr);
 private:
     std::array<uint8_t, ReflexProbeRemoteProtocol::kMaxFrame> bytes_{};
     size_t used_ = 0;

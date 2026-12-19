@@ -15,7 +15,12 @@ public:
     bool Start(const char* host, const char* port);
     void Stop();
     bool Active() const { return static_cast<bool>(impl_); }
-    bool Poll(Snapshot& latest, bool& updated);
+    // Supply a log destination on each poll to opt into live-only text.
+    // It is cleared at the start of the poll and receives the bounded batch
+    // decoded during that poll, even when configuration is unchanged.
+    // Once requested, keep supplying it until disconnect. The current FLTK
+    // configuration-only window does not subscribe.
+    bool Poll(Snapshot& latest, bool& updated, std::string* liveLog = nullptr);
     bool RequestSetting(ReflexProbeUi::Field field, uint32_t value = 0,
         std::string_view fps = {});
     bool SettingPending() const;

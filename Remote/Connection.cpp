@@ -62,6 +62,9 @@ struct Connection::Impl {
     uint8_t pong[Wire::kControlFrameBytes]{};
     size_t pongSent = Wire::kControlFrameBytes;
     Clock::time_point heartbeatDeadline{};
+    uint8_t subscribe[Wire::kHeaderBytes + 1]{};
+    size_t subscribeSent = 0;
+    bool logRequested = false;
 #ifdef _WIN32
     bool started = false;
 #endif
@@ -146,9 +149,10 @@ bool Connection::TakeSettingResult(Wire::SettingResult& result)
     return true;
 }
 
-bool Connection::Poll(Snapshot& latest, bool& updated)
+bool Connection::Poll(Snapshot& latest, bool& updated, std::string* liveLog)
 {
     updated = false;
+    if (liveLog) liveLog->clear();
     if (!impl_) return false;
     auto& c = *impl_;
     if (c.initial && Clock::now() >= c.deadline)
@@ -183,21 +187,45 @@ bool Connection::Poll(Snapshot& latest, bool& updated)
     if (!c.initial && now >= c.heartbeatDeadline)
         return Fail("Server heartbeat timed out");
 
-    // Complete whichever outbound frame was partially sent first.
-    const bool partialRequest = c.outstanding && c.sent && c.sent < c.request.size;
-    const bool sendPong = !partialRequest && c.pongSent < Wire::kControlFrameBytes;
-    if (sendPong || (c.outstanding && c.sent < c.request.size)) {
+    if (c.logRequested && !liveLog) return Fail("Live log destination removed");
+    if (!c.initial && liveLog && !c.logRequested) {
+        Wire::WriteHeader(c.subscribe, Wire::kLogSubscribe, 1);
+        c.subscribe[Wire::kHeaderBytes] = 1;
+        c.logRequested = true;
+    }
+
+    // Finish an in-flight frame before selecting a new one. Pending pong
+    // takes precedence over a new setting; subscribing is lowest priority.
+    const bool requestPending = c.outstanding && c.sent < c.request.size;
+    const bool pongPending = c.pongSent < Wire::kControlFrameBytes;
+    const bool subscribePending = c.logRequested && c.subscribeSent < sizeof(c.subscribe);
+    const uint8_t* bytes = nullptr;
+    size_t* offset = nullptr;
+    size_t size = 0;
+    if ((requestPending && c.sent) ||
+        (requestPending && !pongPending && !(subscribePending && c.subscribeSent))) {
+        bytes = c.request.bytes.data();
+        offset = &c.sent;
+        size = c.request.size;
+    } else if ((pongPending && c.pongSent) ||
+        (pongPending && !(subscribePending && c.subscribeSent))) {
+        bytes = c.pong;
+        offset = &c.pongSent;
+        size = Wire::kControlFrameBytes;
+    } else if (subscribePending) {
+        bytes = c.subscribe;
+        offset = &c.subscribeSent;
+        size = sizeof(c.subscribe);
+    }
+    if (offset) {
 #ifdef _WIN32
         constexpr int flags = 0;
 #else
         constexpr int flags = MSG_NOSIGNAL;
 #endif
-        const uint8_t* bytes = sendPong ? c.pong : c.request.bytes.data();
-        size_t& offset = sendPong ? c.pongSent : c.sent;
-        const size_t size = sendPong ? Wire::kControlFrameBytes : c.request.size;
-        const auto sent = send(c.socket, reinterpret_cast<const char*>(bytes + offset),
-            static_cast<int>(size - offset), flags);
-        if (sent > 0) offset += static_cast<size_t>(sent);
+        const auto sent = send(c.socket, reinterpret_cast<const char*>(bytes + *offset),
+            static_cast<int>(size - *offset), flags);
+        if (sent > 0) *offset += static_cast<size_t>(sent);
         else if (!sent) return Fail("Send failed");
         else {
             const int e = Error();
@@ -224,7 +252,8 @@ bool Connection::Poll(Snapshot& latest, bool& updated)
         bool snapshotBeforeResult = false, changed = false;
         uint32_t ping = 0;
         if (!c.stream.Commit(static_cast<size_t>(count), latest, changed, &result,
-                &snapshotBeforeResult, &ping, !c.initial)) {
+                &snapshotBeforeResult, &ping, !c.initial,
+                c.logRequested && c.subscribeSent == sizeof(c.subscribe) ? liveLog : nullptr)) {
             updated = false;
             return Fail("Invalid or incompatible RPR frame");
         }
