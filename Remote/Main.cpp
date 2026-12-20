@@ -1,4 +1,5 @@
 #include "Connection.h"
+#include "LogPane.h"
 #include "RecentRows.h"
 #include "Presentation.h"
 #include "SettingView.h"
@@ -14,6 +15,7 @@
 #include <FL/Fl_Double_Window.H>
 #include <FL/Fl_Input.H>
 #include <FL/Fl_Group.H>
+#include <FL/Fl_Tabs.H>
 #include <FL/Fl_Text_Buffer.H>
 #include <FL/Fl_Text_Display.H>
 #include <FL/fl_draw.H>
@@ -32,6 +34,9 @@ constexpr int PanelHeader = 22, PanelMinimum = 56;
 constexpr int SettingInset = 6, ChoiceWidth = 142;
 int SettingRowHeight() { return std::max(24, fl_height(FL_HELVETICA, SettingFontSize) + 8); }
 constexpr int SplitterHeight = 6, ConfigurationHeader = 24;
+constexpr int TabHeight = 26, TabInset = 4;
+constexpr int TabOverhead = TabHeight + TabInset;
+constexpr int MinimumWindowWidth = 740, MinimumWindowHeight = 430 + TabOverhead;
 constexpr int OperationalMinimum = 100;
 constexpr int LeftMinimum = 3 * PanelMinimum + 2 * ColumnGap;
 static_assert(Ui::GroupCount == 4);
@@ -70,11 +75,12 @@ InitialSize MeasureInitialSize()
     for (size_t i = 0; i < heights.size(); ++i)
         heights[i] = PanelHeader + static_cast<int>(Presentation::RowCount(i)) * rowHeight + 2 * SettingInset + 4;
     const int leftHeight = heights[0] + heights[1] + heights[2] + 2 * ColumnGap;
-    const int desiredWidth = std::max(880, 2 * Margin + ColumnGap + 2 * columnWidth);
+    const int desiredWidth = std::max(880, 2 * (Margin + TabInset) + ColumnGap + 2 * columnWidth);
     const int desiredHeight = ContentTop + operationalHeight + SplitterHeight +
-        ConfigurationHeader + std::max(leftHeight, heights[3]) + Margin;
-    return {std::min(desiredWidth, std::max(740, workWidth - 40)),
-        std::min(std::max(430, desiredHeight), std::max(430, workHeight - 64)),
+        TabOverhead + ConfigurationHeader + std::max(leftHeight, heights[3]) + Margin;
+    return {std::min(desiredWidth, std::max(MinimumWindowWidth, workWidth - 40)),
+        std::min(std::max(MinimumWindowHeight, desiredHeight),
+            std::max(MinimumWindowHeight, workHeight - 64)),
         operationalHeight, operationalCeiling, heights};
 }
 
@@ -437,21 +443,17 @@ private:
     bool dragging_ = false;
 };
 
-class BodyPane : public Fl_Group {
+// The existing configuration page keeps its independently scrolling panels.
+// Diagnostic pages share this lower region, not the operational labels.
+class ConfigurationPane : public Fl_Group {
 public:
-    BodyPane(int X, int Y, int W, int H, const InitialSize& initial,
-        Fl_Text_Buffer& left, Fl_Text_Buffer& right,
-        SettingRows& rows)
-        : Fl_Group(X, Y, W, H), preferredOpHeight_(initial.operationalHeight),
-          desired_(initial.panelHeights), operationalCeiling_(initial.operationalCeiling)
+    ConfigurationPane(int X, int Y, int W, int H,
+        const std::array<int, Ui::GroupCount>& desired, SettingRows& rows)
+        : Fl_Group(X, Y, W, H, "Configuration"), desired_(desired)
     {
-        // Paint exposed background as well as children on every full redraw.
         box(FL_FLAT_BOX);
         color(FL_BACKGROUND_COLOR);
         begin();
-        operational_ = new OperationalPane(X, Y, W, initial.operationalHeight, left, right);
-        splitter_ = new Splitter(X, Y + initial.operationalHeight, W, SplitterHeight);
-        splitter_->callback(Drag, this);
         heading_ = new Fl_Box(X, Y, W, ConfigurationHeader, "Controller configuration | disconnected");
         heading_->box(FL_FLAT_BOX);
         heading_->color(color());
@@ -462,13 +464,10 @@ public:
             panels_[i] = new SettingsPanel(X, Y, W / 2, desired_[i], Ui::Groups[i], rows);
         end();
         resizable(nullptr);
-        Layout();
+        resize(X, Y, W, H);
     }
 
-    OperationalPane* operational() const { return operational_; }
-
-    void SetStale(bool stale) { operational_->SetStale(stale); }
-    void ConfigurationStatus(const std::string& text, bool haveSnapshot)
+    void SetStatus(const std::string& text, bool haveSnapshot)
     {
         if (text != heading_->label()) {
             heading_->copy_label(text.c_str());
@@ -480,36 +479,9 @@ public:
     void resize(int X, int Y, int W, int H) override
     {
         Fl_Widget::resize(X, Y, W, H);
-        Layout();
-    }
-
-private:
-    OperationalPane* operational_ = nullptr;
-    Splitter* splitter_ = nullptr;
-    Fl_Box* heading_ = nullptr;
-    std::array<SettingsPanel*, Ui::GroupCount> panels_{};
-    int preferredOpHeight_;
-    std::array<int, Ui::GroupCount> desired_;
-    int operationalCeiling_;
-
-    int MaximumOp() const
-    {
-        const int complete = std::max(desired_[0] + desired_[1] + desired_[2] +
-            2 * ColumnGap, desired_[3]);
-        return Presentation::MaximumOperationalHeight(h(),
-            SplitterHeight + ConfigurationHeader, complete,
-            OperationalMinimum, operationalCeiling_);
-    }
-
-    void Layout()
-    {
-        const int op = std::clamp(preferredOpHeight_, OperationalMinimum, MaximumOp());
-        operational_->resize(x(), y(), w(), op);
-        splitter_->resize(x(), y() + op, w(), SplitterHeight);
-        const int headingY = y() + op + SplitterHeight;
-        heading_->resize(x(), headingY, w(), ConfigurationHeader);
-        const int top = headingY + ConfigurationHeader;
-        const int available = std::max(LeftMinimum, y() + h() - top);
+        heading_->resize(X, Y, W, ConfigurationHeader);
+        const int top = Y + ConfigurationHeader;
+        const int available = std::max(LeftMinimum, H - ConfigurationHeader);
         const int leftWidth = (w() - ColumnGap) / 2;
         const int rightX = x() + leftWidth + ColumnGap;
         const int rightWidth = w() - leftWidth - ColumnGap;
@@ -533,6 +505,95 @@ private:
             panelY += heights[i] + ColumnGap;
         }
         panels_[3]->resize(rightX, top, rightWidth, std::min(available, desired_[3]));
+        init_sizes();
+        redraw();
+    }
+
+private:
+    Fl_Box* heading_ = nullptr;
+    std::array<SettingsPanel*, Ui::GroupCount> panels_{};
+    std::array<int, Ui::GroupCount> desired_;
+};
+
+class BodyPane : public Fl_Group {
+public:
+    BodyPane(int X, int Y, int W, int H, const InitialSize& initial,
+        Fl_Text_Buffer& left, Fl_Text_Buffer& right, SettingRows& rows)
+        : Fl_Group(X, Y, W, H), preferredOpHeight_(initial.operationalHeight),
+          desired_(initial.panelHeights), operationalCeiling_(initial.operationalCeiling)
+    {
+        box(FL_FLAT_BOX);
+        color(FL_BACKGROUND_COLOR);
+        begin();
+        operational_ = new OperationalPane(X, Y, W, initial.operationalHeight, left, right);
+        splitter_ = new Splitter(X, Y + initial.operationalHeight, W, SplitterHeight);
+        splitter_->callback(Drag, this);
+
+        const int tabY = Y + initial.operationalHeight + SplitterHeight;
+        const int tabH = Y + H - tabY;
+        tabs_ = new Fl_Tabs(X, tabY, W, tabH);
+        tabs_->begin();
+        configuration_ = new ConfigurationPane(X + TabInset, tabY + TabHeight,
+            W - 2 * TabInset, tabH - TabOverhead, desired_, rows);
+        log_ = new Rpr::LogPane(X + TabInset, tabY + TabHeight,
+            W - 2 * TabInset, tabH - TabOverhead);
+        tabs_->end();
+        tabs_->resizable(nullptr);
+        tabs_->value(configuration_);
+        end();
+        resizable(nullptr);
+        Layout();
+    }
+
+    OperationalPane* operational() const { return operational_; }
+    bool LogVisible() const { return log_->visible(); }
+    void OnPageChange(Fl_Callback* callback, void* data) { tabs_->callback(callback, data); }
+    void AppendLog(const std::string& text) { log_->Append(text); }
+    void EndLogSession() { log_->EndSession(); }
+
+    void SetStale(bool stale) { operational_->SetStale(stale); }
+    void ConfigurationStatus(const std::string& text, bool haveSnapshot)
+    {
+        configuration_->SetStatus(text, haveSnapshot);
+    }
+
+    void resize(int X, int Y, int W, int H) override
+    {
+        Fl_Widget::resize(X, Y, W, H);
+        Layout();
+    }
+
+private:
+    OperationalPane* operational_ = nullptr;
+    Splitter* splitter_ = nullptr;
+    Fl_Tabs* tabs_ = nullptr;
+    ConfigurationPane* configuration_ = nullptr;
+    Rpr::LogPane* log_ = nullptr;
+    int preferredOpHeight_;
+    std::array<int, Ui::GroupCount> desired_;
+    int operationalCeiling_;
+
+    int MaximumOp() const
+    {
+        const int complete = std::max(desired_[0] + desired_[1] + desired_[2] +
+            2 * ColumnGap, desired_[3]);
+        return Presentation::MaximumOperationalHeight(h(),
+            SplitterHeight + TabOverhead + ConfigurationHeader, complete,
+            OperationalMinimum, operationalCeiling_);
+    }
+
+    void Layout()
+    {
+        const int op = std::clamp(preferredOpHeight_, OperationalMinimum, MaximumOp());
+        operational_->resize(x(), y(), w(), op);
+        splitter_->resize(x(), y() + op, w(), SplitterHeight);
+        const int tabY = y() + op + SplitterHeight;
+        const int tabH = y() + h() - tabY;
+        tabs_->resize(x(), tabY, w(), tabH);
+        for (int i = 0; i < tabs_->children(); ++i)
+            tabs_->child(i)->resize(x() + TabInset, tabY + TabHeight,
+                w() - 2 * TabInset, tabH - TabOverhead);
+        tabs_->init_sizes();
         init_sizes();
         redraw();
         if (window()) window()->redraw();
@@ -583,7 +644,8 @@ public:
         }
         window_.end();
         window_.resizable(body_);
-        window_.size_range(740, 430);
+        window_.size_range(MinimumWindowWidth, MinimumWindowHeight);
+        body_->OnPageChange(PageChanged, this);
         button_->callback(Toggle, this);
         host_->when(FL_WHEN_ENTER_KEY_ALWAYS);
         port_->when(FL_WHEN_ENTER_KEY_ALWAYS);
@@ -609,6 +671,10 @@ private:
     BodyPane* body_ = nullptr;
     OperationalPane* operational_ = nullptr;
     bool haveSnapshot_ = false, stale_ = false, syncing_ = false;
+    // The transport supports one subscription per connection. Once opted
+    // in, keep collecting even when the Configuration page is selected.
+    bool receiveLog_ = false;
+    std::string logBatch_;
     Ui::Field pendingField_ = Ui::Field::Count;
     std::string notice_;
     Rpr::RecentRows::Time noticeUntil_{};
@@ -784,10 +850,23 @@ private:
         }
         SyncControls();
     }
+    static void PageChanged(Fl_Widget*, void* data) {
+        auto& self = *static_cast<ClientWindow*>(data);
+        if (self.connection_.Active() && self.body_->LogVisible()) self.receiveLog_ = true;
+    }
+    void EndLogSession() {
+        receiveLog_ = false;
+        body_->EndLogSession();
+    }
     static void Tick(void* data) {
         auto& self = *static_cast<ClientWindow*>(data);
         bool updated = false;
-        const bool active = self.connection_.Poll(self.snapshot_, updated);
+        if (self.body_->LogVisible()) self.receiveLog_ = true;
+        const bool active = self.connection_.Poll(self.snapshot_, updated,
+            self.receiveLog_ ? &self.logBatch_ : nullptr);
+        // Process validated text even if the last recv also detected a
+        // disconnect. Never clear the client's display when a peer leaves.
+        if (self.receiveLog_ && !self.logBatch_.empty()) self.body_->AppendLog(self.logBatch_);
         const auto now = Rpr::RecentRows::Clock::now();
         if (active) {
             const bool expired = self.recent_.Expire(now);
@@ -812,6 +891,7 @@ private:
                 self.SyncControls();
             }
         } else {
+            self.EndLogSession();
             self.MarkStale();
             self.SyncControls();
         }
@@ -826,6 +906,7 @@ private:
         auto& self = *static_cast<ClientWindow*>(data);
         Fl::remove_timeout(Tick, data);
         self.MarkStale();
+        self.EndLogSession();
         if (self.connection_.Active()) self.connection_.Stop();
         else if (self.connection_.Start(self.host_->value(), self.port_->value())) Fl::add_timeout(0.0, Tick, data);
         self.SyncControls();
@@ -835,6 +916,7 @@ private:
         auto& self = *static_cast<ClientWindow*>(data);
         Fl::remove_timeout(Tick, data);
         self.connection_.Stop();
+        self.EndLogSession();
         self.window_.hide();
     }
 };
