@@ -63,6 +63,7 @@
     <ClInclude Include="$(ReflexProbeRoot)Remote\Connection.h" />
     <ClInclude Include="$(ReflexProbeRoot)Remote\Snapshot.h" />
     <ClInclude Include="$(ReflexProbeRoot)Remote\Presentation.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Remote\LogPane.h" />
     <ClInclude Include="$(ReflexProbeRoot)Remote\RecentRows.h" />
     <ClInclude Include="$(ReflexProbeRoot)Remote\SettingView.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\ControlDescriptions.h" />
