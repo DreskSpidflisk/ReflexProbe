@@ -1867,6 +1867,10 @@ void CreateControllerControls(HWND window)
         WS_VISIBLE | WS_GROUP | BS_AUTOCHECKBOX, IDC_WORD_WRAP);
     Button_SetCheck(g_app.wordWrap, BST_CHECKED);
 
+    controls.Add(g_app.statusFollow, L"BUTTON", L"Follow",
+        WS_VISIBLE | BS_AUTOCHECKBOX, IDC_STATUS_FOLLOW);
+    Button_SetCheck(g_app.statusFollow, BST_CHECKED);
+
     // Native etched frames are created after the interactive controls so
     // they sit behind the radio buttons in sibling Z order. They are
     // disabled, have no control IDs or group/tab-stop styles, and draw
@@ -2063,6 +2067,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (HIWORD(wParam) == CBN_SELCHANGE)
                 ApplyStatusZoomSelection();
             return 0;
+        case IDC_STATUS_FOLLOW:
+            if (HIWORD(wParam) == BN_CLICKED)
+                SetStatusFollow(Button_GetCheck(g_app.statusFollow) == BST_CHECKED);
+            return 0;
         case IDC_WORD_WRAP:
             if (HIWORD(wParam) == BN_CLICKED) {
                 const bool wordWrap = Button_GetCheck(g_app.wordWrap) == BST_CHECKED;
@@ -2255,6 +2263,7 @@ bool HandleControllerNavigation(HWND window, const MSG& message)
     add(g_app.captureModeChoice);
     add(g_app.clearHistory);
     add(g_app.wordWrap);
+    add(g_app.statusFollow);
     add(g_app.status);
     if (!count) return false;
     size_t current = count;

@@ -70,6 +70,7 @@ void ClearCaptureHistory()
 
     if (g_app.status) {
         SetWindowTextW(g_app.status, L"");
+        SetStatusFollow(true);
         // Restore only the startup banner, applying fresh timestamps to each line.
         // No captured events, session history or Clear marker are replayed.
         ReplayStartupDiagnostics();

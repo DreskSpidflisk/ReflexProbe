@@ -18,6 +18,127 @@ void SetChildFont(HWND child, HFONT font)
         SendMessageW(child, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
 }
 
+namespace {
+
+// All EDIT mutations and user messages run on the Controller UI thread.
+// Ignore programmatic scroll/size messages while restoring this view.
+bool statusUpdating = false;
+
+class StatusUpdateScope {
+public:
+    StatusUpdateScope() : previous_(statusUpdating) { statusUpdating = true; }
+    ~StatusUpdateScope() { statusUpdating = previous_; }
+    StatusUpdateScope(const StatusUpdateScope&) = delete;
+    StatusUpdateScope& operator=(const StatusUpdateScope&) = delete;
+private:
+    bool previous_;
+};
+
+// The paused path temporarily moves the native caret to the append point.
+// Suppress intermediate painting, then invalidate the restored viewport and
+// native scrollbars once. Never make a hidden control visible.
+class StatusRedrawScope {
+public:
+    explicit StatusRedrawScope(HWND edit)
+        : edit_(edit), suspended_(IsWindowVisible(edit) != FALSE)
+    {
+        if (suspended_)
+            SendMessageW(edit_, WM_SETREDRAW, FALSE, 0);
+    }
+    ~StatusRedrawScope()
+    {
+        if (suspended_) {
+            SendMessageW(edit_, WM_SETREDRAW, TRUE, 0);
+            RedrawWindow(edit_, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_FRAME);
+        }
+    }
+    StatusRedrawScope(const StatusRedrawScope&) = delete;
+    StatusRedrawScope& operator=(const StatusRedrawScope&) = delete;
+private:
+    HWND edit_;
+    bool suspended_;
+};
+
+constexpr wchar_t kTrimNotice[] =
+    L"[Earlier log lines discarded to keep the live display rolling.]\r\n";
+constexpr DWORD kTrimNoticeLength = static_cast<DWORD>(_countof(kTrimNotice) - 1);
+
+struct StatusViewport {
+    LRESULT anchor = 0; // first visible character, independent of wrapped rows
+    DWORD selectionStart = 0;
+    DWORD selectionEnd = 0;
+    bool reversedSelection = false;
+    int horizontal = -1;
+};
+
+StatusViewport CaptureStatusViewport(HWND edit)
+{
+    StatusViewport view{};
+    const LRESULT first = SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0);
+    const LRESULT anchor = SendMessageW(edit, EM_LINEINDEX, static_cast<WPARAM>(first), 0);
+    if (anchor >= 0)
+        view.anchor = anchor;
+    SendMessageW(edit, EM_GETSEL, reinterpret_cast<WPARAM>(&view.selectionStart),
+        reinterpret_cast<LPARAM>(&view.selectionEnd));
+
+    // EM_GETSEL reports ordered bounds. When the active caret is at the
+    // lower bound, restore the range in reverse so an upward selection
+    // does not change direction on the next native key/drag event.
+    if (view.selectionStart != view.selectionEnd && GetFocus() == edit) {
+        POINT caret{};
+        if (GetCaretPos(&caret)) {
+            const LRESULT position = SendMessageW(edit, EM_POSFROMCHAR, view.selectionStart, 0);
+            view.reversedSelection = position != -1 &&
+                GET_X_LPARAM(position) == caret.x && GET_Y_LPARAM(position) == caret.y;
+        }
+    }
+
+    if (GetWindowLongPtrW(edit, GWL_STYLE) & WS_HSCROLL) {
+        SCROLLINFO horizontal{sizeof(horizontal), SIF_POS};
+        if (GetScrollInfo(edit, SB_HORZ, &horizontal))
+            view.horizontal = horizontal.nPos;
+    }
+    return view;
+}
+
+void RestoreStatusViewport(HWND edit, const StatusViewport& view)
+{
+    // Restore the selection first, since setting it can move the native
+    // viewport. Then seek back to the retained character, not the caret.
+    SendMessageW(edit, EM_SETSEL,
+        view.reversedSelection ? view.selectionEnd : view.selectionStart,
+        view.reversedSelection ? view.selectionStart : view.selectionEnd);
+    const LRESULT target = SendMessageW(edit, EM_LINEFROMCHAR, static_cast<WPARAM>(view.anchor), 0);
+    const LRESULT first = SendMessageW(edit, EM_GETFIRSTVISIBLELINE, 0, 0);
+    if (target >= 0 && first != target)
+        SendMessageW(edit, EM_LINESCROLL, 0, target - first);
+
+    // Standard EDIT handles its own horizontal scrollbar. The thumb
+    // position message is 16-bit, so only restore representable positions.
+    if (view.horizontal >= 0 && view.horizontal <= 0xffff &&
+        (GetWindowLongPtrW(edit, GWL_STYLE) & WS_HSCROLL)) {
+        SCROLLINFO horizontal{sizeof(horizontal), SIF_POS};
+        if (GetScrollInfo(edit, SB_HORZ, &horizontal) && horizontal.nPos != view.horizontal)
+            SendMessageW(edit, WM_HSCROLL, MAKEWPARAM(SB_THUMBPOSITION, view.horizontal), 0);
+    }
+}
+
+void AdjustStatusViewportForTrim(StatusViewport& view, size_t discarded)
+{
+    if (!discarded)
+        return;
+    const DWORD removed = static_cast<DWORD>(discarded);
+    const auto remapSelection = [removed](DWORD position) {
+        return (position >= removed ? position - removed : 0) + kTrimNoticeLength;
+    };
+    view.selectionStart = remapSelection(view.selectionStart);
+    view.selectionEnd = remapSelection(view.selectionEnd);
+    // When the reader's anchor was evicted, show the existing discard
+    // notice and the oldest surviving text instead of jumping to the end.
+    view.anchor = view.anchor >= static_cast<LRESULT>(removed)
+        ? view.anchor - static_cast<LRESULT>(removed) + kTrimNoticeLength : 0;
+}
+
 void SetStatusCaretToEnd()
 {
     if (!g_app.status)
@@ -26,6 +147,51 @@ void SetStatusCaretToEnd()
     const int textLength = GetWindowTextLengthW(g_app.status);
     SendMessageW(g_app.status, EM_SETSEL,
         static_cast<WPARAM>(textLength), static_cast<LPARAM>(textLength));
+}
+
+void ScrollStatusTail()
+{
+    SetStatusCaretToEnd();
+    if (g_app.status)
+        SendMessageW(g_app.status, EM_SCROLLCARET, 0, 0);
+}
+
+bool StatusAtBottom(HWND edit)
+{
+    SCROLLINFO scroll{sizeof(scroll), SIF_RANGE | SIF_PAGE | SIF_POS};
+    if (!GetScrollInfo(edit, SB_VERT, &scroll))
+        return false;
+    const int64_t pageAdjustment = scroll.nPage ? static_cast<int64_t>(scroll.nPage) - 1 : 0;
+    return scroll.nPos >= static_cast<int64_t>(scroll.nMax) - pageAdjustment;
+}
+
+bool StatusHasSelection(HWND edit)
+{
+    DWORD first = 0, last = 0;
+    SendMessageW(edit, EM_GETSEL, reinterpret_cast<WPARAM>(&first), reinterpret_cast<LPARAM>(&last));
+    return first != last;
+}
+
+LRESULT CallStatusEdit(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+{
+    if (g_app.statusOriginalProc)
+        return CallWindowProcW(g_app.statusOriginalProc, window, message, wParam, lParam);
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
+} // namespace
+
+void SetStatusFollow(bool enabled)
+{
+    if (g_app.statusFollowEnabled != enabled) {
+        g_app.statusFollowEnabled = enabled;
+        if (g_app.statusFollow)
+            Button_SetCheck(g_app.statusFollow, enabled ? BST_CHECKED : BST_UNCHECKED);
+    }
+    if (enabled && g_app.status) {
+        StatusUpdateScope updating;
+        ScrollStatusTail();
+    }
 }
 
 // Keep the existing EDIT log continuously useful in intensive Raw sessions.
@@ -67,7 +233,7 @@ size_t TrimStatusHistory(size_t incomingChars)
     SendMessageW(g_app.status, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(L""));
     SendMessageW(g_app.status, EM_SETSEL, 0, 0);
     SendMessageW(g_app.status, EM_REPLACESEL, FALSE,
-        reinterpret_cast<LPARAM>(L"[Earlier log lines discarded to keep the live display rolling.]\r\n"));
+        reinterpret_cast<LPARAM>(kTrimNotice));
     return removeChars;
 }
 
@@ -76,36 +242,24 @@ static void AppendStatus(const wchar_t* text)
     if (!g_app.status || !text)
         return;
 
-    DWORD selectionStart = 0;
-    DWORD selectionEnd = 0;
-    const bool preserveSelection = GetFocus() == g_app.status;
-    if (preserveSelection) {
-        SendMessageW(g_app.status, EM_GETSEL,
-            reinterpret_cast<WPARAM>(&selectionStart), reinterpret_cast<LPARAM>(&selectionEnd));
+    StatusUpdateScope updating;
+    if (g_app.statusFollowEnabled) {
+        // The ordinary live path has no viewport/selection queries or
+        // redraw suppression. Keep capture and batching unchanged.
+        TrimStatusHistory(wcslen(text));
+        SetStatusCaretToEnd();
+        SendMessageW(g_app.status, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(text));
+        SendMessageW(g_app.status, EM_SCROLLCARET, 0, 0);
+        return;
     }
 
+    StatusViewport view = CaptureStatusViewport(g_app.status);
+    StatusRedrawScope redraw(g_app.status);
     const size_t discarded = TrimStatusHistory(wcslen(text));
-    if (preserveSelection && discarded) {
-        const DWORD removed = static_cast<DWORD>(discarded);
-        selectionStart = selectionStart > removed ? selectionStart - removed : 0;
-        selectionEnd = selectionEnd > removed ? selectionEnd - removed : 0;
-        constexpr DWORD kNoticeLength =
-            static_cast<DWORD>(sizeof(L"[Earlier log lines discarded to keep the live display rolling.]\r\n") /
-                    sizeof(wchar_t) - 1);
-        selectionStart += kNoticeLength;
-        selectionEnd += kNoticeLength;
-    }
-
+    AdjustStatusViewportForTrim(view, discarded);
     SetStatusCaretToEnd();
     SendMessageW(g_app.status, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(text));
-
-    if (preserveSelection) {
-        SendMessageW(g_app.status, EM_SETSEL,
-            static_cast<WPARAM>(selectionStart), static_cast<LPARAM>(selectionEnd));
-    } else {
-        SetStatusCaretToEnd();
-        SendMessageW(g_app.status, EM_SCROLLCARET, 0, 0);
-    }
+    RestoreStatusViewport(g_app.status, view);
 }
 
 void AppendLiveStatus(const wchar_t* text)
@@ -374,10 +528,9 @@ void SetStatusZoom(int percent)
             return;
     }
 
-    // Anchor the view to the first visible character, not a wrapped line number.
-    const LRESULT firstLine = SendMessageW(g_app.status, EM_GETFIRSTVISIBLELINE, 0, 0);
-    const LRESULT anchor = SendMessageW(g_app.status, EM_LINEINDEX,
-        static_cast<WPARAM>(firstLine), 0);
+    StatusUpdateScope updating;
+    const bool follow = g_app.statusFollowEnabled;
+    const StatusViewport view = follow ? StatusViewport{} : CaptureStatusViewport(g_app.status);
     const HFONT previous = g_app.statusZoomFont;
     SetChildFont(g_app.status, newFont ? newFont : DefaultStatusFont());
     g_app.statusZoomFont = newFont;
@@ -385,13 +538,10 @@ void SetStatusZoom(int percent)
     if (previous)
         DeleteObject(previous);
 
-    if (anchor >= 0) {
-        const LRESULT newLine = SendMessageW(g_app.status, EM_LINEFROMCHAR,
-            static_cast<WPARAM>(anchor), 0);
-        const LRESULT visibleLine = SendMessageW(g_app.status, EM_GETFIRSTVISIBLELINE, 0, 0);
-        if (newLine >= 0 && newLine != visibleLine)
-            SendMessageW(g_app.status, EM_LINESCROLL, 0, newLine - visibleLine);
-    }
+    if (follow)
+        ScrollStatusTail();
+    else
+        RestoreStatusViewport(g_app.status, view);
 
     if (g_app.statusZoom)
         SendMessageW(g_app.statusZoom, CB_SETCURSEL,
@@ -512,15 +662,83 @@ void ApplyStatusZoomSelection()
 
 LRESULT CALLBACK StatusEditProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 {
-    if (message == WM_KEYDOWN && wParam == static_cast<WPARAM>('A') &&
-        (GetKeyState(VK_CONTROL) & 0x8000) != 0) {
-        SendMessageW(window, EM_SETSEL, 0, static_cast<LPARAM>(-1));
-        return 0;
+    if (statusUpdating)
+        return CallStatusEdit(window, message, wParam, lParam);
+
+    // Resizing changes wrapped row numbers. Preserve the reader's
+    // character anchor across the native EDIT's layout change.
+    if (message == WM_SIZE && LOWORD(lParam) && HIWORD(lParam)) {
+        StatusUpdateScope updating;
+        const bool follow = g_app.statusFollowEnabled;
+        const StatusViewport view = follow ? StatusViewport{} : CaptureStatusViewport(window);
+        const LRESULT result = CallStatusEdit(window, message, wParam, lParam);
+        if (follow)
+            ScrollStatusTail();
+        else
+            RestoreStatusViewport(window, view);
+        return result;
     }
 
-    if (g_app.statusOriginalProc)
-        return CallWindowProcW(g_app.statusOriginalProc, window, message, wParam, lParam);
-    return DefWindowProcW(window, message, wParam, lParam);
+    if (message == WM_KEYDOWN) {
+        const bool control = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+        if (control && wParam == 'A') {
+            SetStatusFollow(false);
+            SendMessageW(window, EM_SETSEL, 0, static_cast<LPARAM>(-1));
+            return 0;
+        }
+        if (control && !shift && wParam == VK_END) {
+            SetStatusFollow(true);
+            return 0;
+        }
+        switch (wParam) {
+        case VK_LEFT: case VK_RIGHT: case VK_UP: case VK_DOWN:
+        case VK_HOME: case VK_END: case VK_PRIOR: case VK_NEXT:
+            SetStatusFollow(false);
+            break;
+        }
+    }
+
+    bool resumeAtBottom = false;
+    switch (message) {
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
+    case WM_RBUTTONDOWN:
+    case WM_CONTEXTMENU:
+    case WM_MOUSEHWHEEL:
+    case WM_HSCROLL:
+        SetStatusFollow(false);
+        break;
+    case WM_NCLBUTTONDOWN:
+    case WM_NCLBUTTONDBLCLK:
+        // Native scrollbar tracking can pump timer messages before the
+        // original procedure returns. Pause before entering that loop.
+        if (wParam == HTVSCROLL || wParam == HTHSCROLL)
+            SetStatusFollow(false);
+        break;
+    case WM_MOUSEWHEEL:
+        if (!(GET_KEYSTATE_WPARAM(wParam) & MK_CONTROL)) {
+            SetStatusFollow(false);
+            resumeAtBottom = GET_WHEEL_DELTA_WPARAM(wParam) < 0;
+        }
+        break;
+    case WM_VSCROLL:
+        if (LOWORD(wParam) != SB_ENDSCROLL)
+            SetStatusFollow(false);
+        // Never resume in the middle of a thumb drag.
+        switch (LOWORD(wParam)) {
+        case SB_LINEDOWN: case SB_PAGEDOWN: case SB_BOTTOM: case SB_THUMBPOSITION:
+            resumeAtBottom = true;
+            break;
+        }
+        break;
+    }
+
+    const LRESULT result = CallStatusEdit(window, message, wParam, lParam);
+    if (resumeAtBottom && !g_app.statusFollowEnabled &&
+        StatusAtBottom(window) && !StatusHasSelection(window))
+        SetStatusFollow(true);
+    return result;
 }
 
 void RecreateStatusControl(bool wordWrap)
@@ -528,11 +746,11 @@ void RecreateStatusControl(bool wordWrap)
     if (!g_app.window)
         return;
 
+    StatusUpdateScope updating;
     wchar_t* savedText = nullptr;
     int savedLength = 0;
-    DWORD selectionStart = 0;
-    DWORD selectionEnd = 0;
-    int firstVisibleLine = 0;
+    StatusViewport savedView{};
+    const bool follow = g_app.statusFollowEnabled;
 
     if (g_app.status) {
         savedLength = GetWindowTextLengthW(g_app.status);
@@ -543,9 +761,8 @@ void RecreateStatusControl(bool wordWrap)
                 GetWindowTextW(g_app.status, savedText, savedLength + 1);
         }
 
-        SendMessageW(g_app.status, EM_GETSEL,
-            reinterpret_cast<WPARAM>(&selectionStart), reinterpret_cast<LPARAM>(&selectionEnd));
-        firstVisibleLine = static_cast<int>(SendMessageW(g_app.status, EM_GETFIRSTVISIBLELINE, 0, 0));
+        if (!follow)
+            savedView = CaptureStatusViewport(g_app.status);
 
         if (g_app.statusOriginalProc) {
             SetWindowLongPtrW(g_app.status, GWLP_WNDPROC,
@@ -574,19 +791,19 @@ void RecreateStatusControl(bool wordWrap)
     g_app.statusOriginalProc = reinterpret_cast<WNDPROC>(
         SetWindowLongPtrW(g_app.status, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&StatusEditProc)));
 
-    if (savedText) {
-        SetWindowTextW(g_app.status, savedText);
-        SendMessageW(g_app.status, EM_SETSEL,
-            static_cast<WPARAM>(selectionStart), static_cast<LPARAM>(selectionEnd));
-        const int currentFirstLine = static_cast<int>(SendMessageW(g_app.status, EM_GETFIRSTVISIBLELINE, 0, 0));
-        SendMessageW(g_app.status, EM_LINESCROLL, 0,
-            static_cast<LPARAM>(firstVisibleLine - currentFirstLine));
-        HeapFree(GetProcessHeap(), 0, savedText);
-    }
-
+    // Give the recreated EDIT its real client dimensions before restoring
+    // the text and resolving a character anchor to its new wrapped line.
     RECT client{};
     GetClientRect(g_app.window, &client);
     LayoutControls(client.right - client.left, client.bottom - client.top);
+    if (savedText) {
+        SetWindowTextW(g_app.status, savedText);
+        HeapFree(GetProcessHeap(), 0, savedText);
+        if (follow)
+            ScrollStatusTail();
+        else
+            RestoreStatusViewport(g_app.status, savedView);
+    }
 }
 
 } // namespace ReflexProbeController

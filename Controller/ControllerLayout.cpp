@@ -223,16 +223,22 @@ struct CaptureToolbarMetrics {
     int captureLabelWidth;
     int captureChoiceWidth;
     int wrapWidth;
+    int followWidth;
 
     int LeftWidth() const
     {
         return headingWidth + kPolicyGap + kInventoryWidth + kCaptureGap + zoomWidth;
     }
 
-    int RightWidth() const
+    int CaptureControlsWidth() const
     {
         return captureLabelWidth + kCaptureLabelGap + captureChoiceWidth +
             kCaptureGap + kClearWidth + kCaptureGap + wrapWidth;
+    }
+
+    int RightWidth() const
+    {
+        return CaptureControlsWidth() + kCaptureGap + followWidth;
     }
 };
 
@@ -243,14 +249,15 @@ CaptureToolbarMetrics MeasureCaptureToolbar(const AppState& ui)
         StatusZoomWidth(ui),
         MeasurePlainLabelWidth(ui.captureModeLabel),
         CaptureModeChoiceWidth(ui),
-        MeasureInlineCheckboxWidth(ui.wordWrap)
+        MeasureInlineCheckboxWidth(ui.wordWrap),
+        MeasureInlineCheckboxWidth(ui.statusFollow)
     };
 }
 
 int MinimumStatusHeaderWidth(const AppState& ui)
 {
     // WM_GETMINMAXINFO can arrive before WM_CREATE has all its controls.
-    if (!ui.statusZoom || !ui.wordWrap)
+    if (!ui.statusZoom || !ui.wordWrap || !ui.statusFollow)
         return 0;
     const auto toolbar = MeasureCaptureToolbar(ui);
     return 2 * kMargin + toolbar.LeftWidth() + kCaptureGap + toolbar.RightWidth();
@@ -445,7 +452,7 @@ void LayoutRuntime(const AppState& ui, int top, int right, const CaptureToolbarM
     // Preserve the established acquisition area: the two stacked buttons
     // occupy the right half of the reserved horizontal space.
     constexpr int minWidth = 2 * kMinAcquisitionButtonWidth + kAcquisitionGap;
-    const int rightColumnWidth = toolbar.RightWidth();
+    const int rightColumnWidth = toolbar.CaptureControlsWidth();
     const int acquisitionWidth = rightColumnWidth >= minWidth ? rightColumnWidth : minWidth;
     const int leftHalfWidth = (acquisitionWidth - kAcquisitionGap) / 2;
     const int buttonX = right - acquisitionWidth + leftHalfWidth + kAcquisitionGap;
@@ -481,7 +488,8 @@ void LayoutCaptureToolbar(const AppState& ui, int top, int right,
         Place(ui.statusZoom, zoomX, top - 3, toolbar.zoomWidth,
             StatusZoomDropdownHeight(ui.statusZoom));
 
-    const int wrapX = right - toolbar.wrapWidth;
+    const int followX = right - toolbar.followWidth;
+    const int wrapX = followX - kCaptureGap - toolbar.wrapWidth;
     const int clearX = wrapX - kCaptureGap - kClearWidth;
     const int captureX = clearX - kCaptureGap - toolbar.captureChoiceWidth;
     const int captureLabelX = captureX - kCaptureLabelGap - toolbar.captureLabelWidth;
@@ -489,6 +497,7 @@ void LayoutCaptureToolbar(const AppState& ui, int top, int right,
     Place(ui.captureModeChoice, captureX, top - 3, toolbar.captureChoiceWidth, 120);
     Place(ui.clearHistory, clearX, top - 3, kClearWidth, 24);
     Place(ui.wordWrap, wrapX, top - 2, toolbar.wrapWidth, kCheckboxHeight);
+    Place(ui.statusFollow, followX, top - 2, toolbar.followWidth, kCheckboxHeight);
 }
 
 // The entire remaining client area is reserved for diagnostics. The current

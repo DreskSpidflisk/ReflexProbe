@@ -71,7 +71,8 @@ enum ControlId : int {
     IDC_FG_SYNTHETIC_INPUTS,
     IDC_STATUS_ZOOM,
     IDC_LISTENING_MODE,
-    IDC_REMOTE_ACTION
+    IDC_REMOTE_ACTION,
+    IDC_STATUS_FOLLOW
 };
 
 struct FgPolicy {
@@ -243,6 +244,7 @@ struct AppState {
     HWND captureModeChoice = nullptr;
     HWND clearHistory = nullptr;
     HWND wordWrap = nullptr;
+    HWND statusFollow = nullptr;
     HWND statusZoom = nullptr;
     HWND status = nullptr;
     WNDPROC statusOriginalProc = nullptr;
@@ -250,6 +252,7 @@ struct AppState {
     HANDLE statusFontResource = nullptr;
     int statusZoomPercent = 100;
     int statusWheelRemainder = 0;
+    bool statusFollowEnabled = true;
 
     HANDLE process = nullptr;
     DWORD processId = 0;
@@ -349,6 +352,7 @@ void AppendStatusLine(const wchar_t* text);
 void RecreateStatusControl(bool wordWrap);
 bool HandleStatusZoomWheel(WPARAM wParam, LPARAM lParam);
 void ApplyStatusZoomSelection();
+void SetStatusFollow(bool enabled);
 void InitializeStatusFont();
 void ReleaseStatusFont();
 void ShowStatusFontLicense();
