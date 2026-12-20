@@ -5,36 +5,135 @@
 #include <FL/Fl_Check_Button.H>
 #include <FL/Fl_Choice.H>
 #include <FL/Fl_Group.H>
+#include <FL/Fl_Scrollbar.H>
 #include <FL/Fl_Text_Buffer.H>
 #include <FL/Fl_Text_Display.H>
 #include <algorithm>
-#include <limits>
 #include <string>
+#include <vector>
 
 namespace Rpr {
 
-// Native read-only text view. Follow new text only while the reader is
-// already at the end and is not selecting text or manipulating a scrollbar.
+// FLTK draws and selects the original UTF-8 text. Keep its visual row
+// positions exact instead of using its approximate wrapped-line counter
+// for long buffers. An explicit pixel wrap margin also prevents a full
+// history remeasure on every redraw.
 class LogDisplay : public Fl_Text_Display {
 public:
     using ZoomCallback = void (*)(void*, int);
+    using FollowCallback = void (*)(void*, bool);
 
-    LogDisplay(int X, int Y, int W, int H, ZoomCallback zoom, void* context)
-        : Fl_Text_Display(X, Y, W, H), zoom_(zoom), context_(context) {}
-
-    bool FollowingTail() const
+    LogDisplay(int X, int Y, int W, int H, int fontSize,
+        ZoomCallback zoom, FollowCallback follow, void* context)
+        : Fl_Text_Display(X, Y, W, H), zoom_(zoom), followChanged_(follow), context_(context)
     {
-        if (held_ || buffer()->selected()) return false;
-        if (!buffer()->length()) return true;
-        // FLTK schedules scroll requests for the next draw. In particular,
-        // a hidden tab can have a pending tail scroll across many appends.
-        if (mTopLineNumHint != mTopLineNum)
-            return mTopLineNumHint >= std::max(1, mNBufferLines + 2 - mNVisibleLines);
-        const int end = buffer()->length();
-        return mLastChar >= end - (buffer()->byte_at(end - 1) == '\n' ? 1 : 0);
+        buffer_.canUndo(0);
+        buffer(buffer_);
+        textfont(FL_COURIER);
+        textsize(fontSize);
+        // The log owns all text mutations (append, prefix eviction, clear).
+        // FLTK's ordinary modify callback guesses wrap counts and even
+        // recalculates them on selection-only changes. Keep native drawing,
+        // navigation and selection, but supply exact line starts ourselves.
+        buffer_.remove_modify_callback(buffer_modified_cb, this);
+        buffer_.remove_predelete_callback(buffer_predelete_cb, this);
+        buffer_.add_modify_callback(SelectionChanged, this);
+        mVScrollBar->callback(VerticalScroll, this);
+        EnsureIndex();
+        ApplyViewport();
     }
 
-    void ScrollTail() { scroll((std::numeric_limits<int>::max)(), scroll_col()); }
+    ~LogDisplay() override
+    {
+        buffer_.remove_modify_callback(SelectionChanged, this);
+        // The native callbacks were removed above. Disassociate before our
+        // member buffer is destroyed and the base destructor runs.
+        mBuffer = nullptr;
+    }
+
+    void Append(const std::string& text)
+    {
+        if (text.empty()) return;
+        CaptureScrollRequest();
+        EnsureIndex();
+
+        // Poll supplies bounded batches, much smaller than HistoryLimit.
+        const int bytes = static_cast<int>(text.size());
+        const int length = buffer_.length();
+        if (length > HistoryLimit - bytes) {
+            int cut = std::min(length, std::max(TrimBytes, length - (HistoryLimit - bytes)));
+            while (cut < length && (static_cast<unsigned char>(buffer_.byte_at(cut)) & 0xc0) == 0x80)
+                ++cut;
+            const int lineEnd = buffer_.line_end(cut);
+            cut = lineEnd < length ? lineEnd + 1 : cut;
+            const bool completeLine = cut == length || buffer_.byte_at(cut - 1) == '\n';
+            buffer_.remove(0, cut);
+            // Preserve the first visible byte, cursor and selection drag
+            // anchor as long as their text survives the eviction.
+            anchor_ = std::max(0, anchor_ - cut);
+            mCursorPos = std::max(0, mCursorPos - cut);
+            dragPos = std::max(0, dragPos - cut);
+            if (completeLine) {
+                rows_.erase(rows_.begin(), std::lower_bound(rows_.begin(), rows_.end(), cut));
+                for (auto& row : rows_) row -= cut;
+                if (rows_.empty()) rows_.push_back(0);
+            } else {
+                rows_.clear();
+                IndexFrom(0);
+            }
+        }
+        // Only the last unfinished physical line can reflow when new
+        // text arrives; finished lines and their visual rows are immutable.
+        const int start = buffer_.line_start(buffer_.length());
+        buffer_.append(text.c_str(), bytes);
+        IndexFrom(start);
+        mCursorPreferredXPos = -1;
+        ResetDamageRanges();
+        ApplyViewport();
+        display_needs_recalc();
+    }
+
+    void Clear()
+    {
+        buffer_.text("");
+        rows_.assign(1, 0);
+        anchor_ = mCursorPos = dragPos = 0;
+        mHorizOffset = mHorizOffsetHint = 0;
+        display_insert_position_hint = 0;
+        mTopLineNumHint = mTopLineNum;
+        ResetDamageRanges();
+        SetFollow(true);
+        ApplyViewport();
+    }
+
+    void SetZoom(int size)
+    {
+        if (size == textsize()) return;
+        CaptureScrollRequest();
+        textsize(size);
+        if (wrap_) indexDirty_ = true;
+        display_needs_recalc();
+    }
+
+    void SetWrap(bool enabled)
+    {
+        if (wrap_ == enabled) return;
+        CaptureScrollRequest();
+        wrap_ = enabled;
+        indexDirty_ = true;
+        display_needs_recalc();
+    }
+
+    void SetFollow(bool follow)
+    {
+        CaptureScrollRequest();
+        if (follow) {
+            buffer_.unselect();
+            display_insert_position_hint = 0;
+        }
+        ChangeFollow(follow);
+        display_needs_recalc();
+    }
 
     int handle(int event) override
     {
@@ -43,15 +142,150 @@ public:
             if (delta) zoom_(context_, delta < 0 ? 1 : -1);
             return 1;
         }
-        if (event == FL_PUSH && Fl::event_button() == FL_LEFT_MOUSE) held_ = true;
-        if (event == FL_RELEASE || event == FL_HIDE || event == FL_UNFOCUS) held_ = false;
+        if (event == FL_KEYBOARD && (Fl::event_state() & FL_CTRL) &&
+            Fl::event_key() == FL_End) {
+            SetFollow(true);
+            return 1;
+        }
+        // Let native scrollbar callbacks distinguish navigation from
+        // selection. Clicking/dragging in the text always pauses follow.
+        if ((event == FL_PUSH &&
+                (Fl::event_button() == FL_LEFT_MOUSE || Fl::event_button() == FL_RIGHT_MOUSE) &&
+                Fl::event_inside(text_area.x, text_area.y, text_area.w, text_area.h)) ||
+            (event == FL_KEYBOARD && (Fl::event_state() & (FL_CTRL | FL_COMMAND)) &&
+                Fl::event_key() == 'a'))
+            ChangeFollow(false);
         return Fl_Text_Display::handle(event);
     }
 
+    void recalc_display() override
+    {
+        CaptureScrollRequest();
+        EnsureIndex();
+        ApplyViewport();
+
+        // Native recalculation still owns geometry. A read-only log never
+        // needs to jump to an old insertion cursor (e.g. after Copy);
+        // selection autoscroll uses the separate scroll request above.
+        // The fixed margin prevents FLTK's approximate all-buffer count.
+        display_insert_position_hint = 0;
+        Fl_Text_Display::recalc_display();
+        ApplyViewport();
+        mVScrollBar->value(mTopLineNum, VisibleRows(), 1, RowCount());
+        update_h_scrollbar();
+    }
+
 private:
+    static constexpr int HistoryLimit = 2 * 1024 * 1024;
+    static constexpr int TrimBytes = HistoryLimit / 4;
+    Fl_Text_Buffer buffer_;
+    std::vector<int> rows_{0};
+    // Byte position of the paused viewport, not a line-number hint that
+    // changes meaning after old text is trimmed or the window reflows.
+    int anchor_ = 0;
+    bool wrap_ = true, indexDirty_ = true, follow_ = true;
     ZoomCallback zoom_;
+    FollowCallback followChanged_;
     void* context_;
-    bool held_ = false;
+
+    int RowCount() const { return static_cast<int>(rows_.size()); }
+    int VisibleRows() const { return std::max(1, mNVisibleLines); }
+    int BottomRow() const { return std::max(1, RowCount() - VisibleRows() + 1); }
+
+    int RowAt(int byte) const
+    {
+        return static_cast<int>(std::upper_bound(rows_.begin(), rows_.end(), byte) - rows_.begin());
+    }
+
+    void ChangeFollow(bool follow)
+    {
+        if (follow_ == follow) return;
+        follow_ = follow;
+        followChanged_(context_, follow);
+    }
+
+    void CaptureScrollRequest()
+    {
+        // The native selection drag timer uses scroll() (a deferred hint),
+        // not the vertical scrollbar callback. Consume it before a trim
+        // or reflow so it cannot refer to a different part of history.
+        if (mTopLineNumHint != mTopLineNum) {
+            anchor_ = rows_[std::clamp(mTopLineNumHint, 1, BottomRow()) - 1];
+            mTopLineNumHint = mTopLineNum;
+        }
+    }
+
+    void ResetDamageRanges()
+    {
+        damage_range1_start = damage_range1_end = -1;
+        damage_range2_start = damage_range2_end = -1;
+    }
+
+    void EnsureIndex()
+    {
+        // The pinned FLTK 1.4 display has three-pixel left/right margins.
+        // Reserve the vertical scrollbar even when the log is very short
+        // so its appearance cannot change the wrap geometry.
+        const int margin = wrap_ ? std::max(1, w() - Fl::box_dw(box()) -
+            scrollbar_width() - 7) : 0;
+        if (!indexDirty_ && mWrapMarginPix == margin && mContinuousWrap == int(wrap_)) return;
+        mContinuousWrap = wrap_;
+        mWrapMarginPix = margin;
+        rows_.clear();
+        IndexFrom(0);
+        indexDirty_ = false;
+        ResetDamageRanges();
+    }
+
+    void IndexFrom(int start)
+    {
+        rows_.erase(std::lower_bound(rows_.begin(), rows_.end(), start), rows_.end());
+        rows_.push_back(start);
+        const int length = buffer_.length();
+        for (int pos = start; pos < length;) {
+            int end = 0, next = 0;
+            // Same native wrap measurement used to draw each visual row,
+            // but never the approximate large-buffer count_lines().
+            find_line_end(pos, true, &end, &next);
+            if (next <= pos) next = buffer_.next_char(pos);
+            next = std::min(next, length);
+            if (next == length && buffer_.byte_at(length - 1) != '\n') break;
+            rows_.push_back(next);
+            pos = next;
+        }
+    }
+
+    void ApplyViewport()
+    {
+        mNBufferLines = RowCount() - 1;
+        mTopLineNum = follow_ ? BottomRow() : std::clamp(RowAt(anchor_), 1, BottomRow());
+        mFirstChar = rows_[mTopLineNum - 1];
+        anchor_ = mFirstChar;
+        for (int i = 0; i < mNVisibleLines; ++i) {
+            const int row = mTopLineNum - 1 + i;
+            mLineStarts[i] = row < RowCount() ? rows_[row] : -1;
+        }
+        calc_last_char();
+        mTopLineNumHint = mTopLineNum;
+    }
+
+    static void VerticalScroll(Fl_Widget* widget, void* data)
+    {
+        auto& self = *static_cast<LogDisplay*>(data);
+        const int row = std::clamp(static_cast<Fl_Scrollbar*>(widget)->value(), 1, self.BottomRow());
+        self.anchor_ = self.rows_[row - 1];
+        self.ChangeFollow(row == self.BottomRow() && !self.buffer_.selected());
+        self.ApplyViewport();
+        self.display_needs_recalc();
+    }
+
+    static void SelectionChanged(int pos, int inserted, int deleted, int restyled,
+        const char*, void* data)
+    {
+        auto& self = *static_cast<LogDisplay*>(data);
+        if (!inserted && !deleted && restyled)
+            self.redisplay_range(pos, std::min(self.buffer_.length(), pos + restyled));
+    }
 };
 
 // One display history for the client process, independent of connection,
@@ -77,33 +311,25 @@ public:
         wrap_ = new Fl_Check_Button(X, Y, 108, ToolbarHeight, "Word Wrap");
         wrap_->value(1);
         wrap_->callback(WrapChanged, this);
+        follow_ = new Fl_Check_Button(X, Y, 82, ToolbarHeight, "Follow");
+        follow_->value(1);
+        follow_->callback(FollowChanged, this);
+        follow_->tooltip("Follow new text (Ctrl+End). Scroll up or select text to pause.");
         display_ = new LogDisplay(X, Y + ToolbarHeight + Gap, W,
-            H - ToolbarHeight - Gap, WheelZoom, this);
-        buffer_.canUndo(0);
-        display_->buffer(buffer_);
-        display_->textfont(FL_COURIER);
-        display_->textsize(BaseFontSize);
-        display_->wrap_mode(Fl_Text_Display::WRAP_AT_BOUNDS, 0);
+            H - ToolbarHeight - Gap, BaseFontSize, WheelZoom, SyncFollow, this);
         end();
         resizable(nullptr);
         resize(X, Y, W, H);
     }
 
-    ~LogPane() override
-    {
-        // Fl_Group owns the display and destroys it after our members.
-        display_->buffer(nullptr);
-    }
-
     void resize(int X, int Y, int W, int H) override
     {
-        const bool follow = display_->FollowingTail();
         Fl_Widget::resize(X, Y, W, H);
         zoom_->resize(X, Y, 76, ToolbarHeight);
         clear_->resize(X + 76 + Gap, Y, 62, ToolbarHeight);
         wrap_->resize(X + 76 + Gap + 62 + Gap, Y, 108, ToolbarHeight);
+        follow_->resize(X + 76 + Gap + 62 + Gap + 108 + Gap, Y, 82, ToolbarHeight);
         display_->resize(X, Y + ToolbarHeight + Gap, W, H - ToolbarHeight - Gap);
-        if (follow) display_->ScrollTail();
         init_sizes();
         redraw();
     }
@@ -119,62 +345,33 @@ public:
             pendingCR_ = ch == '\r';
             if (!pendingCR_) normalized_ += ch;
         }
-        AppendDisplay(normalized_);
+        display_->Append(normalized_);
     }
 
     void EndSession()
     {
         // A literal trailing CR must not join text from the next peer.
-        if (pendingCR_) AppendDisplay("\r");
+        if (pendingCR_) display_->Append("\r");
         pendingCR_ = false;
     }
 
 private:
     static constexpr int ToolbarHeight = 26, Gap = 8;
     static constexpr int BaseFontSize = 13, MinZoom = 70, MaxZoom = 200, ZoomStep = 10;
-    // FLTK's wrapped display can remeasure the entire buffer during a
-    // redraw. Bound both memory and that work, trimming in coarse chunks.
-    static constexpr int HistoryLimit = 2 * 1024 * 1024;
-    static constexpr int TrimBytes = HistoryLimit / 4;
-
-    Fl_Text_Buffer buffer_;
     LogDisplay* display_ = nullptr;
     Fl_Choice* zoom_ = nullptr;
     Fl_Button* clear_ = nullptr;
     Fl_Check_Button* wrap_ = nullptr;
+    Fl_Check_Button* follow_ = nullptr;
     std::string normalized_;
     bool pendingCR_ = false;
-
-    void AppendDisplay(const std::string& text)
-    {
-        if (text.empty()) return;
-        const bool follow = display_->FollowingTail();
-        // Connection::Poll supplies bounded batches, much smaller than
-        // HistoryLimit. Remove oldest text first; never split UTF-8.
-        const int bytes = static_cast<int>(text.size());
-        const int length = buffer_.length();
-        if (length > HistoryLimit - bytes) {
-            int cut = std::min(length, std::max(TrimBytes, length - (HistoryLimit - bytes)));
-            while (cut < length && (static_cast<unsigned char>(buffer_.byte_at(cut)) & 0xc0) == 0x80)
-                ++cut;
-            // Prefer the next complete line, unless a single long line
-            // would cause us to discard the entire remaining history.
-            const int lineEnd = buffer_.line_end(cut);
-            buffer_.remove(0, lineEnd < length ? lineEnd + 1 : cut);
-        }
-        buffer_.append(text.c_str(), bytes);
-        if (follow) display_->ScrollTail();
-    }
 
     void SetZoom(int index)
     {
         index = std::clamp(index, 0, (MaxZoom - MinZoom) / ZoomStep);
         const int size = (BaseFontSize * (MinZoom + index * ZoomStep) + 50) / 100;
         zoom_->value(index);
-        const bool follow = display_->FollowingTail();
-        display_->textsize(size);
-        display_->display_needs_recalc();
-        if (follow) display_->ScrollTail();
+        display_->SetZoom(size);
     }
 
     static void ZoomChanged(Fl_Widget*, void* data)
@@ -192,18 +389,25 @@ private:
     static void WrapChanged(Fl_Widget*, void* data)
     {
         auto& self = *static_cast<LogPane*>(data);
-        const bool follow = self.display_->FollowingTail();
-        self.display_->wrap_mode(self.wrap_->value() ? Fl_Text_Display::WRAP_AT_BOUNDS :
-            Fl_Text_Display::WRAP_NONE, 0);
-        if (follow) self.display_->ScrollTail();
+        self.display_->SetWrap(self.wrap_->value() != 0);
+    }
+
+    static void FollowChanged(Fl_Widget*, void* data)
+    {
+        auto& self = *static_cast<LogPane*>(data);
+        self.display_->SetFollow(self.follow_->value() != 0);
+    }
+
+    static void SyncFollow(void* data, bool follow)
+    {
+        static_cast<LogPane*>(data)->follow_->value(follow);
     }
 
     static void Clear(Fl_Widget*, void* data)
     {
         auto& self = *static_cast<LogPane*>(data);
         self.pendingCR_ = false;
-        self.buffer_.text("");
-        self.display_->scroll(1, 0);
+        self.display_->Clear();
     }
 };
 
