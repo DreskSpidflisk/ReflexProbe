@@ -308,10 +308,10 @@ public:
         clear_ = new Fl_Button(X, Y, 62, ToolbarHeight, "Clear");
         clear_->tooltip("Clear this client's log history only");
         clear_->callback(Clear, this);
-        wrap_ = new Fl_Check_Button(X, Y, 108, ToolbarHeight, "Word Wrap");
+        wrap_ = new Fl_Check_Button(X, Y, 1, ToolbarHeight, "Word Wrap");
         wrap_->value(1);
         wrap_->callback(WrapChanged, this);
-        follow_ = new Fl_Check_Button(X, Y, 82, ToolbarHeight, "Follow");
+        follow_ = new Fl_Check_Button(X, Y, 1, ToolbarHeight, "Follow");
         follow_->value(1);
         follow_->callback(FollowChanged, this);
         follow_->tooltip("Follow new text (Ctrl+End). Scroll up or select text to pause.");
@@ -325,10 +325,15 @@ public:
     void resize(int X, int Y, int W, int H) override
     {
         Fl_Widget::resize(X, Y, W, H);
-        zoom_->resize(X, Y, 76, ToolbarHeight);
-        clear_->resize(X + 76 + Gap, Y, 62, ToolbarHeight);
-        wrap_->resize(X + 76 + Gap + 62 + Gap, Y, 108, ToolbarHeight);
-        follow_->resize(X + 76 + Gap + 62 + Gap + 108 + Gap, Y, 82, ToolbarHeight);
+        int nextX = X;
+        auto place = [&](Fl_Widget* widget, int width) {
+            widget->resize(nextX, Y, width, ToolbarHeight);
+            nextX += width + Gap;
+        };
+        place(zoom_, 76);
+        place(clear_, 62);
+        place(wrap_, CheckWidth(*wrap_));
+        place(follow_, CheckWidth(*follow_));
         display_->resize(X, Y + ToolbarHeight + Gap, W, H - ToolbarHeight - Gap);
         init_sizes();
         redraw();
@@ -365,6 +370,17 @@ private:
     Fl_Check_Button* follow_ = nullptr;
     std::string normalized_;
     bool pendingCR_ = false;
+
+    // Fl_Check_Button (via Fl_Light_Button) uses a label-size indicator
+    // followed by the caption. Measure the actual font instead of leaving
+    // a fixed, mostly empty rectangle between adjacent controls.
+    static int CheckWidth(const Fl_Check_Button& button)
+    {
+        int width = 0, height = 0;
+        button.measure_label(width, height);
+        return width + std::min<int>(button.labelsize(), 25) +
+            2 * Fl::box_dx(button.box()) + 6;
+    }
 
     void SetZoom(int index)
     {
