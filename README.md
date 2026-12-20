@@ -43,7 +43,10 @@ available from source; no prebuilt Linux client is provided in v1.2.0.
 TCP is unencrypted; local approval is not cryptographic authentication.
 Network security is the operator's responsibility. Target selection and
 acquisition remain local. The v5 development transport adds heartbeat
-and opt-in live log delivery; graphical log viewing is deferred.
+and opt-in live log delivery. The native client's Log tab subscribes to
+new text and retains bounded local history across connections; Clear,
+zoom and Word Wrap affect only the client. The new graphical view awaits
+maintainer build and runtime validation.
 The v1.2.0 release binaries use remote protocol v4; build matching
 Controller and Remote binaries for v5.
 

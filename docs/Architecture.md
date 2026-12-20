@@ -32,7 +32,9 @@ changes. Configuration snapshots, heartbeat and opt-in chronological
 log messages share a connection but remain distinct message types.
 Live text is converted once into a bounded shared queue only when a
 peer subscribes; per-peer cursors prevent slow consumers from blocking
-the controller. Release v1.2.0 uses Remote v4; v5 requires matching
+the controller. The client consumes live text in its existing poll,
+with a connection-scoped opt-in and a separate bounded FLTK log buffer.
+Release v1.2.0 uses Remote v4; v5 requires matching
 controller/client builds. See [Remote development](../Remote/Development.md) for resource
 constraints, validation history and outstanding work, and
 [Remote protocol](../Remote/Protocol.md) for the wire contract.
@@ -83,7 +85,7 @@ Resolver discovery must allow late module loading: SL1 may load its interposer a
 
 - Status font zoom is controller-local and session-only. Ctrl+wheel over the log adjusts the embedded Go Mono font; the percentage dropdown selects 70%–200%, including 100% to reset to the default. The font and its license are embedded resources, privately registered and released with the controller. Zoom does not change capture data, timing policies, or the injected DLL.
 
-## Diagnostic UI follow-up (design notes, not implemented)
+## Diagnostic UI follow-up
 
 - Preserve the existing native controls, resizable window, and current Log behavior. The December 17 layout branch was locally built and tested by the maintainer, including resizing, dropdowns, capture mode, Clear, zoom, word wrap and Watch availability.
 - The diagnostic content region is already isolated from the configuration groups in `LayoutDiagnosticContent`. Introduce tab/page creation, visibility, focus and keyboard navigation when the second page exists, rather than creating an empty tab framework now. The Log EDIT remains the owner of its bounded display text and selection; changing pages must not clear that text.
@@ -91,7 +93,7 @@ Resolver discovery must allow late module loading: SL1 may load its interposer a
 - Keep configuration descriptions separate from diagnostic data. A future FG Inputs view should display structured current observations independent of the visible page and distinguish unknown/unobserved, unavailable, game-provided and synthetic states only where supported by the available evidence. Local and remote viewers should agree on the meaning of these states; do not infer input availability from a formatted log or a synthetic-mode label.
 - Keep capture mode, diagnostic page selection and text presentation independent. Zoom and word wrap are log presentation preferences, not capture policies. Current Clear behavior resets idle capture history and restores the startup banner; it must not acquire a different meaning merely because a different page is visible.
 - `AppendLiveStatus` is the formatted-diagnostic boundary for newly emitted text, including Raw Debug batches. Local replay and trimming bypass it. The v5 transport forwards the emitted text only to subscribed approved peers, independently of the local presentation and without scraping the EDIT, replaying history or retaining unbounded text. The configuration-only snapshot still excludes target paths, arguments and process IDs; the emitted diagnostic text may contain identifying information.
-- The transport branch does not alter the DLL IPC, instrumentation or runtime dependencies. Defer the Remote and local diagnostic UI pages and actual FG input state collection to later work.
+- The transport and client Log branches do not alter the DLL IPC, instrumentation or runtime dependencies. Remote now has native Configuration and Log tabs below its operational region; `Remote/LogPane.h` owns the local buffer and toolbar, while `ClientWindow` owns connection-scoped subscription state. The client keeps history across connection changes, independently of the controller. The local Controller diagnostic pages and actual FG input state collection remain later work.
 
 ## DXGI Presentation experiment
 

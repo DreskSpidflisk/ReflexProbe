@@ -104,7 +104,8 @@ Version 5 retains both payload layouts and adds heartbeat and live log messages.
   subscriber independently; the local log carries on. The configuration
   snapshot still excludes paths/arguments/PIDs; subscribed diagnostic
   text is the same text already emitted locally.
-- The current FLTK window retains its configuration-only behavior.
+- The initial transport-only FLTK window retained its configuration-only
+  behavior; the subsequent Log page uses the existing native connection API.
   `Connection::Poll` supports a caller-owned string for the bounded live
   batch; the inspector can opt in with `--live-log`. Capture mode, log
   subscription and the future structured FG input status are independent.
@@ -441,9 +442,10 @@ permission/edit regression matrix or a dependency audit.
 
 ## Deferred scope
 
-Graphical live log viewing and structured FG Inputs remain later work.
-No new graphics observation, capture instrumentation or DLL IPC changes
-belong to the transport branch. Local presentation controls remain local.
+Graphical live log viewing is implemented in the client-only follow-up
+below. Structured FG Inputs remain later work. Neither the log transport
+nor its presentation adds graphics observation, capture
+instrumentation or DLL IPC changes. Local presentation controls remain local.
 FG input state will be a separately replaceable observation, not text
 history or an expansion of the configuration snapshot. Target selection/acquisition, peer management from the
 client, hotkeys, local presentation preferences, automatic reconnection,
@@ -503,3 +505,48 @@ Retain the following checklist for future regression testing:
   length, invalid direction, duplicate ping, version and UTF-8 rejection.
 - Performance is not measured yet. The bounded host work and absence of
   new game-process work are source-level design properties.
+
+
+## December 19, 2026: Native client Log page
+
+The client-only follow-up places Configuration and Log in a native FLTK
+tab group below the existing operational pane and splitter. Configuration
+panel layout, editing, availability and stale-state behavior are retained.
+The reusable `Remote/LogPane.h` owns its native read-only display, buffer,
+local toolbar and bounded history. `ClientWindow` latches the subscription
+for the current connection and supplies a reusable text batch to the
+existing 50 ms poll. No additional network timer, protocol message,
+controller/DLL code, runtime dependency or synchronization path is added.
+
+History is retained until Clear, bounded trimming or process exit.
+The 2 MiB UTF-8 cap (not an estimate of total process memory) and coarse
+prefix removal limit the work of FLTK's wrapped-text layout. Undo is off.
+CRLF is normalized to LF, including across batches. Native selection and
+copy are available; the view requests tail scrolling only when already
+at the end and not selecting text or holding the pointer. No synthetic
+diagnostic lines or connection separators are inserted.
+
+Source review only; the maintainer owns compilation and runtime testing.
+Suggested focused checks:
+
+- Build the Windows and/or Linux client with the existing FLTK 1.4.5
+  toolchain. The existing v5 controller is sufficient.
+- Stay on Configuration through approval; switch to Log and produce a
+  new diagnostic. No earlier history should be replayed. Check both
+  read-only and read-write sessions, including configuration edits.
+- Switch back to Configuration and produce more text, then revisit Log.
+  Check chronological accumulation, disconnect/reconnect from both tabs,
+  retained previous text, and new live-only subscription behavior.
+- Scroll upward or select text during active output; verify new text
+  does not drag the reader to the end. Scroll back to resume following.
+  Exercise Clear, native copy, text zoom, Ctrl+wheel and Word Wrap.
+- Resize and drag the splitter with either tab visible; verify existing
+  panel scrolling, keyboard navigation, focus-loss edits and stale-state
+  rendering. Briefly exercise Raw Debug with a longer history to assess
+  client responsiveness and bounded trimming.
+- Verify Clear has no effect on the Controller log or other viewers.
+  Compare visible text against the controller/inspector apart from LF
+  normalization and the client-side retention limit.
+
+The local Controller diagnostics tabs and actual FG input collection
+are deliberately not part of this branch.

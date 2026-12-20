@@ -2,7 +2,7 @@
 
 ReflexProbe Remote (RPR) is the optional native companion to the Windows
 ReflexProbe controller. It implements observation and authorized configuration
-control using independent Remote protocol v5 on this development branch.
+control using independent Remote protocol v5 in the development source.
 Release v1.2.0 uses v4; rebuild both Controller and Remote together for v5.
 
 The Windows controller and native Linux FLTK client have been built and
@@ -27,14 +27,15 @@ Current capabilities:
   demote or disconnect each in Remote Management.
 - Edit available settings with read-write permission; changes use existing
   controller commit paths and synchronize to peers.
+- View newly emitted controller log text in the client's Log tab, with
+  local history, text selection, zoom, word wrap and Clear.
 
 The controller accepts configuration requests only from approved
 read-write peers. Both access levels use the same native controls;
 read-only peers can observe but cannot edit. Established connections now
 exchange a periodic heartbeat. Live log transport is available to an
-explicitly subscribing client, but its FLTK log view is not implemented
-yet. Cryptographic authentication, encryption and automatic reconnection
-remain unimplemented. See [development architecture and validation](Development.md)
+explicitly subscribing client; open the Log tab to opt in. Cryptographic
+authentication, encryption and automatic reconnection remain unimplemented. See [development architecture and validation](Development.md)
 and [binary protocol v5](Protocol.md).
 
 ## Controller build
@@ -362,7 +363,7 @@ status. Acquisition state is displayed separately. Click **Functions
 Wrapped** to inspect distinct reported function identities; it is not a
 call count and the menu does not invoke any function.
 
-Four configuration panels are arranged in two columns: Reflex,
+The Configuration tab contains four panels arranged in two columns: Reflex,
 Presentation (DXGI) and Controller (server) on the left, DLSS Frame
 Generation on the right. Associated values follow their overrides.
 Exclusive radio pairs use a single Off/On dropdown.
@@ -401,7 +402,33 @@ to adjust operational height within its limits. Each configuration panel
 scrolls independently when necessary. Window sizing uses font metrics
 and visible row counts, with ordinary text alignment retained.
 
-The graphical Log and FG Inputs pages are deferred; the v5 transport is
-prepared for separately delivered diagnostics without changing configuration.
-For engineering details, test scope and the next milestone, see
-[Development.md](Development.md).
+### Live log
+
+The **Log** tab shows newly emitted controller text from the time this
+connection subscribes. The connection controls and operational state
+remain visible. Both read-only and read-write peers can view the log.
+
+A connection that stays on Configuration never subscribes. Visiting Log
+during a connection (or connecting with Log selected) opts in when the
+connection is approved and its first snapshot has arrived. Once
+subscribed, text continues to accumulate even when Configuration is
+selected. Disconnecting ends that subscription; reconnecting establishes
+a new one independently. No prior controller text is requested or
+replayed. Capture Mode on Configuration controls what the controller
+emits; Bootstrap Only therefore still works as before.
+
+The client keeps its local text, zoom and Word Wrap across tab switches
+and connections, including connections to another controller. No
+connection markers are inserted. Text is stored in RAM only, with CRLF
+rendered as LF and a 2 MiB UTF-8 history limit; the oldest text is
+discarded in coarse chunks, preferably at a line boundary. Clear empties
+only this client's history at any time. It does not send a setting
+request, clear the controller, affect another viewer or unsubscribe.
+
+The text is read-only; select and copy it using the native display.
+Ctrl+wheel and the percentage dropdown adjust the monospaced font from
+70% to 200% in 10% steps. Word Wrap defaults on. The viewer follows new
+text while at the end and not selecting text; scroll back to the end to
+resume following. The new graphical view has not yet been locally built
+or exercised by the maintainer. Structured FG Inputs remain future work.
+See [Development.md](Development.md) for validation scope.

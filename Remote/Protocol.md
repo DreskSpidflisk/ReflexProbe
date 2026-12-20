@@ -198,9 +198,10 @@ An approved read-only or read-write connection can send type 6 once,
 after receiving its initial snapshot. This subscribes that individual
 connection until disconnect; a duplicate subscription is invalid. There
 is no acknowledgement packet, history replay, compression, disk capture
-or implicit subscription on a configuration-only connection. The current
-FLTK client remains configuration-only; the development inspector and
-the native connection layer support opting in.
+or implicit subscription on a configuration-only connection. The v5
+FLTK client opts in when its Log tab is visited during a connection; it
+continues receiving until disconnect even after changing tabs. The
+development inspector can also opt in with `--live-log`.
 
 Type 7 is the exact newly formatted diagnostic text from
 `AppendLiveStatus`, converted from UTF-16 to UTF-8 (including timestamps
