@@ -86,6 +86,27 @@ Resolver discovery must allow late module loading: SL1 may load its interposer a
 - Status font zoom is controller-local and session-only. Ctrl+wheel over the log adjusts the embedded Go Mono font; the percentage dropdown selects 70%–200%, including 100% to reset to the default. The font and its license are embedded resources, privately registered and released with the controller. Zoom does not change capture data, timing policies, or the injected DLL.
 - Follow defaults on and is local to the native EDIT view. When paused, save its first visible character and selection, suppress intermediate redraw during an append, then restore the retained character and selection with native EDIT messages. Prefix trimming remaps offsets; an evicted anchor falls back to the oldest surviving text and discard notice. Zoom, wrapping and resize preserve the character anchor where possible. The following append path does not capture viewport state. No new polling, threads, DLL instrumentation, wire fields or history limits are introduced.
 
+### December 19, 2026: Controller Log validation and performance observations
+
+The maintainer reported successful native Windows testing of Controller Follow
+and spot-tested the merged Remote log on main. In a basic Process Explorer
+comparison without a connected Remote client, Raw Debug used approximately
+0.68–1.05% total CPU; State changes and Bootstrap Only were reported below
+0.01%. Changing Follow, disabling word wrap and minimizing the Controller
+made no meaningful difference to sustained utilization in that observation.
+These readings are not a controlled benchmark or a breakdown of game,
+capture, formatting and native EDIT costs.
+
+With a full Controller log, changing zoom to 200% blocked the UI for roughly
+five seconds, and changing to 70% for roughly three seconds. The maintainer
+reproduced comparable delays on main before the Follow change. Disabling word
+wrap appeared to reduce the delay by about 0.25 seconds. The zoom stall is
+therefore pre-existing; its exact cause has not been timed independently.
+The synchronous native font change and viewport restoration are candidates.
+If investigated, time those operations separately before changing the log
+widget or retention limit. Defer this optimization independently of FG
+Inputs work.
+
 ## Diagnostic UI follow-up
 
 - Preserve the existing native controls, resizable window, and current Log behavior. The December 17 layout branch was locally built and tested by the maintainer, including resizing, dropdowns, capture mode, Clear, zoom, word wrap and Watch availability.
