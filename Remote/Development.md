@@ -550,3 +550,46 @@ Suggested focused checks:
 
 The local Controller diagnostics tabs and actual FG input collection
 are deliberately not part of this branch.
+
+### Windows Raw Debug scroll correction
+
+The maintainer reported that the initial client could jump toward the
+oldest text, update its scrollbar without visibly updating text, and
+stall intermittently during selection or sustained Raw Debug.
+
+Source review of pinned FLTK 1.4.5 found two relevant implementation
+details: wrap-to-bounds recalculation revisits the whole buffer, and
+wrapped line counts above 16 KiB are estimated rather than exact.
+The native modification callback also performs wrap calculations for
+selection-only restyling. Because the network poll runs on the same
+thread as the display, those costs can delay receiving messages; the
+reported behavior alone does not establish a network transport fault.
+The existing sender uses nonblocking sockets, TCP_NODELAY and bounded
+per-peer sends. No changes are made to the sender or receive protocol.
+
+The Log display now indexes visual row starts, using the same FLTK
+measurement routine as its native text renderer and a fixed pixel wrap
+margin derived from the allocated view width. Appends index only the
+last unfinished physical line and new text. Prefix eviction adjusts
+retained offsets and the paused byte anchor; width, wrap and wrapped
+font size changes require a reflow. Selection-only changes request
+redraw of the selection rather than updating the row index. The log
+retains native UTF-8 text, clipboard, scrollbars and mouse selection;
+no artificial newlines are inserted for wrapping. The subclass uses
+protected FLTK 1.4.5 text-display internals, so recheck this adapter
+when upgrading FLTK.
+
+Follow is now explicit, defaults on, and is disabled by scrolling away
+or clicking/selecting text. Ctrl+End or checking Follow jumps to live
+output, and selecting the bottom via the scrollbar without a text
+selection also resumes. Clear resets the history, index, viewport and
+Follow. The unchanged 2 MiB text cap excludes the row-index memory;
+the thumb naturally becomes small once there are many screenfuls.
+
+Rebuild only the client and exercise the maintainer's Windows Raw Debug
+scenario, both with wrapping enabled and disabled. Confirm selection,
+copy, scrolling in both directions, Ctrl+End/Follow, Clear during capture,
+trim while paused and while following, zoom and resizing of a full
+history. If ingress still stalls, compare with a simultaneously
+subscribed inspector or the local Controller log before changing
+transport scheduling. The correction has had source review only.

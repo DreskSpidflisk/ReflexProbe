@@ -28,7 +28,7 @@ Current capabilities:
 - Edit available settings with read-write permission; changes use existing
   controller commit paths and synchronize to peers.
 - View newly emitted controller log text in the client's Log tab, with
-  local history, text selection, zoom, word wrap and Clear.
+  local history, text selection, zoom, Word Wrap, Follow and Clear.
 
 The controller accepts configuration requests only from approved
 read-write peers. Both access levels use the same native controls;
@@ -427,8 +427,16 @@ request, clear the controller, affect another viewer or unsubscribe.
 
 The text is read-only; select and copy it using the native display.
 Ctrl+wheel and the percentage dropdown adjust the monospaced font from
-70% to 200% in 10% steps. Word Wrap defaults on. The viewer follows new
-text while at the end and not selecting text; scroll back to the end to
-resume following. The new graphical view has not yet been locally built
-or exercised by the maintainer. Structured FG Inputs remain future work.
+70% to 200% in 10% steps. Word Wrap and Follow default on. Scroll upward
+or interact with text to pause Follow; the view stays anchored to the
+same retained text even when new messages arrive or older history is
+discarded. Scroll to the bottom without a selection, check Follow, or
+press Ctrl+End in the display to resume. Explicitly enabling Follow
+clears the selection; Clear resets Follow to on. While a selection is
+active, new text still arrives and the bounded history is still trimmed.
+
+The maintainer tested the initial Windows Log view and reported erratic
+scrolling and intermittent stalls during Raw Debug. The revised view
+uses an incremental visual-row index and explicit follow state; its
+runtime validation is pending. Structured FG Inputs remain future work.
 See [Development.md](Development.md) for validation scope.

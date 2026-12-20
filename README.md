@@ -45,8 +45,9 @@ Network security is the operator's responsibility. Target selection and
 acquisition remain local. The v5 development transport adds heartbeat
 and opt-in live log delivery. The native client's Log tab subscribes to
 new text and retains bounded local history across connections; Clear,
-zoom and Word Wrap affect only the client. The new graphical view awaits
-maintainer build and runtime validation.
+zoom, Word Wrap and Follow affect only the client. The revised graphical
+view awaits runtime validation after the maintainer's Windows Raw Debug
+scrolling findings.
 The v1.2.0 release binaries use remote protocol v4; build matching
 Controller and Remote binaries for v5.
 
