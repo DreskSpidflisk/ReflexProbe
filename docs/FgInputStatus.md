@@ -1,0 +1,116 @@
+# FG Input Status — state contract (development)
+
+Independent diagnostic, unchecked by default. Requires DLSS FG probing, not
+Reflex, FG Input Tracing or Synthetic FG. Remains selectable when Synthetic FG
+is selected, but like the input tracing and Synthetic FG controls is locked
+during Watch and active acquisition. Hooks cannot be retroactively installed
+reliably in an already acquired target. All capture modes, including Bootstrap
+Only, are independent of this option.
+
+## Evidence and limits
+
+The existing recognized tag IDs are depth (0), motion vectors (1), HUD-less
+color (2), UI color/alpha (23), linear depth (49), high-resolution depth (48),
+backbuffer (53), and UI alpha (69). This is the existing observed input
+inventory, including alternate depth buffers, not a list of all Streamline
+buffer types. Common constants and frame-token acquisition are tracked as
+separate API observations.
+
+NVIDIA's [DLSS-G integration guide](https://github.com/NVIDIA-RTX/Streamline/blob/main/docs/ProgrammingGuideDLSS_G.md)
+distinguishes the final color acquired from the swap chain from the optional
+backbuffer subrect tag. A null backbuffer resource tag is therefore not
+evidence that final color is unavailable. The other no-native-pointer states
+describe observed tag metadata, not GPU resource contents or whether another
+path provides the input. The guide on main is a reference, not a claim that
+every historical SDK version observes identical requirements. Native tag
+lifetime is reported as declared; nothing here hooks Present or independently
+proves a resource remains valid, its contents are correct, or FG consumed it.
+
+- Track only scalar, accepted observations. Failed or unrecognized resource
+  metadata, or contradictory duplicate tags, cannot establish positive
+  evidence. An absent tag in a partial call is not an explicit clear.
+- Game and effective columns are independent: a native submission replaces
+  both; a successful synthetic submission replaces only effective evidence.
+  Synthetic status comes from the actual original API invocation in either
+  continuity path, never the global Synthetic FG label.
+- Explicit frame tags are scoped per viewport and latest observed tag token.
+  A newer tag token starts a fresh unknown set; a late older tag cannot
+  overwrite it. Per-viewport constants have eight bounded token slots so
+  constants submitted ahead of resource tags do not erase or falsely associate
+  older tags. Only matching constants are shown for an explicit tagged frame;
+  absent matches remain unknown. Without frame tags, show latest constants
+  separately. Concurrent calls are observed at completion, not guessed at a GPU execution order.
+  Legacy tags have no explicit token and are reported separately
+  as latest per-resource submissions; do not combine them into a frame.
+- Frame token acquisition is process-wide, not proof that any particular
+  viewport used it. It is likewise not a GPU prediction of input latency.
+- The stale threshold is 1000 ms since a positive or explicit-null observation.
+  Stale is a separate flag; does not turn previous evidence into known absence.
+  A viewport is marked FG-associated only after an accepted FG SetOptions.
+  Other Streamline features can share input APIs, so unassociated viewports
+  are still visible and cannot be presumed to generate frames.
+- Monotonic 32-bit frame tokens are compared modulo wrap within half-range;
+  late observations outside the bounded constants cache cannot be matched.
+  Successful FG unload clears the observations. New acquisition starts with
+  fresh shared memory; no dynamic-resolution resource recreation is attempted.
+
+## Cost and boundaries
+
+When the diagnostic is disabled, no status writer lock, timestamp, extra
+resource scan, state update or IPC read is performed by the game path. If
+neither tracing nor Synthetic FG is selected, no input hook is requested.
+Status-only mode uses the existing bounded scalar tag scan; it does not
+enable native descriptor sampling, SR SetOptions observation, per-call trace
+events, presentation interception, synthetic resources or another worker.
+
+When enabled, the collector's fixed eight viewport slots and eight constants
+slots per viewport use only scalar state. One try-exclusive writer scope
+publishes to shared memory with odd/even sequence and a missed-observation
+flag. No writer waits, including on contention; a miss invalidates older
+evidence before further publication. Capacity excess is explicitly reported,
+not aliased to another viewport. No heap allocation, GPU query or disk I/O
+is introduced by the collector. The Controller attempts bounded coherent
+reads only on demand; a busy writer defers the report until another poll.
+
+The shared-memory layout is IPC 33 (event record remains 504 bytes).
+Remote v6 adds the status setting and independent subscription/report.
+At most 329 wire bytes per report, one current report per poll per subscriber,
+no frame counter in the semantic delta key, no per-frame network logging.
+Remote compiled-out and Synthetic FG compiled-out remain supported build
+variants. No source-only branch claims performance or runtime validation.
+
+## Maintainer validation
+
+Source review only; no tests or builds have been run. Rebuild matching
+Controller, DLL and Remote using the normal MSVC solution, then use a loopback
+listener and:
+
+```bat
+python Remote\inspect_state.py --fg-input-status
+```
+
+Optional combined observation: add `--live-log`. The inspector is not a
+configuration writer; choose FG Input Status in the Controller before
+acquisition. Configuration snapshots and status reports are distinct JSON
+records. Confirm:
+
+1. Disabled status, both with and without Synthetic FG / tracing; no input
+   wrappers merely because status code exists. Recheck Remote and Synthetic
+   FG compile exclusions.
+2. Native status only, including Bootstrap Only, with known native FG
+   gameplay, menu transitions, resource clears and target exit.
+3. Status plus Synthetic FG in DS2 (frame tags) and a legacy-tag reference
+   title (e.g. Cyberpunk 2077). Confirm game and effective fields distinguish
+   actual observed native clears and accepted synthetic depth/motion tags.
+   Confirm unobserved HUD/UI remain unknown or explicitly no-pointer as
+   observed, not fabricated from the module state.
+4. Compare the status-off and status-on Controller/game performance if desired;
+   this is an opt-in cost, not a measured zero-overhead guarantee.
+5. Check native and Remote checkbox availability with FG enabled, with
+   Synthetic FG selected and not selected; locked during acquisition; startup
+   and post-exit state do not retain a previous target's observations.
+6. Verify protocol decoder fixtures (Python `--self-test` and optional existing
+   CTest suite), subscription authorization, unchanged-state suppression,
+   and concurrent status/log clients. Compare ordinary feature behavior.
+
+Dedicated Controller/Remote FG Inputs pages are a separate follow-up.

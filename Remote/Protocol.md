@@ -1,4 +1,4 @@
-# ReflexProbe Remote protocol v5
+# ReflexProbe Remote protocol v6
 
 This is an independent versioned protocol, not the controller/DLL IPC
 protocol. Configuration edits are accepted only from approved read-write
@@ -34,7 +34,7 @@ The fixed 12-byte header is:
 | Offset | Size | Field |
 | --- | ---: | --- |
 | 0 | 4 | ASCII magic RPR1 |
-| 4 | 2 | Protocol version (5) |
+| 4 | 2 | Protocol version (6) |
 | 6 | 2 | Message type (see table below) |
 | 8 | 4 | Payload length in bytes, 1–4096 |
 
@@ -47,23 +47,26 @@ The fixed 12-byte header is:
 | 5 | Client → Controller | Pong, same u32 sequence |
 | 6 | Client → Controller | Live log subscription, one byte with value 1 |
 | 7 | Controller → client | Newly emitted UTF-8 log text, 1–4096 bytes |
+| 8 | Client → Controller | FG input status subscription, one byte with value 1 |
+| 9 | Controller → client | Structured FG input status report, 5–317 payload bytes |
 
 The receiver must reject unsupported versions/types, invalid lengths,
 truncated frames, malformed UTF-8 and malformed snapshot fields.
 There is no client hello: the server sends the initial approved snapshot
 and the client checks its version before issuing any requests. The server
 checks the version of every inbound frame.
-Versions 1 through 5 are incompatible; rebuild both ends together.
-The released v1.2.0 binaries use protocol v4. The v5 snapshot and setting
-payloads are unchanged; new frame types are independent of the configuration
-schema. The controller/DLL IPC is unchanged.
+Versions 1 through 6 are incompatible; rebuild both ends together.
+The released v1.2.0 binaries use protocol v4. Version 6 appends one checkbox
+to the v5 snapshot checkbox array and adds independent FG status messages.
+Existing setting IDs are unchanged; FG Input Status is field ID 30.
+The Controller/DLL IPC independently advances from 32 to 33.
 
 ## Snapshot payload
 
 Fields follow each other without padding, in the exact order below.
 
 1. Acquisition state: u8 (0 Idle, 1 Watching, 2 Active).
-2. Twenty-four checkbox bytes, each containing bit 0 = checked and
+2. Twenty-five checkbox bytes, each containing bit 0 = checked and
    bits 1–7 = availability reason code. Order:
 
        reflexProbing, overrideEnable, forceBoost, countReflexSleep,
@@ -72,7 +75,7 @@ Fields follow each other without padding, in the exact order below.
        fgRetentionOff, fgRetentionOn, fgGetState, fgInputTrace,
        fgSyntheticInputs, fgDetailedDiagnostics, presentationProbing,
        presentationSyncOverride, presentationTearingOverride,
-       presentationTearingOff, presentationTearingOn, enableHotkeys
+       presentationTearingOff, presentationTearingOn, enableHotkeys, fgInputStatus
 
    The hotkey field retains its wire position while the control is
    temporarily disabled and hidden in both applications.
@@ -106,7 +109,7 @@ Fields follow each other without padding, in the exact order below.
    permission is authoritative server state, not a client request.
    Changing only access produces a new snapshot for that peer.
    Version 3 added exactly one payload byte to v2. Versions 4 and 5 retain
-   the entire v3 snapshot payload unchanged.
+   the entire v3 snapshot payload unchanged; v6 adds the status checkbox.
 
 Availability reason codes: 0 = available, 1 = unavailable (configuration
 prerequisite), 2 = locked (acquisition lifecycle), 3–127 reserved for future
@@ -238,24 +241,81 @@ the trailing access byte is set per peer.
 Network operations are nonblocking and bounded: at most one accept and
 one receive per occupied slot per tick, one setting transaction per peer
 per tick, and at most one snapshot/result scatter-gather send, one ping
-send and eight log-frame sends per approved peer per tick. The starting
+send, one FG status send and eight log-frame sends per approved peer per tick. The starting
 slot rotates. A partial frame (or snapshot/result group) finishes before
 another begins. A due ping and current configuration take precedence
-over new log frames. Accepted TCP bytes cannot be reordered.
+over new FG status frames, followed by new log frames. Accepted TCP bytes cannot be reordered.
 
-No worker thread, mutex, second timer, queue of superseded configuration
-snapshots or injected DLL change. Each peer retains one fixed snapshot
+No networking worker thread, mutex, second timer or queue of superseded
+configuration/status snapshots. Each peer retains one fixed snapshot
 packet (maximum 4,108 bytes), two 80-byte request/result buffers, a small
-heartbeat frame and log cursors. The common snapshot candidate is shared.
+heartbeat frame, one fixed FG status frame and log cursors. The common snapshot candidate is shared.
 A partial inbound frame or pending outbound frame exceeding five
 seconds disconnects only that peer. Kernel-buffered bytes do not prove
 application responsiveness; heartbeat covers the established session.
 
 The client performs at most eight bounded receives per existing poll,
 stopping at the first would-block. Configuration, result, heartbeat and
-optional text are processed independently, maintaining the request/result
+optional text and FG input state are processed independently, maintaining the request/result
 correlation across read boundaries. An unanswered setting request times
 out after 15 seconds; its outcome may be unknown, and it is never
 retried automatically. Connection loss marks state stale; reconnect
 explicitly. Initial TCP connection and approval deadlines remain five
 and 125 seconds respectively.
+
+## FG input status
+
+Type 8 is an independent, connection-scoped subscription by an approved
+read-only or read-write peer after its initial configuration snapshot. Payload
+is exactly one byte with value 1. A duplicate or malformed subscription is
+rejected. It never changes the FG Input Status checkbox or acquisition policy.
+A requester may edit checkbox field 30 through the existing typed setting
+path only with read-write access while acquisition controls are unlocked.
+
+Type 9 carries the latest coherent observation, including Disabled or Waiting.
+It sends a complete report on subscription and subsequently only when the
+serialized semantic data changes. Frame numbers and timestamps are internal
+correlation/freshness evidence, not wire delta keys. There is no history or
+requirement to deliver intermediate states.
+
+All multi-byte values are unsigned little-endian. Payload prefix (5 bytes):
+
+- u8 activity: 0 Disabled, 1 Waiting, 2 Observed.
+- u8 flags: bit 0 observation gap, bit 1 viewport capacity exceeded.
+- u8 viewport count, 0–8.
+- two u8 evidence values: latest process-wide frame-token game/effective
+  observations (not correlated to a viewport).
+
+Each viewport then occupies exactly 39 bytes, in this order:
+
+- u32 viewport ID, u8 flags: bit 0 accepted FG SetOptions seen, bit 1
+  explicit frame identity known, bit 2 frame-tagged observation seen,
+  bit 3 legacy tag observation seen.
+- two u8 values: game/effective constants for the explicit frame (or latest
+  constants if no frame tags have been seen).
+- eight game/effective u8 pairs for the latest explicit tagged frame.
+- eight game/effective u8 pairs for the latest uncorrelated legacy tags.
+
+Both resource arrays use order: depth, motion vectors, HUD-less color,
+UI color and alpha, linear depth, high-resolution depth, backbuffer tag,
+UI alpha. Value bits 0–2 encode 0 Unknown, 1 Game, 2 No native pointer,
+3 Synthetic, 4 Backbuffer tag only. Bits 3–4 encode declared lifetime
+(0 Unknown, 1 Only now, 2 Until evaluate, 3 Until present). Bit 5 means
+last observation is at least 1000 ms old; bits 6–7 are reserved zero.
+Unknown carries neither lifetime nor stale. Synthetic is not valid in the
+game column. Constants and tokens have no resource lifetime. Backbuffer
+tag only is valid solely for the backbuffer row: final color may be supplied
+via Streamline's swap chain without a tagged resource pointer.
+
+Report sizes must exactly match the count; duplicate viewport IDs, invalid
+enums/flags, inconsistent scope, or unsolicited status are rejected.
+Only successful submissions establish positive evidence. The data describes
+API observations, not actual resource validity at Present or DLSS-G consumption.
+
+The Controller lazily samples at most once per existing Remote poll when a
+subscribed peer can accept a new frame. A busy writer defers publication,
+not the game. Each peer retains at most one 329-byte FG status frame and
+offset; complete a pending frame before any other outgoing frame, keep
+the existing five-second send deadline, then coalesce to the current report.
+A stalled subscriber never blocks other peers; no status encoding or
+transmission occurs without an FG status subscription.

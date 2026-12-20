@@ -18,8 +18,8 @@
 ## Remote companion boundary
 
 Remote provides a separate controller-side observation and configuration
-transport with a native FLTK client. Remote protocol v5 is independent of
-controller/DLL IPC v32. The controller remains authoritative: read-write
+transport with a native FLTK client. Remote protocol v6 is independent of
+controller/DLL IPC v33. The controller remains authoritative: read-write
 requests use existing local setting commit paths, and the last accepted edit
 wins. Configuration availability, acquisition locks and game-side policy
 application semantics remain unchanged; target selection and acquisition
@@ -28,13 +28,13 @@ remain local.
 Remote is compiled in by default, explicitly enabled by Start Listening,
 and can be excluded with `ReflexProbeRemote=false`. It reuses the controller's
 existing nominal 50 ms timer and introduces no worker thread or injected DLL
-changes. Configuration snapshots, heartbeat and opt-in chronological
-log messages share a connection but remain distinct message types.
+changes. Configuration snapshots, heartbeat, opt-in chronological log messages and
+separately subscribed FG input reports share a connection but remain distinct message types.
 Live text is converted once into a bounded shared queue only when a
 peer subscribes; per-peer cursors prevent slow consumers from blocking
 the controller. The client consumes live text in its existing poll,
 with a connection-scoped opt-in and a separate bounded FLTK log buffer.
-Release v1.2.0 uses Remote v4; v5 requires matching
+Release v1.2.0 uses Remote v4; v6 requires matching
 controller/client builds. See [Remote development](../Remote/Development.md) for resource
 constraints, validation history and outstanding work, and
 [Remote protocol](../Remote/Protocol.md) for the wire contract.
@@ -48,7 +48,7 @@ constraints, validation history and outstanding work, and
 3. **DXGI Presentation unchecked:** no DXGI factory, swap-chain, Present, Present1 or ResizeBuffers hook; no presentation overrides. Compiled code and visible controls alone do not change a target.
 4. **Presentation only:** shared GetProcAddress machinery may inspect selected game-local DXGI exports, but **must not substitute `slGetFeatureFunction`, the SL1 plugin gateway, Reflex/NVAPI setters, Sleep or FG functions**. Resolver plumbing is shared; feature authorization is not.
 5. **Combined probes:** a Presentation-enabled worker can keep discovering DXGI modules after a Streamline Reflex path is selected. This extended worker lifetime **must not install an additional native NVAPI Reflex interceptor** because DXGI is enabled. FG may independently need later resolver discovery; do not terminate its legitimate search prematurely.
-6. **Acquisition-time decisions:** the three probe selections, Reflex Sleep wrapping, FG GetState wrapping, FG Input Tracing and Synthetic FG Inputs are fixed for a target. Trace enables native input observation and read-only SR SetOptions observation. **Live policies:** permitted Reflex/FG/DXGI override values/enable checkboxes can be changed for subsequent intercepted calls. Unchecked overrides mean the game value is forwarded; selected startup overrides apply only within their enabled probe. Synthetic FG Inputs is supported in the normal build, disabled by default, and requires both Reflex and FG probing. Native tracing remains independent. Selecting Synthetic FG locks the existing Off override on and retains the game's previously established Reflex mode; ordinary probe behavior remains independent when the option is off.
+6. **Acquisition-time decisions:** the three probe selections, Reflex Sleep wrapping, FG GetState wrapping, FG Input Tracing, FG Input Status and Synthetic FG Inputs are fixed for a target. Trace enables native input observation and read-only SR SetOptions observation. Input Status requests the native input hooks without trace events or SR observation and is independent of Synthetic FG. **Live policies:** permitted Reflex/FG/DXGI override values/enable checkboxes can be changed for subsequent intercepted calls. Unchecked overrides mean the game value is forwarded; selected startup overrides apply only within their enabled probe. Synthetic FG Inputs is supported in the normal build, disabled by default, and requires both Reflex and FG probing. Native tracing remains independent. Selecting Synthetic FG locks the existing Off override on and retains the game's previously established Reflex mode; ordinary probe behavior remains independent when the option is off.
 7. **No unrequested side effects:** no capture files, no overlay, no swap-chain recreation, no editing application data, no unrelated API wrapper for an unchecked feature. Use RAM for diagnostic retention.
 
 ## Reflex path ownership
@@ -112,10 +112,10 @@ Inputs work.
 - Preserve the existing native controls, resizable window, and current Log behavior. The December 17 layout branch was locally built and tested by the maintainer, including resizing, dropdowns, capture mode, Clear, zoom, word wrap and Watch availability.
 - The diagnostic content region is already isolated from the configuration groups in `LayoutDiagnosticContent`. Introduce tab/page creation, visibility, focus and keyboard navigation when the second page exists, rather than creating an empty tab framework now. The Log EDIT remains the owner of its bounded display text and selection; changing pages must not clear that text.
 - Native common-control linkage and initialization are currently conditional on Remote support. If using a native tab control, make the tab's common-control dependency available independently of Remote support and verify both build variants when implementing it.
-- Keep configuration descriptions separate from diagnostic data. A future FG Inputs view should display structured current observations independent of the visible page and distinguish unknown/unobserved, unavailable, game-provided and synthetic states only where supported by the available evidence. Local and remote viewers should agree on the meaning of these states; do not infer input availability from a formatted log or a synthetic-mode label.
+- Keep configuration descriptions separate from diagnostic data. The future FG Inputs view should display the structured current observations defined in [FG Input Status](FgInputStatus.md) independent of the visible page and distinguish unknown/unobserved, unavailable, game-provided and synthetic states only where supported by the available evidence. Local and remote viewers should agree on the meaning of these states; do not infer input availability from a formatted log or a synthetic-mode label.
 - Keep capture mode, diagnostic page selection and text presentation independent. Zoom, word wrap and Follow are log presentation preferences, not capture policies. Current Clear behavior resets idle capture history, restores the startup banner and enables Follow; it must not acquire a different meaning merely because a different page is visible.
 - `AppendLiveStatus` is the formatted-diagnostic boundary for newly emitted text, including Raw Debug batches. Local replay and trimming bypass it. The v5 transport forwards the emitted text only to subscribed approved peers, independently of the local presentation and without scraping the EDIT, replaying history or retaining unbounded text. The configuration-only snapshot still excludes target paths, arguments and process IDs; the emitted diagnostic text may contain identifying information.
-- The transport and client Log branches do not alter the DLL IPC, instrumentation or runtime dependencies. Remote now has native Configuration and Log tabs below its operational region; `Remote/LogPane.h` owns the local buffer and toolbar, while `ClientWindow` owns connection-scoped subscription state. The client keeps history across connection changes, independently of the controller. The local Controller diagnostic pages and actual FG input state collection remain later work.
+- The transport and client Log branches did not alter the DLL IPC, instrumentation or runtime dependencies; the separate FG Input Status branch advances IPC to 33 and Remote to 6. Remote now has native Configuration and Log tabs below its operational region; `Remote/LogPane.h` owns the local buffer and toolbar, while `ClientWindow` owns connection-scoped subscription state. The client keeps history across connection changes, independently of the controller. The FG input collector and separate Remote subscription are implemented; graphical diagnostic pages remain later work.
 
 ## DXGI Presentation experiment
 

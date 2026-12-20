@@ -1,10 +1,10 @@
 # ReflexProbe Remote — engineering checkpoint
 
-**Current development checkpoint: v5 transport groundwork; maintainer accepted**
+**Current development checkpoint: v6 FG input state (source review only); v5 log transport and UI maintainer accepted**
 
 The December 18 transport branch preserves the v4 configuration schema and
 adds heartbeat, bounded mixed-frame transport and explicitly subscribed
-live log text. The FLTK layout and the controller/DLL IPC v32 are unchanged.
+live log text. The v5 transport work did not change the FLTK layout or the controller/DLL IPC v32. The separate FG Input Status branch advances IPC to 33 and Remote to 6; see [the state contract](../docs/FgInputStatus.md).
 Release v1.2.0 remains on protocol v4; matching new builds are required.
 
 Implementation checkpoint: [`05ff662`](https://github.com/DreskSpidflisk/ReflexProbe/commit/05ff662febcd0d52400570e27915fc0d1ebbbca9),
@@ -605,3 +605,22 @@ of an ingress stall. The final Follow toolbar spacing adjustment still needs
 visual confirmation. The client follow-up was accepted and merged to main.
 The local Controller Follow correction is separate and awaits its own native
 validation.
+
+
+## FG input state transport (v6)
+
+The acquisition-time checkbox is field ID 30, first 30 IDs unchanged. The
+new checkbox is appended to the checkbox byte array, preserving choice
+identities and their relative ordering. Only explicitly subscribed approved
+peers receive current-state reports, independently of live text and capture
+mode. A report is sampled once on demand per poll, coalesced by its serialized
+semantic representation, and buffered in a small fixed frame per peer.
+Connection and Stream support a separate optional report destination; the
+native graphical client does not request it until the presentation branch.
+The inspector and source-only decoder fixtures support the v6 messages.
+
+Validate with matching native builds and the Python inspector. Exercise
+simultaneous log / status subscriptions, idle / target transitions, permission
+and acquisition lock behavior, fragmented/coalesced frames, slow peers,
+status disabled, native-only and Synthetic FG observations. No native build,
+decoder test or runtime benchmark was run for this checkpoint.

@@ -2,8 +2,8 @@
 
 ReflexProbe Remote (RPR) is the optional native companion to the Windows
 ReflexProbe controller. It implements observation and authorized configuration
-control using independent Remote protocol v5 in the development source.
-Release v1.2.0 uses v4; rebuild both Controller and Remote together for v5.
+control using independent Remote protocol v6 in the development source.
+Release v1.2.0 uses v4; rebuild Controller, injected DLL and Remote together for v6 / IPC 33.
 
 The Windows controller and native Linux FLTK client have been built and
 tested together by the maintainer, including extended gameplay and live
@@ -16,6 +16,10 @@ See [Development.md](Development.md) for the historical checkpoints and
 remaining validation.
 
 Current capabilities:
+
+- FG Input Status acquisition-time checkbox synchronized like other settings.
+  Structured state is available via `inspect_state.py --fg-input-status`;
+  the graphical client does not yet subscribe or display these observations.
 
 - Observe acquisition state, all four operational labels, controller
   configuration and the wrapped-function inventory.
@@ -36,7 +40,7 @@ read-only peers can observe but cannot edit. Established connections now
 exchange a periodic heartbeat. Live log transport is available to an
 explicitly subscribing client; open the Log tab to opt in. Cryptographic
 authentication, encryption and automatic reconnection remain unimplemented. See [development architecture and validation](Development.md)
-and [binary protocol v5](Protocol.md).
+and [binary protocol v6](Protocol.md).
 
 ## Controller build
 

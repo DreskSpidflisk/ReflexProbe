@@ -42,18 +42,18 @@ available from source; no prebuilt Linux client is provided in v1.2.0.
 
 TCP is unencrypted; local approval is not cryptographic authentication.
 Network security is the operator's responsibility. Target selection and
-acquisition remain local. The v5 development transport adds heartbeat
+acquisition remain local. The development transport adds heartbeat
 and opt-in live log delivery. The native client's Log tab subscribes to
 new text and retains bounded local history across connections; Clear,
 zoom, Word Wrap and Follow affect only the client. The maintainer reported that the corrected Windows graphical view remained
 responsive during sustained Raw Debug, including while reading older text.
 The final toolbar spacing adjustment remains to be visually confirmed.
 The v1.2.0 release binaries use remote protocol v4; build matching
-Controller and Remote binaries for v5.
+Controller and Remote binaries for v6 (Controller/DLL IPC 33).
 
 See [Remote build and usage](Remote/README.md),
 [engineering constraints and validation](Remote/Development.md), and
-[remote protocol v5](Remote/Protocol.md).
+[remote protocol v6](Remote/Protocol.md).
 
 ## Why ReflexProbe exists
 
@@ -126,6 +126,7 @@ Hotkeys are temporarily disabled and hidden in v1.2.0. Their existing implementa
 | **Override FG resource retention** | Force flag **0x08**; the checkbox starts checked with **On** selected (applies only with FG probing enabled). Other flag bits are preserved. |
 | **Synthetic FG Inputs** | Optional acquisition-time D3D12 continuity feature; unchecked by default. Requires Reflex and FG probing, with FG Off override enabled. |
 | **FG Input Tracing** | Independent opt-in native input metadata and read-only DLSS SR observation; tracing itself does not submit synthetic inputs. |
+| **FG Input Status** | Independent off-by-default acquisition-time diagnostic, available with or without Synthetic FG. Observes scalar game/effective FG input submissions without trace events. The development Python Remote inspector exposes the structured state; the dedicated graphical view is not implemented yet. |
 | **Detailed FG Diagnostics** | Compact or full SetOptions presentation in State changes mode; Raw debug is always detailed. GetState comparison excludes transient presentation counts. |
 | **FG status label** | Displays last **forwarded** FG mode, multiplier and menu flag; GetState calls do not change it. |
 | **Wrapped function inventory** | Click the Functions Wrapped button beside Status / API Requests to list distinct API identities successfully wrapped during this target session (including resolvers). Not a count of calls or individual patch sites. |
@@ -145,6 +146,28 @@ Included in the normal build and available directly from the controller, without
 The status label distinguishes Disabled, Waiting, Learning, Ready, Active, Incompatible, Suspended, Faulted, Unloaded and Not in DLL. Waiting means a native baseline has not been established; Ready indicates native operation has established the baseline; Active reports intervention, not independently measured generated output.
 
 **Validated on .98 (protocol 32), December 11, 2026:** Cyberpunk 2077, The Witcher 3 Enhanced, Deadzone: Rogue and Death Stranding 2. See [current test findings](docs/TestFindings.md#synthetic-fg-inputs-validation-december-11-2026) for outcomes and limitations, and [isolation architecture](docs/SyntheticFgIsolation.md) for the optional subsystem boundary. Earlier experiments and their failures remain preserved in [historical findings](docs/ExperimentalFgInputs.md) and the [source archive](Quarantine/SyntheticFgInputs/README.md).
+
+### FG Input Status (development)
+
+Select FG Input Status before Launch or Watch, independently of Synthetic FG
+and FG Input Tracing. It works in Bootstrap Only. To observe its current
+structured report before the graphical FG Inputs view is implemented, start
+the Remote listener (loopback is sufficient) and run:
+
+```bat
+python Remote\inspect_state.py --fg-input-status
+```
+
+The inspector prints configuration snapshots and separate FG input reports.
+Inputs can be unknown, game-provided, observed without a native resource
+pointer, synthetic, or (for backbuffer) tagged without a pointer. A stale
+flag indicates older evidence, not necessarily an unavailable resource.
+Explicit-frame resource submissions and legacy tags are separate; constants
+are correlated with explicit frames when possible and frame token acquisition
+is process-wide. No automatic inference of HUD correctness, latency, GPU
+resource validity or generated output is made. Leave the checkbox unchecked
+to avoid diagnostic bookkeeping. See [state contract](docs/FgInputStatus.md).
+Controller, injected DLL and Remote must be rebuilt together for this change.
 
 ### Experimental DXGI Presentation probing
 
@@ -196,7 +219,7 @@ For a release, update the three product-version components in `Common/Version.h`
 
 1. Start `ReflexProbe.exe` and select the **actual x64 game executable**, not a launcher wrapper.
 2. Enable **Reflex probing**, **DLSS Frame Generation probing**, **DXGI Presentation probing**, or any selected combination. Configure the desired overrides and optional Sleep counting / FG GetState interception. Reflex probing, its explicit limit and Force Boost start enabled. FG and DXGI probing start disabled; enabling FG probing activates the selected default policies (Auto to On, Off override **After success**, menu detection Off and resource retention On). FG multiplier, Synthetic FG Inputs and DXGI overrides start unchecked. Synthetic FG is optional and requires both Reflex and FG probing.
-3. Use **Launch + Inject** or **Watch + Inject**. Watch is usually best for launcher-driven games or startup-only setters. Probe selection, Sleep counting, FG GetState, FG Input Tracing and Synthetic FG Inputs are locked for the acquisition; applicable override policies can change live and affect the next game SetOptions call.
+3. Use **Launch + Inject** or **Watch + Inject**. Watch is usually best for launcher-driven games or startup-only setters. Probe selection, Sleep counting, FG GetState, FG Input Tracing, FG Input Status and Synthetic FG Inputs are locked for the acquisition; applicable override policies can change live and affect the next game SetOptions call.
 4. Observe the **requested → forwarded** values and API result codes. **State changes** is the compact default; **Raw debug** records each event in a bounded RAM ring. **Bootstrap Only** skips controller-side runtime diagnostic processing while retaining initialization/discovery messages, mode-change markers and target exit reporting. Probe operation, live policies, status labels and Functions Wrapped remain available. Existing visible history is retained; entering Bootstrap Only finalizes pending State changes summaries, and leaving starts fresh diagnostic intervals (no reconstruction of the gap). Existing raw data is retained until a new Raw Debug capture or Clear. Event transport and the 50 ms polling interval are unchanged. **Clear**, available while idle, resets the visible history, frees raw capture, and reprints startup diagnostics without disk logging.
 
 Refresh-rate presets use the empirically observed NVIDIA under-refresh formula `frameLimitUs = round(1,000,000 / Hz + 1,000,000 / 3600)` (240 Hz → 4444 µs). The initial preset is the current configured refresh rate of the controller's monitor (165 Hz fallback); detection runs once at startup. The FPS field displays the effective target and is editable only in **Custom** mode, which preserves the last custom entry. Custom targets retain `frameLimitUs = round(1,000,000 / FPS)` (165 FPS → 6061 µs); custom **0** forces zero. A successful setter does not necessarily govern presentation.
