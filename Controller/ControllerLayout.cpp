@@ -389,6 +389,7 @@ int LayoutFgGroup(const AppState& ui, int top, int width)
     ControlRow diagnostics(startX, top + 82);
     diagnostics.Checkbox(ui.fgGetState, kPolicyGap);
     diagnostics.Checkbox(ui.fgInputTrace, kPolicyGap);
+    diagnostics.Checkbox(ui.fgInputStatus, kPolicyGap);
     diagnostics.Checkbox(ui.fgDetailedDiagnosticsControl);
     return top + kFgGroupHeight;
 }
@@ -517,6 +518,10 @@ void ApplyMinimumWindowTrackSize(HWND window, MINMAXINFO& info)
     int clientWidth = statusWidth > kMinimumClientWidth ? statusWidth : kMinimumClientWidth;
     const int topWidth = MinimumTopHeaderWidth(g_app);
     if (topWidth > clientWidth) clientWidth = topWidth;
+    const int fgDiagnosticsWidth = 2 * kMargin + 2 * kGroupContentInset + 3 * kPolicyGap +
+        MeasureInlineCheckboxWidth(g_app.fgGetState) + MeasureInlineCheckboxWidth(g_app.fgInputTrace) +
+        MeasureInlineCheckboxWidth(g_app.fgInputStatus) + MeasureInlineCheckboxWidth(g_app.fgDetailedDiagnosticsControl);
+    if (fgDiagnosticsWidth > clientWidth) clientWidth = fgDiagnosticsWidth;
     RECT frame{ 0, 0, clientWidth, 1 };
     const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE));
     const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE));

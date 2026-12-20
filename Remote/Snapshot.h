@@ -2,6 +2,7 @@
 
 #include "../Common/RemoteProtocol.h"
 #include "../Common/RemoteSettings.h"
+#include "../Common/FgInputStatusWire.h"
 #include <array>
 #include <string>
 
@@ -12,7 +13,7 @@ struct Check { bool checked = false; Availability availability = Availability::U
 struct Choice { int index = -1; Availability availability = Availability::Unavailable; };
 struct Snapshot {
     unsigned acquisition = 0;
-    std::array<Check, 24> checks{};
+    std::array<Check, ReflexProbeUi::CheckCount> checks{};
     std::array<Choice, 5> choices{};
     uint32_t refreshHz = 0;
     std::array<uint32_t, 11> refreshChoices{};
@@ -35,7 +36,8 @@ public:
         ReflexProbeRemoteProtocol::SettingResult* result = nullptr,
         bool* snapshotBeforeResult = nullptr,
         uint32_t* ping = nullptr, bool established = false,
-        std::string* liveLog = nullptr);
+        std::string* liveLog = nullptr,
+        ReflexProbeFgInputStatus::Report* fgStatus = nullptr, bool* fgUpdated = nullptr);
 private:
     std::array<uint8_t, ReflexProbeRemoteProtocol::kMaxFrame> bytes_{};
     size_t used_ = 0;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Development-only, read-only RPR v5 client. Python standard library only."""
+"""Development-only, read-only RPR v6 client. Python standard library only."""
 import argparse
 import json
 import socket
@@ -8,11 +8,17 @@ import sys
 import time
 
 PORT = 52191
-VERSION = 5
+VERSION = 6
 HEADER = struct.Struct('<4sHHI')
 MAX_PAYLOAD = 4096
 HEARTBEAT_SECONDS = 20
 SNAPSHOT, PING, PONG, LOG_SUBSCRIBE, LIVE_LOG = 1, 4, 5, 6, 7
+FG_STATUS_SUBSCRIBE, FG_STATUS = 8, 9
+FG_RESOURCES = (
+    "Depth", "Motion vectors", "HUD-less color", "UI color and alpha",
+    "Linear depth", "High-resolution depth", "Backbuffer tag", "UI alpha",
+)
+FG_PREFIX, FG_VIEWPORT_BYTES, FG_MAX_VIEWPORTS = 5, 39, 8
 CHECKS = (
     'reflexProbing', 'overrideEnable', 'forceBoost', 'countReflexSleep',
     'fgProbing', 'fgForceAutoOn', 'fgMultiplierOverride', 'fgOverrideOff',
@@ -20,7 +26,7 @@ CHECKS = (
     'fgRetentionOff', 'fgRetentionOn', 'fgGetState', 'fgInputTrace',
     'fgSyntheticInputs', 'fgDetailedDiagnostics', 'presentationProbing',
     'presentationSyncOverride', 'presentationTearingOverride',
-    'presentationTearingOff', 'presentationTearingOn', 'enableHotkeys',
+    'presentationTearingOff', 'presentationTearingOn', 'enableHotkeys', 'fgInputStatus',
 )
 CHOICES = (
     'overrideRefreshChoice', 'fgMultiplierChoice', 'fgOffModeChoice',
@@ -50,7 +56,7 @@ def encode_frame(kind, payload):
     return HEADER.pack(b'RPR1', VERSION, kind, len(payload)) + payload
 
 
-def read_frame(sock, established=False, live_log=False):
+def read_frame(sock, established=False, live_log=False, fg_status=False):
     raw = read_exact(sock, HEADER.size, allow_eof=True)
     if raw is None:
         return None
@@ -68,6 +74,8 @@ def read_frame(sock, established=False, live_log=False):
         if not int.from_bytes(payload, 'little'):
             raise ProtocolError('Invalid heartbeat')
         return kind, payload
+    if kind == FG_STATUS and fg_status and FG_PREFIX <= length <= FG_PREFIX + FG_VIEWPORT_BYTES * FG_MAX_VIEWPORTS:
+        return kind, decode_fg_status(read_exact(sock, length))
     if kind == LIVE_LOG and live_log:
         payload = read_exact(sock, length)
         payload.decode('utf-8', errors='strict')
@@ -134,6 +142,62 @@ def decode_snapshot(payload):
     if offset != len(payload):
         raise ProtocolError('Unexpected trailing snapshot data')
     return state
+
+
+def decode_fg_status(payload):
+    if len(payload) < FG_PREFIX:
+        raise ProtocolError('Truncated FG status')
+    activity, flags, count = payload[:3]
+    if activity > 2 or flags & ~3 or count > FG_MAX_VIEWPORTS or len(payload) != FG_PREFIX + count * FG_VIEWPORT_BYTES:
+        raise ProtocolError('Invalid FG status header')
+    offset = 3
+
+    def value(raw, game, resource=False, backbuffer=False):
+        state, lifetime, stale = raw & 7, (raw >> 3) & 3, bool(raw & 32)
+        if (raw & 192 or state > 4 or (game and state == 3) or
+                (state == 4 and not backbuffer) or (not resource and lifetime) or
+                (not state and (lifetime or stale))):
+            raise ProtocolError('Invalid FG input value')
+        return {'state': ('unknown', 'game', 'no native pointer', 'synthetic', 'backbuffer tag only')[state],
+                'lifetime': ('unknown', 'only now', 'until evaluate', 'until present')[lifetime],
+                'stale': stale}
+
+    def pair(resource=False, backbuffer=False):
+        nonlocal offset
+        game, effective = payload[offset:offset + 2]
+        offset += 2
+        return {'game': value(game, True, resource, backbuffer),
+                'effective': value(effective, False, resource, backbuffer)}
+
+    def empty(p):
+        return p['game']['state'] == p['effective']['state'] == 'unknown'
+
+    token = pair()
+    if (activity != 2 and (count or not empty(token))) or (activity == 0 and flags):
+        raise ProtocolError('Invalid inactive FG report')
+    viewports = []
+    ids = set()
+    for _ in range(count):
+        viewport_id, scope = struct.unpack_from('<IB', payload, offset)
+        offset += 5
+        if scope & ~15 or viewport_id in ids or (scope & 4 and not scope & 2):
+            raise ProtocolError('Invalid FG viewport')
+        ids.add(viewport_id)
+        constants = pair()
+        frames = {name: pair(True, i == 6) for i, name in enumerate(FG_RESOURCES)}
+        legacy = {name: pair(True, i == 6) for i, name in enumerate(FG_RESOURCES)}
+        if ((not scope & 2 and not empty(constants)) or
+                (not scope & 4 and any(not empty(x) for x in frames.values())) or
+                (not scope & 8 and any(not empty(x) for x in legacy.values()))):
+            raise ProtocolError('Inconsistent FG viewport scope')
+        viewports.append({'viewport': viewport_id, 'fgOptionsSeen': bool(scope & 1),
+                          'frameKnown': bool(scope & 2), 'frameTagsSeen': bool(scope & 4),
+                          'legacyTagsSeen': bool(scope & 8), 'constants': constants,
+                          'frameTags': frames, 'legacyTags': legacy})
+    return {'fgInputStatus': {'activity': ('disabled', 'waiting', 'observed')[activity],
+                              'observationGap': bool(flags & 1),
+                              'viewportOverflow': bool(flags & 2),
+                              'frameToken': token, 'viewports': viewports}}
 
 
 def self_test():
@@ -215,7 +279,37 @@ def self_test():
             pass
         else:
             raise AssertionError('Malformed or unexpected frame accepted')
-    print('RPR v5 decoder self-test passed.')
+    # One correlated viewport with a native clear replaced by a synthetic
+    # depth submission, a game-provided motion-vector tag, and a separate
+    # legacy set. A backbuffer tag alone is not proof of missing final color.
+    status = (bytes([2, 0, 1, 1, 1]) + struct.pack('<IB', 7, 15) +
+              bytes([1, 1, 2 | 24, 3 | 24, 1 | 24, 1 | 24]) +
+              bytes(8) + bytes([4, 4]) + bytes(2) + bytes(16))
+    observed = decode_fg_status(status)
+    viewport = observed['fgInputStatus']['viewports'][0]
+    assert viewport['viewport'] == 7
+    assert viewport['frameTags']['Depth']['game']['state'] == 'no native pointer'
+    assert viewport['frameTags']['Depth']['effective']['state'] == 'synthetic'
+    assert viewport['frameTags']['Backbuffer tag']['effective']['state'] == 'backbuffer tag only'
+    assert viewport['legacyTags']['Depth']['effective']['state'] == 'unknown'
+    packet = encode_frame(FG_STATUS, status)
+    assert read_frame(Fragmented(packet), True, False, True) == (FG_STATUS, observed)
+    for data in (status[:-1], status + b'\0', bytes([3]) + status[1:],
+                 status[:3] + b'\x03' + status[4:]):
+        try:
+            decode_fg_status(data)
+        except ProtocolError:
+            pass
+        else:
+            raise AssertionError('Malformed FG status accepted')
+    for established, subscribed in ((False, True), (True, False)):
+        try:
+            read_frame(Fragmented(packet), established, False, subscribed)
+        except ProtocolError:
+            pass
+        else:
+            raise AssertionError('Unexpected FG status accepted')
+    print('RPR v6 decoder self-test passed.')
 
 
 def main():
@@ -223,6 +317,8 @@ def main():
     parser.add_argument('--self-test', action='store_true')
     parser.add_argument('--live-log', action='store_true',
                         help='Subscribe to newly emitted text (stderr); snapshots remain JSON on stdout')
+    parser.add_argument('--fg-input-status', action='store_true',
+                        help='Subscribe to structured FG input observations (JSON on stdout)')
     args = parser.parse_args()
     if args.self_test:
         self_test()
@@ -239,7 +335,7 @@ def main():
                     if remaining <= 0:
                         raise ProtocolError('Server heartbeat timed out')
                     sock.settimeout(remaining)
-                frame = read_frame(sock, established, args.live_log)
+                frame = read_frame(sock, established, args.live_log, args.fg_input_status)
                 if frame is None:
                     print('Disconnected; last state is stale.', file=sys.stderr)
                     return 0
@@ -251,6 +347,10 @@ def main():
                         sock.settimeout(HEARTBEAT_SECONDS)
                         if args.live_log:
                             sock.sendall(encode_frame(LOG_SUBSCRIBE, b'\x01'))
+                        if args.fg_input_status:
+                            sock.sendall(encode_frame(FG_STATUS_SUBSCRIBE, b'\x01'))
+                    print(json.dumps(payload, ensure_ascii=True), flush=True)
+                elif kind == FG_STATUS:
                     print(json.dumps(payload, ensure_ascii=True), flush=True)
                 elif kind == PING:
                     sock.sendall(encode_frame(PONG, payload))

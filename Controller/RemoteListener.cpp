@@ -6,6 +6,7 @@
 #include "RemoteListener.h"
 #include "../Common/RemoteProtocol.h"
 #include "../Common/RemoteAdmission.h"
+#include "../Common/FgInputStatusWire.h"
 
 #include <cstring>
 #include <cwchar>
@@ -88,8 +89,9 @@ bool EncodeSnapshot(const ControllerView& v, Packet& p)
         v.fgRetentionOff, v.fgRetentionOn, v.fgGetState, v.fgInputTrace,
         v.fgSyntheticInputs, v.fgDetailedDiagnostics, v.presentationProbing,
         v.presentationSyncOverride, v.presentationTearingOverride,
-        v.presentationTearingOff, v.presentationTearingOn, v.enableHotkeys
+        v.presentationTearingOff, v.presentationTearingOn, v.enableHotkeys, v.fgInputStatus
     };
+    static_assert(_countof(checks) == ReflexProbeUi::CheckCount);
     for (const auto& check : checks) {
         if (!p.Check(check))
             return false;
@@ -140,6 +142,10 @@ struct Peer {
     ULONGLONG pingAt = 0;
     ULONGLONG nextPingAt = 0;
     bool pingOutstanding = false;
+    bool fgStatusSubscribed = false;
+    Wire::FgStatusFrame fgStatus{};
+    size_t fgStatusSent = 0;
+    ULONGLONG fgStatusQueuedAt = 0;
     bool logSubscribed = false;
     bool logFailed = false;
     uint64_t logSequence = 0;
@@ -194,6 +200,9 @@ void DropPeer(Peer& peer)
     peer.pingId = 0;
     peer.pingAt = peer.nextPingAt = 0;
     peer.pingOutstanding = false;
+    peer.fgStatusSubscribed = false;
+    peer.fgStatus.size = peer.fgStatusSent = 0;
+    peer.fgStatusQueuedAt = 0;
     if (peer.logSubscribed && --listener->logSubscribers == 0) {
         delete[] listener->logs;
         listener->logs = nullptr;
@@ -331,6 +340,11 @@ bool ReceivePeer(Peer& peer, ULONGLONG now)
             if (Wire::GetLittle(p + Wire::kHeaderBytes, Wire::kHeartbeatPayload) != peer.pingId)
                 return false;
             peer.pingOutstanding = false;
+        } else if (header.type == Wire::kFgStatusSubscribe) {
+            if (header.payload != 1 || peer.fgStatusSubscribed) return false;
+            if (header.Size() > frame.size - consumed) break;
+            if (p[Wire::kHeaderBytes] != 1) return false;
+            peer.fgStatusSubscribed = true;
         } else if (header.type == Wire::kLogSubscribe) {
             if (header.payload != 1 || peer.logSubscribed) return false;
             if (header.Size() > frame.size - consumed) break;
@@ -432,7 +446,41 @@ SendProgress SendLog(Peer& peer, ULONGLONG now)
     return progress;
 }
 
-bool SendPeer(Peer& peer, Packet& common, bool& encoded, bool& valid, ULONGLONG now)
+struct FgStatusCandidate {
+    Wire::FgStatusFrame packet{};
+    bool encoded = false, valid = false, deferred = false;
+};
+
+bool FgStatusPending(const Peer& peer)
+{
+    return peer.fgStatusSent != peer.fgStatus.size;
+}
+
+SendProgress SendFgStatus(Peer& peer, FgStatusCandidate& common, ULONGLONG now)
+{
+    if (!peer.fgStatusSubscribed) return SendProgress::Complete;
+    if (!FgStatusPending(peer)) {
+        if (!common.encoded) {
+            ReflexProbeFgInputStatus::Report view{};
+            common.deferred = !TryReadFgInputStatus(view);
+            if (!common.deferred) common.valid = Wire::EncodeFgStatus(view, common.packet);
+            common.encoded = true;
+        }
+        if (common.deferred) return SendProgress::Complete;
+        if (!common.valid) return SendProgress::Failed;
+        if (peer.fgStatus.size == common.packet.size &&
+            std::memcmp(peer.fgStatus.bytes.data(), common.packet.bytes.data(), common.packet.size) == 0)
+            return SendProgress::Complete;
+        peer.fgStatus = common.packet;
+        peer.fgStatusSent = 0;
+        peer.fgStatusQueuedAt = now;
+    }
+    if (now - peer.fgStatusQueuedAt >= kSendDeadlineMs) return SendProgress::Failed;
+    return SendBytes(peer, peer.fgStatus.bytes.data(), peer.fgStatus.size, peer.fgStatusSent);
+}
+
+bool SendPeer(Peer& peer, Packet& common, bool& encoded, bool& valid,
+    FgStatusCandidate& fgStatus, ULONGLONG now)
 {
     if (LogOverrun(peer)) return false;
     // Never interleave a partially submitted frame with another message.
@@ -443,6 +491,14 @@ bool SendPeer(Peer& peer, Packet& common, bool& encoded, bool& valid, ULONGLONG 
         const auto progress = SendLog(peer, now);
         if (progress != SendProgress::Complete) return progress == SendProgress::Blocked;
         ++logFrames;
+    }
+    // Finish any previously queued status frame before another frame.
+    // At most one status transmission per poll; skipped intermediate state
+    // is intentional, and no pending packet can grow with game FPS.
+    const bool pendingFgStatus = FgStatusPending(peer);
+    if (pendingFgStatus) {
+        const auto progress = SendFgStatus(peer, fgStatus, now);
+        if (progress != SendProgress::Complete) return progress == SendProgress::Blocked;
     }
     const bool pendingConfiguration = ConfigurationPending(peer);
     if (pendingConfiguration) {
@@ -464,6 +520,10 @@ bool SendPeer(Peer& peer, Packet& common, bool& encoded, bool& valid, ULONGLONG 
     }
     if (!pendingConfiguration) {
         const auto progress = SendConfiguration(peer, common, encoded, valid, now);
+        if (progress != SendProgress::Complete) return progress == SendProgress::Blocked;
+    }
+    if (!pendingFgStatus && peer.fgStatusSubscribed) {
+        const auto progress = SendFgStatus(peer, fgStatus, now);
         if (progress != SendProgress::Complete) return progress == SendProgress::Blocked;
     }
     // One bounded batch of sends; no log traffic or scanning without a
@@ -676,10 +736,11 @@ bool PumpRemoteListener(int& error)
 
     Packet common{};
     bool encoded = false, valid = false;
+    FgStatusCandidate fgStatus{};
     for (size_t i = 0; i < Wire::kMaxPeers; ++i) {
         auto& peer = listener->peers[(first + i) % Wire::kMaxPeers];
         if (peer.socket == INVALID_SOCKET || !Wire::Approved(peer.view.access)) continue;
-        if (!SendPeer(peer, common, encoded, valid, GetTickCount64())) DropPeer(peer);
+        if (!SendPeer(peer, common, encoded, valid, fgStatus, GetTickCount64())) DropPeer(peer);
     }
     return true;
 }

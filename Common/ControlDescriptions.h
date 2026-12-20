@@ -20,6 +20,7 @@ inline constexpr auto MenuOverride = RPR_CAPTION("Override Menu Detection");
 inline constexpr auto RetentionOverride = RPR_CAPTION("Override FG Resource Retention");
 inline constexpr auto GetState = RPR_CAPTION("Intercept FG GetState Calls");
 inline constexpr auto InputTrace = RPR_CAPTION("FG Input Tracing");
+inline constexpr auto InputStatus = RPR_CAPTION("FG Input Status");
 inline constexpr auto Synthetic = RPR_CAPTION("Synthetic FG Inputs");
 inline constexpr auto Diagnostics = RPR_CAPTION("Detailed FG Diagnostics");
 inline constexpr auto PresentationProbing = RPR_CAPTION("Enable Presentation Probing (DXGI)");
@@ -42,7 +43,7 @@ inline constexpr Caption CaptureModes[] = { RPR_CAPTION("State Changes"), RPR_CA
 #undef RPR_CAPTION
 
 // Stable presentation identity: first 24 = v1 checks, next 5 = choices,
-// last = FPS edit. These identities do not determine visual order.
+// then FPS edit; new fields append to preserve identities. Wire order is separate.
 enum class Field : std::size_t {
     ReflexProbing = 0,
     ReflexLimit = 1,
@@ -74,11 +75,13 @@ enum class Field : std::size_t {
     SyncInterval = 27,
     CaptureMode = 28,
     Fps = 29,
-    Count = 30
+    InputStatus = 30,
+    Count = 31
 };
-inline constexpr std::size_t CheckCount = 24, ChoiceCount = 5;
+inline constexpr std::size_t LegacyCheckCount = 24, CheckCount = 25, ChoiceCount = 5;
 inline constexpr std::size_t FieldCount = static_cast<std::size_t>(Field::Count);
 constexpr std::size_t Index(Field field) { return static_cast<std::size_t>(field); }
+constexpr std::size_t CheckIndex(Field field) { return field == Field::InputStatus ? LegacyCheckCount : Index(field); }
 
 struct Description { Caption caption; bool radio; bool indent; };
 inline constexpr Description Descriptions[] = {
@@ -112,6 +115,7 @@ inline constexpr Description Descriptions[] = {
     { SyncInterval, false, true },
     { CaptureMode, false, false },
     { Fps, false, true },
+    { InputStatus, false, false },
 };
 constexpr const Description& Describe(Field field) { return Descriptions[Index(field)]; }
 
@@ -143,7 +147,8 @@ constexpr ControlKind Kind(Field field)
     if (const auto* pair = FindRadio(field))
         return field == pair->off ? ControlKind::Radio : ControlKind::RadioContinuation;
     if (field == Field::Fps) return ControlKind::Numeric;
-    return Index(field) < CheckCount ? ControlKind::Checkbox : ControlKind::Choice;
+    return Index(field) < LegacyCheckCount || field == Field::InputStatus
+        ? ControlKind::Checkbox : ControlKind::Choice;
 }
 
 constexpr bool IsDisplayedField(Field field)
@@ -164,7 +169,7 @@ constexpr bool ValidControlKinds()
         if (kind == ControlKind::Invalid) return false;
     }
     for (const auto& pair : RadioPairs) {
-        if (Index(pair.off) >= CheckCount || Index(pair.on) >= CheckCount ||
+        if (Index(pair.off) >= LegacyCheckCount || Index(pair.on) >= LegacyCheckCount ||
             pair.off == pair.on || FindRadio(pair.off) != &pair ||
             FindRadio(pair.on) != &pair || Kind(pair.off) != ControlKind::Radio ||
             Kind(pair.on) != ControlKind::RadioContinuation) return false;
@@ -186,7 +191,7 @@ inline constexpr Field ControllerFields[] = {
 };
 
 inline constexpr Field FrameGenerationFields[] = {
-    Field::FgProbing, Field::ForceAuto, Field::MenuOverride, Field::MenuOff, Field::MenuOn, Field::RetentionOverride, Field::RetentionOff, Field::RetentionOn, Field::MultiplierOverride, Field::Multiplier, Field::FgOffOverride, Field::FgOffMode, Field::Synthetic, Field::GetState, Field::InputTrace, Field::Diagnostics
+    Field::FgProbing, Field::ForceAuto, Field::MenuOverride, Field::MenuOff, Field::MenuOn, Field::RetentionOverride, Field::RetentionOff, Field::RetentionOn, Field::MultiplierOverride, Field::Multiplier, Field::FgOffOverride, Field::FgOffMode, Field::Synthetic, Field::GetState, Field::InputTrace, Field::InputStatus, Field::Diagnostics
 };
 struct Group { const char* title; const Field* fields; std::size_t count; };
 template <std::size_t N>

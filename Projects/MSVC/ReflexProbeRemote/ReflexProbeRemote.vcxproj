@@ -69,6 +69,8 @@
     <ClInclude Include="$(ReflexProbeRoot)Common\ControlDescriptions.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\WrappedFunctions.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\RemoteProtocol.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Common\FgInputStatus.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Common\FgInputStatusWire.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\RemoteSettings.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\RemoteEndpoint.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\Version.h" />

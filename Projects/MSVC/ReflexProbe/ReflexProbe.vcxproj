@@ -62,6 +62,8 @@
     <ClInclude Include="$(ReflexProbeRoot)Controller\ControllerView.h" />
     <ClInclude Include="$(ReflexProbeRoot)Controller\RemoteListener.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\RemoteProtocol.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Common\FgInputStatus.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Common\FgInputStatusWire.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\RemoteSettings.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\RemoteEndpoint.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\RemoteAdmission.h" />

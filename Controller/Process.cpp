@@ -426,6 +426,7 @@ bool CreateSharedState(DWORD processId, const wchar_t* targetPath,
     g_app.shared->presentationTearingOverrideOn = presentationPolicy.allowTearing ? 1 : 0;
     g_app.shared->wrapFgGetState = probeDlssFg && fgPolicy.wrapGetState ? 1 : 0;
     g_app.shared->traceFgInputs = probeDlssFg && fgPolicy.traceInputs ? 1 : 0;
+    g_app.shared->observeFgInputs = probeDlssFg && fgPolicy.observeInputs ? 1 : 0;
     g_app.shared->syntheticFgInputs = probeReflex && probeDlssFg && fgPolicy.syntheticInputs ? 1 : 0;
     // A DLL built with the Synthetic FG module replaces this when enabled.
     g_app.shared->continuityStatus = ReflexProbeProtocol::ContinuityUnavailable;
@@ -541,12 +542,14 @@ void LogInitialTargetPolicy(bool overrideEnabled, uint32_t overrideUs, bool forc
         : L"DLSS FG probing: disabled; FG function pointers pass through untouched.");
     LogInitialPresentationPolicy(probePresentation);
     if (probeDlssFg) {
+        if (fgPolicy.observeInputs)
+            AppendStatusLine(L"FG Input Status enabled: scalar observations only, independent of capture mode.");
         if (fgPolicy.traceInputs)
             AppendStatusLine(L"FG Input Tracing: enabled; Raw Debug shows individual calls, State Changes groups metadata.");
         else if (fgPolicy.syntheticInputs)
             AppendStatusLine(g_app.captureMode == CaptureModeBootstrapOnly
                 ? L"FG Input Tracing: disabled; Synthetic FG Inputs status label remains active."
-                : L"FG Input Tracing: disabled; only Synthetic FG Inputs operational transitions are reported.");
+                : L"FG Input Tracing: disabled; Synthetic FG operational transitions are logged.");
         else
             AppendStatusLine(L"FG Input Tracing: disabled.");
         AppendStatusLine(fgPolicy.syntheticInputs

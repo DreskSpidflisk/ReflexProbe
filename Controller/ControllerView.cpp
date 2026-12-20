@@ -117,6 +117,7 @@ ControllerView ReadControllerView()
     view.fgRetentionOn = ReadCheckbox(g_app.fgRetentionOn, Ui::Field::RetentionOn);
     view.fgGetState = ReadCheckbox(g_app.fgGetState, Ui::Field::GetState);
     view.fgInputTrace = ReadCheckbox(g_app.fgInputTrace, Ui::Field::InputTrace);
+    view.fgInputStatus = ReadCheckbox(g_app.fgInputStatus, Ui::Field::InputStatus);
     view.fgSyntheticInputs = ReadCheckbox(g_app.fgSyntheticInputs, Ui::Field::Synthetic);
     view.fgDetailedDiagnostics = ReadCheckbox(g_app.fgDetailedDiagnosticsControl, Ui::Field::Diagnostics);
     view.presentationProbing = ReadCheckbox(g_app.presentationProbing, Ui::Field::PresentationProbing);
@@ -154,6 +155,43 @@ ControllerView ReadControllerView()
     ReadText(g_app.wrappedInventory, view.wrappedLabel);
     view.wrappedFunctionBits = static_cast<uint32_t>(g_app.wrappedFunctionBits);
     return view;
+}
+
+bool TryReadFgInputStatus(ReflexProbeFgInputStatus::Report& out)
+{
+    namespace Model = ReflexProbeFgInputStatus;
+    Model::Report waiting{};
+    if (!g_app.fgProbing || !g_app.fgInputStatus ||
+        Button_GetCheck(g_app.fgProbing) != BST_CHECKED ||
+        Button_GetCheck(g_app.fgInputStatus) != BST_CHECKED) {
+        out = waiting;
+        return true;
+    }
+    waiting.activity = Model::Activity::Waiting;
+    if (!g_app.process || !g_app.shared || !g_app.shared->observeFgInputs) {
+        out = waiting;
+        return true;
+    }
+    auto* shared = g_app.shared;
+    // Never wait for the game writer. A transient in-progress mutation
+    // defers publication for this poll; actual dropped evidence invalidates
+    // the report instead of presenting old data as current.
+    for (unsigned attempt = 0; attempt < 3; ++attempt) {
+        const LONG before = InterlockedCompareExchange(&shared->fgInputStatusSequence, 0, 0);
+        if (before & 1) continue;
+        const Model::RawState raw = shared->fgInputStatus;
+        MemoryBarrier();
+        const LONG missed = InterlockedCompareExchange(&shared->fgInputStatusMissed, 0, 0);
+        const LONG after = InterlockedCompareExchange(&shared->fgInputStatusSequence, 0, 0);
+        if (before == after && !(after & 1) && !missed) {
+            out = Model::Project(raw, GetTickCount64());
+            return true;
+        }
+    }
+    if (!InterlockedCompareExchange(&shared->fgInputStatusMissed, 0, 0)) return false;
+    waiting.observationGap = 1;
+    out = waiting;
+    return true;
 }
 
 } // namespace ReflexProbeController

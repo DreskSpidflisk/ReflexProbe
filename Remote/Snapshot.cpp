@@ -91,9 +91,10 @@ bool Decode(const uint8_t* data, size_t size, Snapshot& out)
 
 bool Stream::Commit(size_t count, Snapshot& latest, bool& updated,
     Wire::SettingResult* result, bool* snapshotBeforeResult, uint32_t* ping, bool established,
-    std::string* liveLog)
+    std::string* liveLog, ReflexProbeFgInputStatus::Report* fgStatus, bool* fgUpdated)
 {
     updated = false;
+    if (fgUpdated) *fgUpdated = false;
     if (result) *result = {};
     if (ping) *ping = 0;
     if (snapshotBeforeResult) *snapshotBeforeResult = false;
@@ -108,7 +109,9 @@ bool Stream::Commit(size_t count, Snapshot& latest, bool& updated,
         const auto n = header.payload;
         if (type != Wire::kSnapshot && (type != Wire::kSettingResult || !result || n != 5) &&
             (type != Wire::kPing || !ping || n != Wire::kHeartbeatPayload) &&
-            (type != Wire::kLiveLog || !liveLog))
+            (type != Wire::kLiveLog || !liveLog) &&
+            (type != Wire::kFgStatus || !fgStatus || n < Wire::kFgStatusPrefix ||
+                n > Wire::kFgStatusMaxPayload))
             return false;
         const size_t frame = header.Size();
         if (frame > used_ - consumed) break;
@@ -119,6 +122,10 @@ bool Stream::Commit(size_t count, Snapshot& latest, bool& updated,
             if ((!established && !updated) || *ping) return false;
             *ping = Wire::GetLittle(p + Wire::kHeaderBytes, Wire::kHeartbeatPayload);
             if (!*ping) return false;
+        } else if (type == Wire::kFgStatus) {
+            if ((!established && !updated) || !Wire::DecodeFgStatus(p, frame, *fgStatus))
+                return false;
+            if (fgUpdated) *fgUpdated = true;
         } else if (type == Wire::kLiveLog) {
             if ((!established && !updated) || !ValidUtf8(p + Wire::kHeaderBytes, n))
                 return false;

@@ -63,8 +63,8 @@ inline SettingView ViewSetting(const Snapshot& snapshot, Ui::Field field,
         view.availability = Wire::CombineAvailability(off.availability, on.availability);
         if (off.checked != on.checked) view.selected = on.checked ? 1 : 0;
         view.text = Presentation::RadioValue(off.checked, on.checked);
-    } else if (index < Ui::CheckCount) {
-        const auto& check = snapshot.checks[index];
+    } else if (Ui::Kind(field) == Ui::ControlKind::Checkbox) {
+        const auto& check = snapshot.checks[Ui::CheckIndex(field)];
         view.availability = check.availability;
         view.selected = check.checked ? 1 : 0;
         view.text = check.checked ? Ui::On.text : Ui::Off.text;
@@ -72,7 +72,7 @@ inline SettingView ViewSetting(const Snapshot& snapshot, Ui::Field field,
         view.availability = snapshot.fpsAvailability;
         view.text = snapshot.texts[0];
     } else {
-        const auto& choice = snapshot.choices[index - Ui::CheckCount];
+        const auto& choice = snapshot.choices[index - Ui::LegacyCheckCount];
         view.availability = choice.availability;
         if (choice.index >= 0 && static_cast<size_t>(choice.index) < items.size()) {
             view.selected = choice.index;

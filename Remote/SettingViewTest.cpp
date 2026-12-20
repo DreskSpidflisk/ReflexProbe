@@ -63,6 +63,9 @@ int main()
     snapshot.checks[0] = {true, static_cast<W::Availability>(7)};
     view = Rpr::ViewSetting(snapshot, F::ReflexProbing, {});
     Require(view.selected == 1 && !Rpr::CanEditSetting(snapshot, view, true, false));
+    snapshot.checks[Ui::CheckIndex(F::InputStatus)] = {true, W::Availability::Available};
+    view = Rpr::ViewSetting(snapshot, F::InputStatus, {});
+    Require(view.selected == 1 && Rpr::CanEditSetting(snapshot, view, true, false));
     Require(Rpr::ChoicesFor(snapshot, F::Hotkeys).empty());
     Require(Rpr::ViewSetting(snapshot, F::Hotkeys, {}).availability == W::Availability::Unavailable);
     Require(std::string(Rpr::SettingFailure(W::SettingOutcome::Denied)) == "Permission denied");

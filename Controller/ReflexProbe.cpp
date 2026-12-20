@@ -69,6 +69,7 @@ constexpr int kSettingControlIds[] = {
     IDC_PRESENTATION_SYNC_CHOICE,
     IDC_CAPTURE_MODE,
     IDC_OVERRIDE_FPS,
+    IDC_FG_INPUT_STATUS,
 };
 static_assert(_countof(kSettingControlIds) == Ui::FieldCount);
 
@@ -352,6 +353,7 @@ FgPolicy ReadFgPolicyFromUi()
         if (policy.syntheticInputs)
             policy.overrideOffAfterSuccessfulOn = policy.keepReflexOn = true;
         policy.traceInputs = Button_GetCheck(g_app.fgInputTrace) == BST_CHECKED;
+        policy.observeInputs = Button_GetCheck(g_app.fgInputStatus) == BST_CHECKED;
     }
     return policy;
 }
@@ -650,6 +652,8 @@ void UpdateAcquisitionControls()
         SetSettingAvailability(g_app.fgSyntheticInputs, Ui::Field::Synthetic, reflexEnabled && fgEnabled, probeSelectionLocked);
     if (g_app.fgInputTrace)
         SetSettingAvailability(g_app.fgInputTrace, Ui::Field::InputTrace, fgEnabled, probeSelectionLocked);
+    if (g_app.fgInputStatus)
+        SetSettingAvailability(g_app.fgInputStatus, Ui::Field::InputStatus, fgEnabled, probeSelectionLocked);
     if (g_app.fgDetailedDiagnosticsControl) {
         // The stored State Changes preference survives a temporarily forced
         // checkbox state, just as the standalone FG Off override choice does.
@@ -811,7 +815,7 @@ ReflexProbeRemoteProtocol::SettingOutcome ApplyRemoteSetting(
         return CommitReflexLimitUiChange(false, true, false) ? Outcome::Accepted : Outcome::Failed;
     case F::ForceBoost:
         return ApplyPolicyToShared(false, true, false) ? Outcome::Accepted : Outcome::Failed;
-    case F::CountSleep: case F::GetState: case F::InputTrace: break;
+    case F::CountSleep: case F::GetState: case F::InputTrace: case F::InputStatus: break;
     case F::Synthetic:
         UpdateAcquisitionControls(); UpdateSyntheticStatusLabel(); break;
     case F::SyncOverride: case F::TearingOverride:
@@ -1420,12 +1424,14 @@ bool LaunchAndInject()
         : L"Presentation probing: disabled.");
     LogInitialPresentationPolicy(probePresentation);
     if (probeDlssFg) {
+        if (fgPolicy.observeInputs)
+            AppendStatusLine(L"FG Input Status enabled: scalar observations only, independent of capture mode.");
         if (fgPolicy.traceInputs)
             AppendStatusLine(L"FG Input Tracing: enabled; Raw Debug shows individual calls, State Changes groups metadata.");
         else if (fgPolicy.syntheticInputs)
             AppendStatusLine(g_app.captureMode == CaptureModeBootstrapOnly
                 ? L"FG Input Tracing: disabled; Synthetic FG Inputs status label remains active."
-                : L"FG Input Tracing: disabled; only Synthetic FG Inputs operational transitions are reported.");
+                : L"FG Input Tracing: disabled; Synthetic FG operational transitions are logged.");
         else
             AppendStatusLine(L"FG Input Tracing: disabled.");
         AppendStatusLine(fgPolicy.syntheticInputs
@@ -1693,6 +1699,8 @@ void CreateControllerControls(HWND window)
         WS_VISIBLE | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX, IDC_FG_PROBING);
     controls.Add(g_app.fgInputTrace, L"BUTTON", Ui::InputTrace.wide,
         WS_VISIBLE | BS_AUTOCHECKBOX, IDC_FG_INPUT_TRACE);
+    controls.Add(g_app.fgInputStatus, L"BUTTON", Ui::InputStatus.wide,
+        WS_VISIBLE | BS_AUTOCHECKBOX, IDC_FG_INPUT_STATUS);
     controls.Add(g_app.fgSyntheticInputs, L"BUTTON", Ui::Synthetic.wide,
         WS_VISIBLE | BS_AUTOCHECKBOX, IDC_FG_SYNTHETIC_INPUTS);
 
@@ -1975,6 +1983,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case IDC_COUNT_REFLEX_SLEEP:
         case IDC_FG_WRAP_GET_STATE:
         case IDC_FG_INPUT_TRACE:
+        case IDC_FG_INPUT_STATUS:
             return 0;
         case IDC_FG_SYNTHETIC_INPUTS:
             if (HIWORD(wParam) == BN_CLICKED) {

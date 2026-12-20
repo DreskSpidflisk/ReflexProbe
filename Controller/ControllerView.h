@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include "../Common/ControlDescriptions.h"
 #include "../Common/RemoteProtocol.h"
+#include "../Common/FgInputStatus.h"
 
 namespace ReflexProbeController {
 
@@ -58,6 +59,7 @@ struct ControllerView {
     CheckboxView fgRetentionOn;
     CheckboxView fgGetState;
     CheckboxView fgInputTrace;
+    CheckboxView fgInputStatus;
     CheckboxView fgSyntheticInputs;
     CheckboxView fgDetailedDiagnostics;
 
@@ -82,5 +84,7 @@ struct ControllerView {
 // Call only on the controller thread, after the controls are initialized.
 // Reading this view does not poll, change policy, or update any controls.
 ControllerView ReadControllerView();
+// On-demand, bounded read of independent DLL FG input state.
+bool TryReadFgInputStatus(ReflexProbeFgInputStatus::Report& out);
 
 } // namespace ReflexProbeController

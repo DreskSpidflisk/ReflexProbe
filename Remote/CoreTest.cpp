@@ -12,8 +12,8 @@ void Require(bool result) { if (!result) { std::cerr << "RPR core test failed\n"
 void Append(Bytes& b, uint32_t v, size_t n) { for (size_t i = 0; i < n; ++i) b.push_back(static_cast<uint8_t>(v >> (8*i))); }
 Bytes Frame()
 {
-    Bytes b = {'R','P','R','1',5,0,1,0,0,0,0,0,2};
-    b.insert(b.end(), 24, 1);
+    Bytes b = {'R','P','R','1',6,0,1,0,0,0,0,0,2};
+    b.insert(b.end(), ReflexProbeUi::CheckCount, 1);
     b[14] = 5; // checked, locked
     b[15] = 14; // unchecked, unknown reason 7
     for (int i = 0; i < 5; ++i) { b.push_back(0); b.push_back(i == 1 ? 2 : 0); }
@@ -43,13 +43,14 @@ int main()
     Require(v.fpsAvailability == Rpr::Availability::Unavailable && v.wrappedFunctionBits == 0x20000001u);
     Bytes pair = frame; pair.insert(pair.end(), frame.begin(), frame.end());
     Require(Feed(s, pair, v, updated) && updated && !s.Pending());
-    for (size_t index : {size_t(0), size_t(4), size_t(6), size_t(9), size_t(12), size_t(38), frame.size()-6}) {
+    for (size_t index : {size_t(0), size_t(4), size_t(6), size_t(9), size_t(12), size_t(39), frame.size()-6}) {
         auto bad = frame; bad[index] = 255; s.Reset(); Require(!Feed(s, bad, v, updated));
     }
     auto v1 = frame; v1[4] = 1; s.Reset(); Require(!Feed(s, v1, v, updated));
     auto v2 = frame; v2[4] = 2; s.Reset(); Require(!Feed(s, v2, v, updated));
     auto v3 = frame; v3[4] = 3; s.Reset(); Require(!Feed(s, v3, v, updated));
     auto v4 = frame; v4[4] = 4; s.Reset(); Require(!Feed(s, v4, v, updated));
+    auto v5 = frame; v5[4] = 5; s.Reset(); Require(!Feed(s, v5, v, updated));
     auto rw = frame; rw.back() = 2; s.Reset();
     Require(Feed(s, rw, v, updated) && updated && v.access == ReflexProbeRemoteProtocol::Access::ReadWrite);
     for (uint8_t access : {uint8_t(0), uint8_t(3), uint8_t(255)}) {
@@ -92,6 +93,55 @@ int main()
     s.Reset();
     Require(!Feed(s, Bytes(resultFrame.bytes.begin(), resultFrame.bytes.begin() + resultFrame.size), v, updated));
     Require(v.access == Access::ReadOnly);
+    // FG status has a separate subscription and update flag; semantic
+    // projection excludes changing timestamps and explicit frame numbers.
+    namespace Fg = ReflexProbeFgInputStatus;
+    Fg::RawState raw{};
+    auto& vp = raw.viewports[0];
+    vp.used = vp.fgOptionsSeen = vp.frameKnown = vp.frameTagsSeen = 1;
+    vp.id = 7;
+    vp.frame = 99;
+    auto* ahead = Fg::FindConstantFrame(vp, 101);
+    Require(ahead != nullptr);
+    Fg::Assign(ahead->values, Fg::State::Game, Fg::Lifetime::Unknown, false, 100);
+    Require(Fg::Project(raw, 100).viewports[0].constants.game.state == Fg::State::Unknown);
+    auto* matching = Fg::FindConstantFrame(vp, 99);
+    Require(matching != nullptr);
+    Fg::Assign(matching->values, Fg::State::Game, Fg::Lifetime::Unknown, false, 100);
+    Require(Fg::Project(raw, 100).viewports[0].constants.game.state == Fg::State::Game);
+    Require(Fg::FindConstantFrame(vp, 100) != nullptr);
+    Fg::Assign(Fg::FindConstantFrame(vp, 100)->values, Fg::State::Game, Fg::Lifetime::Unknown, false, 200);
+    Require(Fg::NewerFrame(0, UINT32_MAX) && !Fg::NewerFrame(99, 100));
+    vp.frameTags[0] = {{Fg::State::ExplicitNull, Fg::Lifetime::UntilPresent, 100},
+                       {Fg::State::Synthetic, Fg::Lifetime::UntilPresent, 100}};
+    FgStatusFrame statusFrame{}, unchanged{};
+    Require(EncodeFgStatus(Fg::Project(raw, 101), statusFrame));
+    vp.frame = 100;
+    vp.frameTags[0].game.tick = vp.frameTags[0].effective.tick = 200;
+    Require(EncodeFgStatus(Fg::Project(raw, 201), unchanged) &&
+        statusFrame.size == unchanged.size && statusFrame.bytes == unchanged.bytes);
+    Fg::Report status{};
+    Require(DecodeFgStatus(statusFrame.bytes.data(), statusFrame.size, status) &&
+        status.count == 1 && status.viewports[0].id == 7 &&
+        status.viewports[0].frameTags[0].game.state == Fg::State::ExplicitNull &&
+        status.viewports[0].frameTags[0].effective.state == Fg::State::Synthetic &&
+        status.viewports[0].legacyTags[0].effective.state == Fg::State::Unknown);
+    Require(EncodeFgStatus(Fg::Project(raw, 1200), unchanged) &&
+        DecodeFgStatus(unchanged.bytes.data(), unchanged.size, status) &&
+        status.viewports[0].frameTags[0].effective.stale);
+    auto badStatus = statusFrame;
+    badStatus.bytes[kHeaderBytes + 2] = 9;
+    Require(!DecodeFgStatus(badStatus.bytes.data(), badStatus.size, status));
+    s.Reset();
+    bool fgUpdated = false;
+    for (size_t i = 0; i < statusFrame.size; ++i) {
+        *s.WritePtr() = statusFrame.bytes[i];
+        Require(s.Commit(1, v, updated, &result, nullptr, nullptr, true, nullptr,
+            &status, &fgUpdated));
+        Require(!updated && fgUpdated == (i + 1 == statusFrame.size));
+    }
+    s.Reset();
+    Require(!Feed(s, Bytes(statusFrame.bytes.begin(), statusFrame.bytes.begin() + statusFrame.size), v, updated));
     // Mixed server frames: snapshot/result, heartbeat and log batches
     // share one stream, without a log update looking like config change.
     Bytes pingFrame(kControlFrameBytes);
@@ -103,13 +153,14 @@ int main()
     auto mixed = combined;
     mixed.insert(mixed.end(), pingFrame.begin(), pingFrame.end());
     mixed.insert(mixed.end(), logFrame.begin(), logFrame.end());
+    mixed.insert(mixed.end(), statusFrame.bytes.begin(), statusFrame.bytes.begin() + statusFrame.size);
     mixed.insert(mixed.end(), logFrame.begin(), logFrame.end());
     uint32_t ping = 0;
     std::string log;
     s.Reset();
     std::memcpy(s.WritePtr(), mixed.data(), mixed.size());
     Require(s.Commit(mixed.size(), v, updated, &result, &snapshotBeforeResult,
-        &ping, true, &log) && updated && snapshotBeforeResult &&
+        &ping, true, &log, &status, &fgUpdated) && updated && fgUpdated && snapshotBeforeResult &&
         result.id == 7 && ping == 42 && log == text + text && !s.Pending());
     s.Reset();
     log.clear();

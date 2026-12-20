@@ -72,7 +72,8 @@ enum ControlId : int {
     IDC_STATUS_ZOOM,
     IDC_LISTENING_MODE,
     IDC_REMOTE_ACTION,
-    IDC_STATUS_FOLLOW
+    IDC_STATUS_FOLLOW,
+    IDC_FG_INPUT_STATUS
 };
 
 struct FgPolicy {
@@ -87,6 +88,7 @@ struct FgPolicy {
     bool retainResourcesWhenOff = true; // when checked, default radio is On
     bool wrapGetState = false;
     bool traceInputs = false;
+    bool observeInputs = false;
     bool syntheticInputs = false;
     bool keepReflexOn = false; // selected with Synthetic FG
 };
@@ -213,6 +215,7 @@ struct AppState {
     HWND fgForceAutoOn = nullptr;
     HWND fgGetState = nullptr;
     HWND fgInputTrace = nullptr;
+    HWND fgInputStatus = nullptr;
     HWND fgSyntheticInputs = nullptr;
     bool syntheticOffOverrideLocked = false;
     bool savedStandaloneOffOverride = false;

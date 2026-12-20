@@ -18,9 +18,12 @@ public:
     // Supply a log destination on each poll to opt into live-only text.
     // It is cleared at the start of the poll and receives the bounded batch
     // decoded during that poll, even when configuration is unchanged.
-    // Once requested, keep supplying it until disconnect. The current FLTK
-    // configuration-only window does not subscribe.
-    bool Poll(Snapshot& latest, bool& updated, std::string* liveLog = nullptr);
+    // Once requested, keep supplying it until disconnect. FG status uses its
+    // own opt-in destination and update flag, independent of log/configuration.
+    // The FG Inputs graphical page is a later branch; no status subscription
+    // occurs merely because the graphical client connects.
+    bool Poll(Snapshot& latest, bool& updated, std::string* liveLog = nullptr,
+        ReflexProbeFgInputStatus::Report* fgStatus = nullptr, bool* fgUpdated = nullptr);
     bool RequestSetting(ReflexProbeUi::Field field, uint32_t value = 0,
         std::string_view fps = {});
     bool SettingPending() const;
