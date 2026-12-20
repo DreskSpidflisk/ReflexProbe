@@ -437,6 +437,9 @@ active, new text still arrives and the bounded history is still trimmed.
 
 The maintainer tested the initial Windows Log view and reported erratic
 scrolling and intermittent stalls during Raw Debug. The revised view
-uses an incremental visual-row index and explicit follow state; its
-runtime validation is pending. Structured FG Inputs remain future work.
+uses an incremental visual-row index and explicit follow state. The
+maintainer reported responsive Windows Raw Debug viewing after the correction;
+stationary text at the oldest retained position advances when a prefix is
+evicted. Final toolbar spacing still needs visual confirmation. Structured
+FG Inputs remain future work.
 See [Development.md](Development.md) for validation scope.

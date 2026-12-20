@@ -593,3 +593,15 @@ trim while paused and while following, zoom and resizing of a full
 history. If ingress still stalls, compare with a simultaneously
 subscribed inspector or the local Controller log before changing
 transport scheduling. The correction has had source review only.
+
+### Maintainer follow-up
+
+The maintainer reported that the corrected Windows client remained extremely
+responsive, even under sustained Raw Debug. Following the tail continued to
+show new diagnostics rapidly. At the oldest retained text, the view stayed
+stationary for several seconds, then advanced when older history was evicted;
+this is consistent with the existing batched prefix eviction, not evidence
+of an ingress stall. The final Follow toolbar spacing adjustment still needs
+visual confirmation. The client follow-up was accepted and merged to main.
+The local Controller Follow correction is separate and awaits its own native
+validation.

@@ -45,9 +45,9 @@ Network security is the operator's responsibility. Target selection and
 acquisition remain local. The v5 development transport adds heartbeat
 and opt-in live log delivery. The native client's Log tab subscribes to
 new text and retains bounded local history across connections; Clear,
-zoom, Word Wrap and Follow affect only the client. The revised graphical
-view awaits runtime validation after the maintainer's Windows Raw Debug
-scrolling findings.
+zoom, Word Wrap and Follow affect only the client. The maintainer reported that the corrected Windows graphical view remained
+responsive during sustained Raw Debug, including while reading older text.
+The final toolbar spacing adjustment remains to be visually confirmed.
 The v1.2.0 release binaries use remote protocol v4; build matching
 Controller and Remote binaries for v5.
 
@@ -87,7 +87,16 @@ Full measurements, exceptions, and per-game evidence: **[Test findings](docs/Tes
 
 ### Status text zoom
 
-Hold Ctrl and scroll the mouse wheel over the Status / API requests log to adjust its font in 10-percentage-point steps (70%–200%). Select any of the same percentages from the zoom dropdown, including 100% (13-pixel Go Mono) to restore the default. Ctrl+wheel and the dropdown stay synchronized. The regular Go Mono 2.010 font is embedded in the controller and registered privately in memory; no installation or additional runtime files are required. If font registration or initial face selection fails, the original Windows fixed-pitch stock font is used instead. GDI rounds requested font sizes to whole pixels. Normal scrolling is unchanged, and the selection lasts for the current controller session, including capture mode, Clear and Word Wrap changes. No global hotkey or capture setting is involved.
+Hold Ctrl and scroll the mouse wheel over the Status / API requests log to adjust its font in 10-percentage-point steps (70%–200%). Select any of the same percentages from the zoom dropdown, including 100% (13-pixel Go Mono) to restore the default. Ctrl+wheel and the dropdown stay synchronized. The regular Go Mono 2.010 font is embedded in the controller and registered privately in memory; no installation or additional runtime files are required. If font registration or initial face selection fails, the original Windows fixed-pitch stock font is used instead. GDI rounds requested font sizes to whole pixels. The zoom selection lasts for the current controller session, including capture mode, Clear and Word Wrap changes. No global hotkey or capture setting is involved.
+
+**Follow** defaults on. Scroll away from the newest output or interact with
+the log text to pause following while new diagnostics continue to arrive.
+The view retains its place and selection until older history is discarded.
+Check Follow, press Ctrl+End in the log, or scroll down to the bottom without
+a selection to resume; explicitly enabling Follow clears the selection.
+Zoom, Word Wrap and resizing preserve the paused position where possible.
+Clear (idle only) restores the startup banner and enables Follow again.
+Follow is a local presentation preference, not a capture or Remote setting.
 
 Go Mono is distributed under its [BSD license](Controller/Fonts/Go-Mono-LICENSE.txt), included unmodified from [upstream Go fonts 2.010](https://github.com/golang/image/tree/41969df76e82aeec85fa3821b1e24955ea993001/font/gofont/ttfs). The full notice is also embedded in ReflexProbe.exe and available via **Go Mono license...** in the title-bar system menu.
 
