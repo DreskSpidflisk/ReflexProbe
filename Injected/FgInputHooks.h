@@ -43,6 +43,11 @@ struct InputObserver {
 bool RegisterInputObserver(const InputObserver* observer);
 // FgInputApi bits requested by the observer for this session; 0 = inactive.
 uint32_t ObserverApiMask();
+// Independent status diagnostic; immutable once the target is acquired.
+bool InputStatusEnabled();
+// Synthetic frame-tag path calls the original directly under its existing guard.
+void ObserveSyntheticFrameTags(uint32_t viewport, uint32_t frame,
+    const sl::ResourceTag* tags, uint32_t count, sl::Result result);
 
 void Initialize(ReflexProbeProtocol::SharedState* shared, void (*reportError)(const wchar_t*));
 FARPROC ResolveFgInputExport(uint32_t api, FARPROC address);

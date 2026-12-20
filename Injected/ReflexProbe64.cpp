@@ -193,14 +193,16 @@ bool IsFgInputTraceEnabled()
 bool IsFgInputInterceptionEnabled()
 {
     return IsFgInputTraceEnabled() ||
-        (IsFgProbingEnabled() && FgInputHooks::ObserverApiMask() != 0);
+        (IsFgProbingEnabled() && (FgInputHooks::ObserverApiMask() != 0 ||
+            FgInputHooks::InputStatusEnabled()));
 }
 
 bool IsFgInputApiSelected(uint32_t api)
 {
     using namespace ReflexProbeProtocol;
     if (api >= FgInputApiCount || !IsFgInputInterceptionEnabled()) return false;
-    return IsFgInputTraceEnabled() || (FgInputHooks::ObserverApiMask() & (1u << api)) != 0;
+    return IsFgInputTraceEnabled() || FgInputHooks::InputStatusEnabled() ||
+        (FgInputHooks::ObserverApiMask() & (1u << api)) != 0;
 }
 
 std::atomic<PFun_slGetFeatureFunction*> g_realGetFeatureFunction{nullptr};

@@ -7,11 +7,12 @@
 #include <stdint.h>
 #include <stdlib.h> // MSVC _countof
 #include "WrappedFunctions.h"
+#include "FgInputStatus.h"
 
 namespace ReflexProbeProtocol {
 
 constexpr uint32_t kMagic = 0x31505246; // "FRP1" little-endian.
-constexpr uint32_t kVersion = 32;
+constexpr uint32_t kVersion = 33;
 constexpr uint32_t kEventCapacity = 4096;
 constexpr uint32_t kPathChars = 1024;
 constexpr uint32_t kVersionChars = 64;
@@ -19,7 +20,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-11.98-legacy-tag-continuity";
+constexpr wchar_t kBuildTag[] = L"2026-12-19.99-fg-input-state";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -246,6 +247,7 @@ struct SharedState {
     LONG wrapFgGetState; // acquisition-time, original pointer when false
     LONG traceFgInputs; // experimental, acquisition-time
     LONG syntheticFgInputs; // Synthetic FG opt-in, acquisition-time
+    LONG observeFgInputs; // independent status-only acquisition-time diagnostic
     volatile LONG fgPolicyBits;
     volatile LONG presentationSyncOverrideEnabled;
     volatile LONG presentationSyncInterval; // 0-4
@@ -281,6 +283,12 @@ struct SharedState {
     wchar_t fgMethod[256];
     wchar_t injectedBuild[kVersionChars];
     wchar_t lastError[kErrorChars];
+
+    // One nonblocking writer at a time, odd sequence during mutation.
+    // Contention is marked separately so a missed observation never looks definitive.
+    volatile LONG fgInputStatusSequence;
+    volatile LONG fgInputStatusMissed;
+    ReflexProbeFgInputStatus::RawState fgInputStatus;
 
     ReflexEvent events[kEventCapacity];
 };

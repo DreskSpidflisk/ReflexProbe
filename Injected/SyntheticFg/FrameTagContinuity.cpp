@@ -3,6 +3,7 @@
 #endif
 #define NOMINMAX
 #include "FrameTagContinuity.h"
+#include "../FgInputHooks.h"
 #include "FgPrivateTextures.h"
 #include <sl_dlss_g.h>
 #include <wrl/client.h>
@@ -551,6 +552,9 @@ bool Submit(TagFn* real, const sl::FrameToken& frame,
     // is held. Use the exact live frame reference and original export.
     // HUDless/UIAlpha stay null as the native game requested.
     result = real(frame, viewport, tags, static_cast<uint32_t>(_countof(tags)), nullptr);
+    if (FgInputHooks::InputStatusEnabled())
+        FgInputHooks::ObserveSyntheticFrameTags(vp, static_cast<uint32_t>(frame),
+            tags, static_cast<uint32_t>(_countof(tags)), result);
     note = {};
     note.outcome = !batched && f.clearOnly ? Outcome::SyntheticClearOnly : Outcome::Synthetic;
     if (result != sl::Result::eOk)

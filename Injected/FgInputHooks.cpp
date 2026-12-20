@@ -3,6 +3,7 @@
 #endif
 #define NOMINMAX
 #include "FgInputHooks.h"
+#include "FgInputStatusWriter.h"
 #include <sl_reflex.h>
 #include <sl_dlss_g.h>
 #include <atomic>
@@ -17,6 +18,7 @@ void (*g_reportError)(const wchar_t*) = nullptr;
 // unit's static initializer. Written once, before any hook is installed.
 const InputObserver* g_observer = nullptr;
 uint32_t g_observerMask = 0;
+bool g_statusEnabled = false;
 
 bool IsFgInputTraceEnabled()
 {
@@ -42,10 +44,13 @@ uint32_t ObserverApiMask()
     return g_observerMask;
 }
 
+bool InputStatusEnabled() { return g_statusEnabled; }
+
 void Initialize(ReflexProbeProtocol::SharedState* shared, void (*reportError)(const wchar_t*))
 {
     g_shared = shared;
     g_reportError = reportError;
+    g_statusEnabled = shared && shared->probeDlssFgEnabled && shared->observeFgInputs;
     constexpr uint32_t validMask = (1u << ReflexProbeProtocol::FgInputApiCount) - 1;
     g_observerMask = g_observer && g_observer->initialize
         ? g_observer->initialize(shared) & validMask : 0;
@@ -53,6 +58,8 @@ void Initialize(ReflexProbeProtocol::SharedState* shared, void (*reportError)(co
 
 void NotifySetOptions(const ReflexProbeProtocol::FgEventData& data, sl::Result result)
 {
+    if (g_statusEnabled && data.optionsPresent && result == sl::Result::eOk)
+        FgInputStatusWriter::Options(g_shared, data.viewport);
     if (g_observerMask && g_observer->setOptions)
         g_observer->setOptions(data, result);
 }
@@ -326,26 +333,33 @@ void InspectTagDetails(ReflexProbeProtocol::FgInputData& d,
 }
 
 void InspectFgTags(ReflexProbeProtocol::FgInputData& d, const sl::ResourceTag* tags,
-                   uint32_t count)
+                   uint32_t count, uint32_t* uncertain = nullptr, bool details = true)
 {
     d.count = count;
     d.uninspected = count;
-    InspectTagDetails(d, tags, count);
-    if (!tags)
+    if (details) InspectTagDetails(d, tags, count);
+    if (!tags) {
+        if (uncertain && count) *uncertain = ReflexProbeFgInputStatus::kResourceMask;
         return;
+    }
     constexpr uint32_t maxTags = 256;
     const uint32_t limit = count < maxTags ? count : maxTags;
+    if (uncertain && count > limit) *uncertain = ReflexProbeFgInputStatus::kResourceMask;
     for (uint32_t i = 0; i < limit; ++i) {
         const auto& tag = tags[i];
         // Stop at unknown array version; never walk an unknown stride.
         if (tag.structVersion != sl::kStructVersion1 ||
-            tag.structType != sl::ResourceTag::s_structType)
+            tag.structType != sl::ResourceTag::s_structType) {
+            if (uncertain) *uncertain = ReflexProbeFgInputStatus::kResourceMask;
             break;
+        }
         const uint32_t bit = FgTagBit(tag.type);
-        if (!bit || (tag.resource &&
-            (tag.resource->structVersion != sl::kStructVersion1 ||
-             tag.resource->structType != sl::Resource::s_structType)))
+        if (!bit) continue;
+        if (tag.resource && (tag.resource->structVersion != sl::kStructVersion1 ||
+             tag.resource->structType != sl::Resource::s_structType)) {
+            if (uncertain) *uncertain |= bit;
             continue;
+        }
         --d.uninspected;
         d.tagMask |= bit;
         if (tag.resource && tag.resource->native)
@@ -381,6 +395,8 @@ sl::Result HookFgInputConstants(const sl::Constants& values, const sl::FrameToke
         d.depthInverted = static_cast<uint32_t>(values.depthInverted);
     }
     const auto result = real(values, frame, viewport);
+    if (g_statusEnabled)
+        FgInputStatusWriter::Constants(g_shared, d.viewport, d.frame, false, result == sl::Result::eOk);
     if ((g_observerMask & (1u << ReflexProbeProtocol::FgInputConstants)) &&
         g_observer->constants)
         g_observer->constants(values, d.viewport, d.frame, result);
@@ -399,8 +415,11 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
         return sl::Result::eErrorInvalidState;
     auto d = NewFgInput(ReflexProbeProtocol::FgInputTag);
     d.viewport = static_cast<uint32_t>(viewport);
-    InspectFgTags(d, tags, count);
+    uint32_t uncertain = 0;
+    InspectFgTags(d, tags, count, g_statusEnabled ? &uncertain : nullptr);
     const auto result = real(viewport, tags, count, cmd);
+    if (g_statusEnabled)
+        FgInputStatusWriter::Tags(g_shared, d, uncertain, false, false, result == sl::Result::eOk);
     PublishFgInput(d, result);
     if ((g_observerMask & (1u << ReflexProbeProtocol::FgInputTag)) && g_observer->tag)
         g_observer->tag(viewport, tags, count, d, result);
@@ -419,8 +438,11 @@ sl::Result HookFgInputTagForFrame(const sl::FrameToken& frame, const sl::Viewpor
     auto d = NewFgInput(ReflexProbeProtocol::FgInputTagForFrame);
     d.viewport = static_cast<uint32_t>(viewport);
     d.frame = static_cast<uint32_t>(frame);
-    InspectFgTags(d, tags, count);
+    uint32_t uncertain = 0;
+    InspectFgTags(d, tags, count, g_statusEnabled ? &uncertain : nullptr);
     const auto result = real(frame, viewport, tags, count, cmd);
+    if (g_statusEnabled)
+        FgInputStatusWriter::Tags(g_shared, d, uncertain, true, false, result == sl::Result::eOk);
     PublishFgInput(d, result);
     if ((g_observerMask & (1u << ReflexProbeProtocol::FgInputTagForFrame)) &&
         g_observer->tagForFrame)
@@ -445,6 +467,9 @@ sl::Result HookFgInputFrameToken(sl::FrameToken*& token, const uint32_t* frameIn
     const auto result = real(token, frameIndex);
     if (result == sl::Result::eOk && token)
         d.frame = static_cast<uint32_t>(*token);
+    if (g_statusEnabled)
+        FgInputStatusWriter::Token(g_shared, false, result == sl::Result::eOk,
+            result == sl::Result::eOk && token);
     PublishFgInput(d, result);
     if ((g_observerMask & (1u << ReflexProbeProtocol::FgInputFrameToken)) &&
         g_observer->frameToken)
@@ -463,6 +488,8 @@ sl::Result HookFgInputFeatureLoaded(sl::Feature feature, bool loaded)
         return sl::Result::eErrorInvalidState;
     const auto result = real(feature, loaded);
     if (feature == sl::kFeatureDLSS_G) {
+        if (g_statusEnabled && !loaded && result == sl::Result::eOk)
+            FgInputStatusWriter::Reset(g_shared);
         if (!loaded && result == sl::Result::eOk &&
             (g_observerMask & (1u << ReflexProbeProtocol::FgInputFeatureLoaded)) &&
             g_observer->featureUnloaded)
@@ -479,8 +506,15 @@ sl::Result CallOriginalTag(const sl::ViewportHandle& viewport, const sl::Resourc
 {
     const FgInputCallScope scope(ReflexProbeProtocol::FgInputTag);
     auto* real = g_realInputTag.load();
-    return scope.entered && real ? real(viewport, tags, count, cmd)
-                                 : sl::Result::eErrorInvalidState;
+    if (!scope.entered || !real) return sl::Result::eErrorInvalidState;
+    if (!g_statusEnabled) return real(viewport, tags, count, cmd);
+    auto d = NewFgInput(ReflexProbeProtocol::FgInputTag);
+    d.viewport = static_cast<uint32_t>(viewport);
+    uint32_t uncertain = 0;
+    InspectFgTags(d, tags, count, &uncertain, false);
+    const auto result = real(viewport, tags, count, cmd);
+    FgInputStatusWriter::Tags(g_shared, d, uncertain, false, true, result == sl::Result::eOk);
+    return result;
 }
 
 sl::Result CallOriginalConstants(const sl::Constants& values, const sl::FrameToken& frame,
@@ -488,16 +522,37 @@ sl::Result CallOriginalConstants(const sl::Constants& values, const sl::FrameTok
 {
     const FgInputCallScope scope(ReflexProbeProtocol::FgInputConstants);
     auto* real = g_realInputConstants.load();
-    return scope.entered && real ? real(values, frame, viewport)
-                                 : sl::Result::eErrorInvalidState;
+    if (!scope.entered || !real) return sl::Result::eErrorInvalidState;
+    const auto result = real(values, frame, viewport);
+    if (g_statusEnabled)
+        FgInputStatusWriter::Constants(g_shared, static_cast<uint32_t>(viewport),
+            static_cast<uint32_t>(frame), true, result == sl::Result::eOk);
+    return result;
 }
 
 sl::Result CallOriginalFrameToken(sl::FrameToken*& token, const uint32_t* frameIndex)
 {
     const FgInputCallScope scope(ReflexProbeProtocol::FgInputFrameToken);
     auto* real = g_realInputFrameToken.load();
-    return scope.entered && real ? real(token, frameIndex)
-                                 : sl::Result::eErrorInvalidState;
+    if (!scope.entered || !real) return sl::Result::eErrorInvalidState;
+    const auto result = real(token, frameIndex);
+    if (g_statusEnabled)
+        FgInputStatusWriter::Token(g_shared, true, result == sl::Result::eOk,
+            result == sl::Result::eOk && token);
+    return result;
+}
+
+void ObserveSyntheticFrameTags(uint32_t viewport, uint32_t frame,
+    const sl::ResourceTag* tags, uint32_t count, sl::Result result)
+{
+    if (!g_statusEnabled) return;
+    // Inspect the exact synthetic submission, never the global Active label.
+    auto d = NewFgInput(ReflexProbeProtocol::FgInputTagForFrame);
+    d.viewport = viewport;
+    d.frame = frame;
+    uint32_t uncertain = 0;
+    InspectFgTags(d, tags, count, &uncertain, false);
+    FgInputStatusWriter::Tags(g_shared, d, uncertain, true, true, result == sl::Result::eOk);
 }
 
 template<typename T>
