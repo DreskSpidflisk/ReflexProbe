@@ -1,4 +1,5 @@
 #include "Connection.h"
+#include "../Common/FgInputStatusPresentation.h"
 #include "../Common/RemoteEndpoint.h"
 #include "../Common/RemoteAdmission.h"
 #include <algorithm>
@@ -30,8 +31,38 @@ bool Feed(Rpr::Stream& s, const Bytes& b, Rpr::Snapshot& v, bool& updated)
     Require(b.size() <= s.Space()); std::memcpy(s.WritePtr(), b.data(), b.size());
     return s.Commit(b.size(), v, updated);
 }
+void TestFgPresentation()
+{
+    namespace Model = ReflexProbeFgInputStatus;
+    ReflexProbeFgInputPresentation::View view;
+    Model::Report report{};
+    Require(view.SetReport(report) && view.Rows().empty());
+    Require(!view.SetReport(report));
+    report.activity = Model::Activity::Waiting;
+    Require(view.SetReport(report) && view.Rows().empty());
+    report.activity = Model::Activity::Observed;
+    report.count = 1;
+    auto& viewport = report.viewports[0];
+    viewport.id = 7;
+    viewport.frameKnown = viewport.frameTagsSeen = viewport.legacyTagsSeen = 1;
+    viewport.frameTags[0].game = {Model::State::ExplicitNull, Model::Lifetime::UntilPresent, 0};
+    viewport.frameTags[0].effective = {Model::State::Synthetic, Model::Lifetime::UntilPresent, 0};
+    Require(view.SetReport(report));
+    Require(view.Rows().size() == 22 && view.Rows()[2].cells[0] == "Viewport 7");
+    Require(view.Rows()[5].cells[1] == "No native pointer" && view.Rows()[5].cells[3] == "Synthetic");
+    Require(view.Rows()[6].cells[1] == "Unknown");
+    Require(view.Rows()[13].cells[0] == "Legacy tags (latest)");
+    Require(!view.SetReport(report));
+    viewport.frameTags[0].effective.stale = 1;
+    Require(view.SetReport(report) && view.Rows()[5].cells[3] == "Synthetic (stale)");
+    report.observationGap = report.viewportOverflow = 1;
+    Require(view.SetReport(report) && view.Summary().find("Observation gap") != std::string::npos);
+    Require(view.SetMessage("Disconnected") && view.Rows().empty());
+    Require(!view.SetMessage("Disconnected") && view.SetReport(report));
+}
 int main()
 {
+    TestFgPresentation();
     const auto frame = Frame(); Rpr::Stream s; Rpr::Snapshot v; bool updated = false;
     for (size_t i = 0; i < frame.size(); ++i) {
         Require(Feed(s, {frame[i]}, v, updated)); Require(updated == (i+1 == frame.size()));
