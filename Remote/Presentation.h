@@ -75,6 +75,6 @@ constexpr int MaximumOperationalHeight(int bodyHeight, int overhead,
 }
 
 static_assert(RowCount(0) == 6 && RowCount(1) == 5 &&
-    RowCount(2) == 1 && RowCount(3) == 14);
+    RowCount(2) == 1 && RowCount(3) == 15);
 
 } // namespace Rpr::Presentation
