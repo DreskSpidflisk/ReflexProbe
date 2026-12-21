@@ -773,8 +773,9 @@ void RecreateStatusControl(bool wordWrap)
         g_app.status = nullptr;
     }
 
-    DWORD style = WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_AUTOVSCROLL |
+    DWORD style = WS_CHILD | ES_MULTILINE | ES_AUTOVSCROLL |
         ES_READONLY | ES_NOHIDESEL | WS_VSCROLL;
+    if (!g_app.fgInputsVisible) style |= WS_VISIBLE;
     if (!wordWrap)
         style |= WS_HSCROLL | ES_AUTOHSCROLL;
 

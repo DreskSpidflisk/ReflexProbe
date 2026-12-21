@@ -26,11 +26,11 @@
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile><WarningLevel>Level4</WarningLevel><TreatWarningAsError>true</TreatWarningAsError><SDLCheck>true</SDLCheck><PreprocessorDefinitions>_DEBUG;UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp17</LanguageStandard><AdditionalIncludeDirectories>$(ReflexProbeRoot)Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
-    <Link><SubSystem>Windows</SubSystem><GenerateDebugInformation>true</GenerateDebugInformation><AdditionalDependencies>user32.lib;gdi32.lib;comdlg32.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
+    <Link><SubSystem>Windows</SubSystem><GenerateDebugInformation>true</GenerateDebugInformation><AdditionalDependencies>user32.lib;gdi32.lib;comdlg32.lib;comctl32.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile><WarningLevel>Level4</WarningLevel><TreatWarningAsError>true</TreatWarningAsError><FunctionLevelLinking>true</FunctionLevelLinking><IntrinsicFunctions>true</IntrinsicFunctions><SDLCheck>true</SDLCheck><PreprocessorDefinitions>NDEBUG;UNICODE;_UNICODE;WIN32_LEAN_AND_MEAN;%(PreprocessorDefinitions)</PreprocessorDefinitions><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp17</LanguageStandard><Optimization>MaxSpeed</Optimization><AdditionalIncludeDirectories>$(ReflexProbeRoot)Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
-    <Link><SubSystem>Windows</SubSystem><EnableCOMDATFolding>true</EnableCOMDATFolding><OptimizeReferences>true</OptimizeReferences><GenerateDebugInformation>true</GenerateDebugInformation><AdditionalDependencies>user32.lib;gdi32.lib;comdlg32.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
+    <Link><SubSystem>Windows</SubSystem><EnableCOMDATFolding>true</EnableCOMDATFolding><OptimizeReferences>true</OptimizeReferences><GenerateDebugInformation>true</GenerateDebugInformation><AdditionalDependencies>user32.lib;gdi32.lib;comdlg32.lib;comctl32.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup>
     <ResourceCompile><AdditionalIncludeDirectories>$(ReflexProbeRoot)Controller;$(ReflexProbeRoot)Common;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ResourceCompile>
@@ -38,11 +38,12 @@
   <ItemDefinitionGroup Condition="'$(ReflexProbeRemote)'=='true'">
     <ClCompile><PreprocessorDefinitions>REFLEXPROBE_REMOTE;%(PreprocessorDefinitions)</PreprocessorDefinitions></ClCompile>
     <ResourceCompile><PreprocessorDefinitions>REFLEXPROBE_REMOTE;%(PreprocessorDefinitions)</PreprocessorDefinitions></ResourceCompile>
-    <Link><AdditionalDependencies>Ws2_32.lib;comctl32.lib;Iphlpapi.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
+    <Link><AdditionalDependencies>Ws2_32.lib;Iphlpapi.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="$(ReflexProbeRoot)Controller\Capture.cpp" />
     <ClCompile Include="$(ReflexProbeRoot)Controller\ControllerLayout.cpp" />
+    <ClCompile Include="$(ReflexProbeRoot)Controller\DiagnosticPane.cpp" />
     <ClCompile Include="$(ReflexProbeRoot)Controller\ControllerView.cpp" />
     <ClCompile Include="$(ReflexProbeRoot)Controller\RemoteListener.cpp">
       <ExcludedFromBuild Condition="'$(ReflexProbeRemote)'!='true'">true</ExcludedFromBuild>
@@ -63,6 +64,8 @@
     <ClInclude Include="$(ReflexProbeRoot)Controller\RemoteListener.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\RemoteProtocol.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\FgInputStatus.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Common\FgInputStatusPresentation.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Controller\DiagnosticPane.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\FgInputStatusWire.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\RemoteSettings.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\RemoteEndpoint.h" />

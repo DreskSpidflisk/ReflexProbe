@@ -73,7 +73,9 @@ enum ControlId : int {
     IDC_LISTENING_MODE,
     IDC_REMOTE_ACTION,
     IDC_STATUS_FOLLOW,
-    IDC_FG_INPUT_STATUS
+    IDC_FG_INPUT_STATUS,
+    IDC_DIAGNOSTIC_TABS,
+    IDC_FG_INPUT_LIST
 };
 
 struct FgPolicy {
@@ -241,7 +243,10 @@ struct AppState {
     HWND syntheticState = nullptr;
     HWND stateDivider = nullptr;
     HWND presentState = nullptr;
-    HWND statusLabel = nullptr;
+    HWND diagnosticTabs = nullptr;
+    HWND fgInputsSummary = nullptr;
+    HWND fgInputsList = nullptr;
+    bool fgInputsVisible = false;
     HWND wrappedInventory = nullptr;
     HWND captureModeLabel = nullptr;
     HWND captureModeChoice = nullptr;

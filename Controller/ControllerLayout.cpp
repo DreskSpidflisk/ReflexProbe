@@ -1,5 +1,6 @@
 #include "ControllerInternal.h"
 #include "ControllerLayout.h"
+#include "DiagnosticPane.h"
 
 #include <wchar.h>
 
@@ -33,6 +34,8 @@ constexpr int kPresentationGroupHeight = 56;
 constexpr int kPresentationToRuntimeGap = 4;
 constexpr int kRuntimeToStatusHeading = 71;
 constexpr int kStatusHeadingToLog = 30;
+constexpr int kDiagnosticTabHeight = 24;
+constexpr int kDiagnosticTabGap = 6;
 constexpr int kMinimumLogWidth = 50;
 constexpr int kMinimumLogHeight = 80;
 constexpr int kGroupContentInset = 18;
@@ -218,7 +221,6 @@ int CaptureModeChoiceWidth(const AppState& ui)
 // The left cluster is anchored to the left margin, the right cluster to the
 // right margin. Only the empty space between them expands on resize.
 struct CaptureToolbarMetrics {
-    int headingWidth;
     int zoomWidth;
     int captureLabelWidth;
     int captureChoiceWidth;
@@ -227,7 +229,7 @@ struct CaptureToolbarMetrics {
 
     int LeftWidth() const
     {
-        return headingWidth + kPolicyGap + kInventoryWidth + kCaptureGap + zoomWidth;
+        return kInventoryWidth + kCaptureGap + zoomWidth;
     }
 
     int CaptureControlsWidth() const
@@ -245,7 +247,6 @@ struct CaptureToolbarMetrics {
 CaptureToolbarMetrics MeasureCaptureToolbar(const AppState& ui)
 {
     return {
-        MeasurePlainLabelWidth(ui.statusLabel),
         StatusZoomWidth(ui),
         MeasurePlainLabelWidth(ui.captureModeLabel),
         CaptureModeChoiceWidth(ui),
@@ -481,10 +482,10 @@ void LayoutCaptureToolbar(const AppState& ui, int top, int right,
     const CaptureToolbarMetrics& toolbar)
 {
     // Keep the inventory button the same width regardless of current count.
-    const int inventoryX = kMargin + toolbar.headingWidth + kPolicyGap;
+    const int inventoryX = kMargin;
     const int zoomX = inventoryX + kInventoryWidth + kCaptureGap;
-    Place(ui.statusLabel, kMargin, top - 3, toolbar.headingWidth, 24);
     Place(ui.wrappedInventory, inventoryX, top - 3, kInventoryWidth, 24);
+    Place(ui.fgInputsSummary, zoomX, top - 3, right - zoomX, 24);
     if (ui.statusZoom)
         Place(ui.statusZoom, zoomX, top - 3, toolbar.zoomWidth,
             StatusZoomDropdownHeight(ui.statusZoom));
@@ -501,13 +502,16 @@ void LayoutCaptureToolbar(const AppState& ui, int top, int right,
     Place(ui.statusFollow, followX, top - 2, toolbar.followWidth, kCheckboxHeight);
 }
 
-// The entire remaining client area is reserved for diagnostics. The current
-// content is a native EDIT; any future diagnostic pages belong in this region.
+// The two native diagnostic pages share the same content rectangle.
+// Keep both sized even while one is hidden, preserving the log viewport.
 void LayoutDiagnosticContent(const AppState& ui, int top, int width, int clientHeight)
 {
     const int height = clientHeight - top - kMargin;
     Place(ui.status, kMargin, top, width > kMinimumLogWidth ? width : kMinimumLogWidth,
         height > kMinimumLogHeight ? height : kMinimumLogHeight);
+    Place(ui.fgInputsList, kMargin, top, width > kMinimumLogWidth ? width : kMinimumLogWidth,
+        height > kMinimumLogHeight ? height : kMinimumLogHeight);
+    ResizeFgInputColumns(width);
 }
 
 } // namespace
@@ -544,12 +548,14 @@ void LayoutControls(int clientWidth, int clientHeight)
         fgBottom + kFgToPresentationGap, usableWidth);
     const int runtimeY = presentationBottom + kPresentationToRuntimeGap;
     const int headingY = runtimeY + kRuntimeToStatusHeading;
-    const int logY = headingY + kStatusHeadingToLog;
+    const int toolbarY = headingY + kDiagnosticTabHeight + kDiagnosticTabGap;
+    const int logY = toolbarY + kStatusHeadingToLog;
 
     const int right = clientWidth - kMargin;
     const auto toolbar = MeasureCaptureToolbar(g_app);
     LayoutRuntime(g_app, runtimeY, right, toolbar);
-    LayoutCaptureToolbar(g_app, headingY, right, toolbar);
+    Place(g_app.diagnosticTabs, kMargin, headingY - 3, usableWidth, kDiagnosticTabHeight);
+    LayoutCaptureToolbar(g_app, toolbarY, right, toolbar);
     LayoutDiagnosticContent(g_app, logY, usableWidth, clientHeight);
 }
 

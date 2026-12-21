@@ -12,6 +12,7 @@
 #endif
 #include "ControllerInternal.h"
 #include "ControllerLayout.h"
+#include "DiagnosticPane.h"
 #include "ResourceIds.h"
 #include "ControllerView.h"
 #include "../Common/ControlDescriptions.h"
@@ -19,8 +20,9 @@
 #ifdef REFLEXPROBE_REMOTE
 #include "RemoteListener.h"
 #include "../Common/RemoteProtocol.h"
-#include <commctrl.h>
+
 #endif
+#include <commctrl.h>
 
 #include <windowsx.h>
 #include <commdlg.h>
@@ -678,6 +680,7 @@ void UpdateAcquisitionControls()
         SetSettingAvailability(g_app.countReflexSleep, Ui::Field::CountSleep, reflexEnabled, probeSelectionLocked);
     if (g_app.clearHistory)
         EnableWindow(g_app.clearHistory, !targetActive && !watching);
+    RefreshFgInputPane();
 }
 
 #ifdef REFLEXPROBE_REMOTE
@@ -815,7 +818,8 @@ ReflexProbeRemoteProtocol::SettingOutcome ApplyRemoteSetting(
         return CommitReflexLimitUiChange(false, true, false) ? Outcome::Accepted : Outcome::Failed;
     case F::ForceBoost:
         return ApplyPolicyToShared(false, true, false) ? Outcome::Accepted : Outcome::Failed;
-    case F::CountSleep: case F::GetState: case F::InputTrace: case F::InputStatus: break;
+    case F::CountSleep: case F::GetState: case F::InputTrace: break;
+    case F::InputStatus: RefreshFgInputPane(); break;
     case F::Synthetic:
         UpdateAcquisitionControls(); UpdateSyntheticStatusLabel(); break;
     case F::SyncOverride: case F::TearingOverride:
@@ -1842,9 +1846,6 @@ void CreateControllerControls(HWND window)
     controls.Decoration(g_app.stateDivider, SS_ETCHEDVERT);
 
     // Log toolbar. The EDIT itself is owned by RecreateStatusControl.
-    controls.Add(g_app.statusLabel, L"STATIC", L"Status / API Requests",
-        WS_VISIBLE | SS_CENTERIMAGE);
-
     controls.Add(g_app.wrappedInventory, L"BUTTON", L"0 Functions Wrapped \x25BE",
         WS_VISIBLE | BS_PUSHBUTTON, IDC_WRAPPED_INVENTORY);
 
@@ -1895,6 +1896,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     switch (message) {
     case WM_CREATE: {
         CreateControllerControls(window);
+        if (!CreateDiagnosticPane(window)) return -1;
 
         InitializeStatusFont();
         if (HMENU menu = GetSystemMenu(window, FALSE)) {
@@ -1923,7 +1925,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 
     case WM_SIZE:
         LayoutControls(static_cast<int>(LOWORD(lParam)), static_cast<int>(HIWORD(lParam)));
+        if (wParam != SIZE_MINIMIZED) RefreshFgInputPane();
         return 0;
+
+    case WM_NOTIFY:
+        if (HandleDiagnosticNotification(lParam)) return 0;
+        break;
 
     case WM_GETMINMAXINFO: {
         auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
@@ -1983,7 +1990,9 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case IDC_COUNT_REFLEX_SLEEP:
         case IDC_FG_WRAP_GET_STATE:
         case IDC_FG_INPUT_TRACE:
+            return 0;
         case IDC_FG_INPUT_STATUS:
+            if (HIWORD(wParam) == BN_CLICKED) RefreshFgInputPane();
             return 0;
         case IDC_FG_SYNTHETIC_INPUTS:
             if (HIWORD(wParam) == BN_CLICKED) {
@@ -2099,6 +2108,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_TIMER:
         if (wParam == kPollTimer) {
             PollSharedState();
+            RefreshFgInputPane();
 #ifdef REFLEXPROBE_REMOTE
             if (RemoteListening()) {
                 int error = 0;
@@ -2248,7 +2258,7 @@ bool HandleControllerNavigation(HWND window, const MSG& message)
         if (combo && SendMessageW(combo, CB_GETDROPPEDSTATE, 0, 0))
             return false;
 
-    HWND stops[Ui::FieldCount + 16]{};
+    HWND stops[Ui::FieldCount + 20]{};
     size_t count = 0;
     auto add = [&](HWND child) { if (child) stops[count++] = child; };
     add(g_app.gamePath);
@@ -2267,6 +2277,7 @@ bool HandleControllerNavigation(HWND window, const MSG& message)
     }
     add(g_app.launch);
     add(g_app.watch);
+    add(g_app.diagnosticTabs);
     add(g_app.wrappedInventory);
     add(g_app.statusZoom);
     add(g_app.captureModeChoice);
@@ -2274,6 +2285,7 @@ bool HandleControllerNavigation(HWND window, const MSG& message)
     add(g_app.wordWrap);
     add(g_app.statusFollow);
     add(g_app.status);
+    add(g_app.fgInputsList);
     if (!count) return false;
     size_t current = count;
     for (size_t i = 0; i < count; ++i) {
@@ -2375,6 +2387,8 @@ using namespace ReflexProbeController;
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
 {
     g_app.instance = instance;
+    INITCOMMONCONTROLSEX controls{sizeof(INITCOMMONCONTROLSEX), ICC_TAB_CLASSES | ICC_LISTVIEW_CLASSES};
+    if (!InitCommonControlsEx(&controls)) return 1;
 
     WNDCLASSW windowClass{};
     windowClass.lpfnWndProc = WindowProc;
