@@ -18,8 +18,8 @@ remaining validation.
 Current capabilities:
 
 - FG Input Status acquisition-time checkbox synchronized like other settings.
-  Structured state is available via `inspect_state.py --fg-input-status`;
-  the graphical client does not yet subscribe or display these observations.
+  Open the FG Inputs tab for live game/effective observations and declared
+  lifetimes, or use `inspect_state.py --fg-input-status` for structured JSON.
 
 - Observe acquisition state, all four operational labels, controller
   configuration and the wrapped-function inventory.
@@ -38,7 +38,8 @@ The controller accepts configuration requests only from approved
 read-write peers. Both access levels use the same native controls;
 read-only peers can observe but cannot edit. Established connections now
 exchange a periodic heartbeat. Live log transport is available to an
-explicitly subscribing client; open the Log tab to opt in. Cryptographic
+explicitly subscribing client; open the Log tab to opt in. FG Inputs has a
+separate subscription activated when its tab is first opened. Cryptographic
 authentication, encryption and automatic reconnection remain unimplemented. See [development architecture and validation](Development.md)
 and [binary protocol v6](Protocol.md).
 
@@ -456,6 +457,23 @@ scrolling and intermittent stalls during Raw Debug. The revised view
 uses an incremental visual-row index and explicit follow state. The
 maintainer reported responsive Windows Raw Debug viewing after the correction;
 stationary text at the oldest retained position advances when a prefix is
-evicted. Final toolbar spacing still needs visual confirmation. Structured
-FG Inputs remain future work.
+evicted. Final toolbar spacing still needs visual confirmation.
 See [Development.md](Development.md) for validation scope.
+
+## FG Inputs
+
+The FG Inputs page displays the Controller's current structured input
+observations, not a history extracted from the log. Open it during a
+connection to subscribe; subsequent reports continue arriving while other
+tabs are selected. The retained report is rendered when the tab is opened
+again. Both access levels can observe it. To collect game-side observations,
+select FG Input Status in Configuration before acquisition. This is independent
+of Synthetic FG and capture mode.
+
+The Game and Effective columns distinguish native submission, explicit
+no-native-pointer, synthetic and tag-only evidence from Unknown. The declared
+lifetime columns and stale suffix are informational, not proof that DLSS-G
+consumed a valid resource. Frame-correlated and legacy observations are kept
+separate. Unlike Log, FG Inputs clears when disconnected or awaiting a new
+connection's reports. See [FG Input Status](../docs/FgInputStatus.md) for the
+contract and pending graphical validation.

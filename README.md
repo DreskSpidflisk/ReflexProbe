@@ -126,7 +126,7 @@ Hotkeys are temporarily disabled and hidden in v1.2.0. Their existing implementa
 | **Override FG resource retention** | Force flag **0x08**; the checkbox starts checked with **On** selected (applies only with FG probing enabled). Other flag bits are preserved. |
 | **Synthetic FG Inputs** | Optional acquisition-time D3D12 continuity feature; unchecked by default. Requires Reflex and FG probing, with FG Off override enabled. |
 | **FG Input Tracing** | Independent opt-in native input metadata and read-only DLSS SR observation; tracing itself does not submit synthetic inputs. |
-| **FG Input Status** | Independent off-by-default acquisition-time diagnostic, available with or without Synthetic FG. Observes scalar game/effective FG input submissions without trace events. The development Python Remote inspector exposes the structured state; the dedicated graphical view is not implemented yet. |
+| **FG Input Status** | Independent off-by-default acquisition-time diagnostic, available with or without Synthetic FG. Observes scalar game/effective FG input submissions without trace events. The FG Inputs tab in both the Controller and Remote displays the structured state. |
 | **Detailed FG Diagnostics** | Compact or full SetOptions presentation in State changes mode; Raw debug is always detailed. GetState comparison excludes transient presentation counts. |
 | **FG status label** | Displays last **forwarded** FG mode, multiplier and menu flag; GetState calls do not change it. |
 | **Wrapped function inventory** | Click the Functions Wrapped button beside Status / API Requests to list distinct API identities successfully wrapped during this target session (including resolvers). Not a count of calls or individual patch sites. |
@@ -150,9 +150,17 @@ The status label distinguishes Disabled, Waiting, Learning, Ready, Active, Incom
 ### FG Input Status (development)
 
 Select FG Input Status before Launch or Watch, independently of Synthetic FG
-and FG Input Tracing. It works in Bootstrap Only. To observe its current
-structured report before the graphical FG Inputs view is implemented, start
-the Remote listener (loopback is sufficient) and run:
+and FG Input Tracing. It works in Bootstrap Only. Open **FG Inputs** beside
+**Status / API Requests** in the Controller, or beside **Configuration** and
+**Log** in Remote. The table shows process-wide frame token acquisition and
+the observed viewports, with separate Game and Effective state and lifetime
+columns. Legacy tags are displayed separately from frame-correlated tags.
+The normal log continues accumulating while the table is visible. Remote
+subscribes when its FG Inputs tab is first opened during a connection;
+the view clears when that connection ends.
+
+For machine-readable observations, start the Remote listener (loopback is
+sufficient) and run:
 
 ```bat
 python Remote\inspect_state.py --fg-input-status
@@ -167,7 +175,8 @@ are correlated with explicit frames when possible and frame token acquisition
 is process-wide. No automatic inference of HUD correctness, latency, GPU
 resource validity or generated output is made. Leave the checkbox unchecked
 to avoid diagnostic bookkeeping. See [state contract](docs/FgInputStatus.md).
-Controller, injected DLL and Remote must be rebuilt together for this change.
+Controller, injected DLL and Remote must match the existing IPC 33 / Remote v6
+contracts; this graphical addition does not advance either protocol.
 
 ### Experimental DXGI Presentation probing
 

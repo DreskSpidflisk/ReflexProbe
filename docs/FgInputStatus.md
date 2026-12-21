@@ -172,4 +172,43 @@ records. Confirm:
    CTest suite), subscription authorization, unchanged-state suppression,
    and concurrent status/log clients. Compare ordinary feature behavior.
 
-Dedicated Controller/Remote FG Inputs pages are a separate follow-up.
+## Graphical diagnostic pages
+
+The Controller uses a native tab strip and report list alongside the original
+Status / API Requests EDIT. The Remote client uses a third FLTK tab and table.
+Both display the same shared presentation model in
+`Common/FgInputStatusPresentation.h`: process-wide frame token; per-viewport
+FG association, constants, and all eight recognized resource rows for the
+observed tag path(s); separate Game and Effective columns and declared
+lifetimes. A stale suffix retains the original observation. Unknown is not
+an explicit null; Tag only refers to the backbuffer subrect tag. Disabled,
+waiting, observation gap and viewport capacity are visible status messages.
+Legacy tags are latest accepted observations, not part of the frame table.
+
+The Controller only reads and formats the status for the local page while
+that page is selected and the window is not minimized; the existing Remote
+subscriber path is independent. The Remote client subscribes on first
+opening the tab per connection, retains the most recent report while hidden,
+and only formats changed observations when visible. A disconnected client
+clears the current report, unlike the retained Log history. No tab changes
+capture mode, the acquisition-time diagnostic selection, or input hooks.
+No new timer, wire messages, injected code or capture events are introduced.
+
+### Graphical validation (pending maintainer build and testing)
+
+- With FG Input Status unchecked, verify Disabled in both views, including
+  when Synthetic FG is enabled. With it checked and no observations, verify
+  Waiting. Switch capture modes, including Bootstrap Only.
+- Compare the Controller, Remote and Python output in DS2 gameplay, map and
+  pause menu; check native/synthetic/null, stale and backbuffer tag-only
+  states. Run a legacy-tag title when available.
+- Resize both windows, switch diagnostic tabs, navigate by keyboard, and
+  verify log history, zoom, wrap, Follow and Clear remain intact. Check the
+  inventory remains accessible on both Controller pages.
+- Connect before and after acquisition, subscribe from read-only and
+  read-write peers, switch away and return, disconnect/reconnect, and exit
+  the target. Verify no previous target/connection state is presented as
+  current. Log subscription and retention must remain independent.
+- Rebuild the Controller with Remote support omitted; FG Inputs remains
+  available locally. Also build the native Remote on Windows and Linux.
+
