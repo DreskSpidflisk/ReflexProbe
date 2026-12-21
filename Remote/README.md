@@ -340,7 +340,7 @@ If the controller reports Winsock error 10049, verify that the configured
 bind address belongs to the Windows machine, not to the client.
 Remote protocol versions 1 through 5 are incompatible; use matching builds.
 
-### Loopback protocol inspection
+### Protocol inspection
 
 On the same Windows machine as the controller, with the loopback
 endpoint selected and listening:
@@ -350,6 +350,18 @@ python Remote/inspect_state.py --self-test
 python Remote/inspect_state.py
 python Remote/inspect_state.py --live-log
 ```
+
+The default destination is `127.0.0.1:52191`. To inspect a Controller
+listening on a different address or port, specify its actual endpoint, for
+example:
+
+```cmd
+python Remote/inspect_state.py --host 192.168.0.68 --port 52191 --fg-input-status
+```
+
+For non-loopback connections, approve the pending peer as read-only in
+Remote Management. If the Controller binds all interfaces (`0.0.0.0`), use
+an actual destination address (such as `127.0.0.1` on the same machine).
 
 The inspector prints one JSON line per binary snapshot to stdout. It
 responds to heartbeats and makes no setting edits. With `--live-log`,

@@ -89,7 +89,9 @@ listener and:
 python Remote\inspect_state.py --fg-input-status
 ```
 
-Optional combined observation: add `--live-log`. The inspector is not a
+For a non-loopback listener, add `--host` with the listening IPv4 address
+and `--port` if it differs from 52191; approve the peer read-only in Remote
+Management. Optional combined observation: add `--live-log`. The inspector is not a
 configuration writer; choose FG Input Status in the Controller before
 acquisition. Configuration snapshots and status reports are distinct JSON
 records. Confirm:

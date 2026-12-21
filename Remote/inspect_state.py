@@ -314,17 +314,23 @@ def self_test():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--host', default='127.0.0.1',
+                        help='Controller IPv4 address (default: 127.0.0.1)')
+    parser.add_argument('--port', type=int, default=PORT,
+                        help=f'Controller port (default: {PORT})')
     parser.add_argument('--self-test', action='store_true')
     parser.add_argument('--live-log', action='store_true',
                         help='Subscribe to newly emitted text (stderr); snapshots remain JSON on stdout')
     parser.add_argument('--fg-input-status', action='store_true',
                         help='Subscribe to structured FG input observations (JSON on stdout)')
     args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error('--port must be between 1 and 65535')
     if args.self_test:
         self_test()
         return 0
     try:
-        with socket.create_connection(('127.0.0.1', PORT), timeout=5) as sock:
+        with socket.create_connection((args.host, args.port), timeout=5) as sock:
             sock.settimeout(125)
             established = False
             heartbeat_deadline = 0
@@ -361,7 +367,7 @@ def main():
     except KeyboardInterrupt:
         return 0
     except (OSError, ValueError) as error:
-        print(f'RPR: {error}', file=sys.stderr)
+        print(f'RPR ({args.host}:{args.port}): {error}', file=sys.stderr)
         return 1
 
 
