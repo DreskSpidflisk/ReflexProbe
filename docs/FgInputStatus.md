@@ -96,9 +96,51 @@ variants. No source-only branch claims performance or runtime validation.
 
 ## Maintainer validation
 
-Source review only; no tests or builds have been run. Rebuild matching
-Controller, DLL and Remote using the normal MSVC solution, then use a loopback
-listener and:
+### December 21, 2026 — Windows DS2
+
+The maintainer built the matching Windows Controller, DLL and Remote with
+MSVC, tested the Python inspector over TCP, and supplied state and raw trace
+captures for Death Stranding 2. The installed interposer, common and FG
+plugin files reported 2.11.1.0 (da40c631, v2.11.1-rc0).
+
+- Before acquisition the report waited without fabricated resource evidence;
+  Watch locked the acquisition-time settings. Main-menu tags explicitly
+  cleared depth, motion vectors, HUD-less color and UI color/alpha; constants
+  were initially unknown. Freshness changed and recovered when submissions
+  paused and resumed.
+- With Synthetic FG and status enabled, native gameplay supplied frame
+  tokens, constants, depth, motion vectors, HUD-less color and UI color/alpha.
+  The map and paused game menu retained game tokens and constants, explicitly
+  cleared the four resource pointers, and accepted synthetic depth and motion
+  vector replacements only. Returning to gameplay restored native resources
+  and the Ready label; a subsequent menu reactivated Synthetic FG. The
+  maintainer confirmed that the map still generated frames after the
+  version-aware UI-alpha diagnostic correction.
+- With Synthetic FG and Input Tracing disabled, status enabled, and Bootstrap
+  Only selected, gameplay again reported native inputs; the map reported
+  explicit nulls without synthetic substitutions, and gameplay restored the
+  native inputs. The maintainer confirmed that the map did not generate
+  frames. Intermediate partial-frame reports showed only the inputs observed
+  at that instant, rather than retaining unobserved HUD resources as native.
+- No observation gaps or viewport overflow were reported in these captures.
+  Linear depth, high-resolution depth and separate UI alpha remained unknown.
+  A raw trace contained 3,900 five-tag FG submissions accounted for by
+  IDs 0, 1, 2, 23 and 53, and 1,159 six-tag calls with scaling input/output
+  and depth/motion IDs among the four detailed entries. The latter calls
+  have two undescribed tags, so the trace is not proof that every submitted
+  resource ID throughout the process was known. The version-specific UI-alpha
+  mapping was not independently exercised by a confirmed UI-alpha tag.
+
+These results validate the observed DS2 transitions, not every title, tag
+generation or build variant. No comparative performance measurement has been
+made for this feature. The legacy-tag path, explicit UI-alpha submissions,
+status-off regression, post-exit reset, capacity and concurrency tests and
+compile exclusions remain to be confirmed.
+
+### Validation procedure
+
+Rebuild matching Controller, DLL and Remote using the normal MSVC solution,
+then use a loopback listener and:
 
 ```bat
 python Remote\inspect_state.py --fg-input-status
