@@ -19,6 +19,7 @@ void (*g_reportError)(const wchar_t*) = nullptr;
 const InputObserver* g_observer = nullptr;
 uint32_t g_observerMask = 0;
 bool g_statusEnabled = false;
+std::atomic<uint32_t> g_diagnosticUiAlphaTag{0};
 
 bool IsFgInputTraceEnabled()
 {
@@ -45,6 +46,11 @@ uint32_t ObserverApiMask()
 }
 
 bool InputStatusEnabled() { return g_statusEnabled; }
+
+void SetDiagnosticUiAlphaTag(uint32_t id)
+{
+    g_diagnosticUiAlphaTag.store(id, std::memory_order_relaxed);
+}
 
 void Initialize(ReflexProbeProtocol::SharedState* shared, void (*reportError)(const wchar_t*))
 {
@@ -136,7 +142,9 @@ void PublishFgInput(const ReflexProbeProtocol::FgInputData& data, sl::Result res
 
 uint32_t FgTagBit(sl::BufferType type)
 {
-    // Streamline stable buffer IDs; UIAlpha (69) arrived in newer SDKs.
+    // Preserve the historical observer mask (including raw ID 69). The
+    // diagnostic projection below resolves UI alpha independently, so a
+    // reporting fix cannot change Synthetic FG's existing pattern checks.
     switch (type) {
     case 0: return 0x01;  // depth
     case 1: return 0x02;  // motion vectors
@@ -145,7 +153,7 @@ uint32_t FgTagBit(sl::BufferType type)
     case 49: return 0x10; // linear depth
     case 48: return 0x20; // high-res depth
     case 53: return 0x40; // backbuffer
-    case 69: return 0x80; // UI alpha
+    case 69: return 0x80; // historical observer bit, not a universal UI-alpha ID
     default: return 0;
     }
 }
@@ -332,8 +340,67 @@ void InspectTagDetails(ReflexProbeProtocol::FgInputData& d,
     }
 }
 
+// Only the ambiguous IDs need a second, scalar interpretation. Keep
+// original observer masks intact; a trace/status projection is made only
+// when the submission actually contains a recognized alpha candidate.
+struct UiAlphaProjection {
+    enum : uint32_t { NonNull = 1, Null = 2, Now = 4, Evaluate = 8, Present = 16 };
+    uint32_t originalCount = 0, resolvedCount = 0, flags = 0;
+
+    void Record(const sl::ResourceTag& tag)
+    {
+        ++resolvedCount;
+        flags |= tag.resource && tag.resource->native ? NonNull : Null;
+        switch (tag.lifecycle) {
+        case sl::ResourceLifecycle::eOnlyValidNow: flags |= Now; break;
+        case sl::ResourceLifecycle::eValidUntilEvaluate: flags |= Evaluate; break;
+        case sl::ResourceLifecycle::eValidUntilPresent: flags |= Present; break;
+        default: break;
+        }
+    }
+
+    constexpr void Apply(ReflexProbeProtocol::FgInputData& d) const
+    {
+        constexpr uint32_t bit = 0x80;
+        d.tagMask = (d.tagMask & ~bit) | (resolvedCount ? bit : 0);
+        d.nonNullMask = (d.nonNullMask & ~bit) | ((flags & NonNull) ? bit : 0);
+        d.nullMask = (d.nullMask & ~bit) | ((flags & Null) ? bit : 0);
+        d.nowMask = (d.nowMask & ~bit) | ((flags & Now) ? bit : 0);
+        d.evaluateMask = (d.evaluateMask & ~bit) | ((flags & Evaluate) ? bit : 0);
+        d.presentMask = (d.presentMask & ~bit) | ((flags & Present) ? bit : 0);
+        d.uninspected = d.uninspected + originalCount - resolvedCount;
+    }
+};
+
+constexpr bool ValidUiAlphaProjection()
+{
+    // Old runtime: recognize ID 68 without changing the stable depth bit.
+    ReflexProbeProtocol::FgInputData legacy{};
+    legacy.tagMask = legacy.nonNullMask = legacy.presentMask = 1;
+    legacy.uninspected = 1;
+    UiAlphaProjection{0, 1, UiAlphaProjection::NonNull | UiAlphaProjection::Present}.Apply(legacy);
+    if (legacy.tagMask != 0x81 || legacy.nonNullMask != 0x81 ||
+        legacy.presentMask != 0x81 || legacy.uninspected != 0) return false;
+    // Unknown/colliding raw ID 69: remove its earlier observer evidence.
+    ReflexProbeProtocol::FgInputData unknown{};
+    unknown.tagMask = unknown.nullMask = unknown.nowMask = 0x80;
+    UiAlphaProjection{1, 0, 0}.Apply(unknown);
+    if (unknown.tagMask || unknown.nullMask || unknown.nowMask ||
+        unknown.uninspected != 1) return false;
+    // Both raw IDs present: keep only the version-selected sample.
+    ReflexProbeProtocol::FgInputData mixed{};
+    mixed.tagMask = mixed.nonNullMask = mixed.presentMask = 0x80;
+    mixed.uninspected = 1;
+    UiAlphaProjection{1, 1, UiAlphaProjection::Null | UiAlphaProjection::Now}.Apply(mixed);
+    return mixed.tagMask == 0x80 && mixed.nullMask == 0x80 &&
+        mixed.nowMask == 0x80 && !mixed.nonNullMask && !mixed.presentMask &&
+        mixed.uninspected == 1;
+}
+static_assert(ValidUiAlphaProjection(), "UI-alpha projection must preserve unrelated tag evidence");
+
 void InspectFgTags(ReflexProbeProtocol::FgInputData& d, const sl::ResourceTag* tags,
-                   uint32_t count, uint32_t* uncertain = nullptr, bool details = true)
+                   uint32_t count, uint32_t* uncertain, UiAlphaProjection& alpha,
+                   bool details = true)
 {
     d.count = count;
     d.uninspected = count;
@@ -354,12 +421,20 @@ void InspectFgTags(ReflexProbeProtocol::FgInputData& d, const sl::ResourceTag* t
             break;
         }
         const uint32_t bit = FgTagBit(tag.type);
-        if (!bit) continue;
+        const bool alphaCandidate = tag.type == 68 || tag.type == 69;
+        // No version load or additional descriptor inspection for ordinary IDs.
+        const bool diagnosticAlpha = alphaCandidate &&
+            (g_statusEnabled || IsFgInputTraceEnabled()) &&
+            tag.type == g_diagnosticUiAlphaTag.load(std::memory_order_relaxed);
+        if (!bit && !diagnosticAlpha) continue;
         if (tag.resource && (tag.resource->structVersion != sl::kStructVersion1 ||
              tag.resource->structType != sl::Resource::s_structType)) {
-            if (uncertain) *uncertain |= bit;
+            if (uncertain) *uncertain |= (bit & ~0x80u) | (diagnosticAlpha ? 0x80u : 0);
             continue;
         }
+        if (diagnosticAlpha) alpha.Record(tag);
+        if (!bit) continue;
+        if (bit == 0x80) ++alpha.originalCount;
         --d.uninspected;
         d.tagMask |= bit;
         if (tag.resource && tag.resource->native)
@@ -372,6 +447,29 @@ void InspectFgTags(ReflexProbeProtocol::FgInputData& d, const sl::ResourceTag* t
         case sl::ResourceLifecycle::eValidUntilPresent: d.presentMask |= bit; break;
         default: break;
         }
+    }
+}
+
+// Publish corrected diagnostics from the original scalar scan. No copy
+// for ordinary tag batches, and never modify data passed to the observer.
+void PublishTagDiagnostics(const ReflexProbeProtocol::FgInputData& d,
+    const UiAlphaProjection& alpha, uint32_t uncertain,
+    bool frameBased, bool synthetic, sl::Result result)
+{
+    if (!g_statusEnabled && (synthetic || !IsFgInputTraceEnabled())) return;
+    const auto publish = [&](const ReflexProbeProtocol::FgInputData& observed) {
+        if (g_statusEnabled)
+            FgInputStatusWriter::Tags(g_shared, observed, uncertain, frameBased,
+                synthetic, result == sl::Result::eOk);
+        if (!synthetic)
+            PublishFgInput(observed, result);
+    };
+    if (alpha.originalCount || alpha.resolvedCount) {
+        auto projected = d;
+        alpha.Apply(projected);
+        publish(projected);
+    } else {
+        publish(d);
     }
 }
 
@@ -416,11 +514,10 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
     auto d = NewFgInput(ReflexProbeProtocol::FgInputTag);
     d.viewport = static_cast<uint32_t>(viewport);
     uint32_t uncertain = 0;
-    InspectFgTags(d, tags, count, g_statusEnabled ? &uncertain : nullptr);
+    UiAlphaProjection alpha;
+    InspectFgTags(d, tags, count, g_statusEnabled ? &uncertain : nullptr, alpha);
     const auto result = real(viewport, tags, count, cmd);
-    if (g_statusEnabled)
-        FgInputStatusWriter::Tags(g_shared, d, uncertain, false, false, result == sl::Result::eOk);
-    PublishFgInput(d, result);
+    PublishTagDiagnostics(d, alpha, uncertain, false, false, result);
     if ((g_observerMask & (1u << ReflexProbeProtocol::FgInputTag)) && g_observer->tag)
         g_observer->tag(viewport, tags, count, d, result);
     return result;
@@ -439,11 +536,10 @@ sl::Result HookFgInputTagForFrame(const sl::FrameToken& frame, const sl::Viewpor
     d.viewport = static_cast<uint32_t>(viewport);
     d.frame = static_cast<uint32_t>(frame);
     uint32_t uncertain = 0;
-    InspectFgTags(d, tags, count, g_statusEnabled ? &uncertain : nullptr);
+    UiAlphaProjection alpha;
+    InspectFgTags(d, tags, count, g_statusEnabled ? &uncertain : nullptr, alpha);
     const auto result = real(frame, viewport, tags, count, cmd);
-    if (g_statusEnabled)
-        FgInputStatusWriter::Tags(g_shared, d, uncertain, true, false, result == sl::Result::eOk);
-    PublishFgInput(d, result);
+    PublishTagDiagnostics(d, alpha, uncertain, true, false, result);
     if ((g_observerMask & (1u << ReflexProbeProtocol::FgInputTagForFrame)) &&
         g_observer->tagForFrame)
         g_observer->tagForFrame(real, frame, viewport, tags, count, d, result);
@@ -511,9 +607,10 @@ sl::Result CallOriginalTag(const sl::ViewportHandle& viewport, const sl::Resourc
     auto d = NewFgInput(ReflexProbeProtocol::FgInputTag);
     d.viewport = static_cast<uint32_t>(viewport);
     uint32_t uncertain = 0;
-    InspectFgTags(d, tags, count, &uncertain, false);
+    UiAlphaProjection alpha;
+    InspectFgTags(d, tags, count, &uncertain, alpha, false);
     const auto result = real(viewport, tags, count, cmd);
-    FgInputStatusWriter::Tags(g_shared, d, uncertain, false, true, result == sl::Result::eOk);
+    PublishTagDiagnostics(d, alpha, uncertain, false, true, result);
     return result;
 }
 
@@ -551,8 +648,9 @@ void ObserveSyntheticFrameTags(uint32_t viewport, uint32_t frame,
     d.viewport = viewport;
     d.frame = frame;
     uint32_t uncertain = 0;
-    InspectFgTags(d, tags, count, &uncertain, false);
-    FgInputStatusWriter::Tags(g_shared, d, uncertain, true, true, result == sl::Result::eOk);
+    UiAlphaProjection alpha;
+    InspectFgTags(d, tags, count, &uncertain, alpha, false);
+    PublishTagDiagnostics(d, alpha, uncertain, true, true, result);
 }
 
 template<typename T>

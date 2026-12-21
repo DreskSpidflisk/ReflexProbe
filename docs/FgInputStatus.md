@@ -11,10 +11,25 @@ Only, are independent of this option.
 
 The existing recognized tag IDs are depth (0), motion vectors (1), HUD-less
 color (2), UI color/alpha (23), linear depth (49), high-resolution depth (48),
-backbuffer (53), and UI alpha (69). This is the existing observed input
-inventory, including alternate depth buffers, not a list of all Streamline
-buffer types. Common constants and frame-token acquisition are tracked as
-separate API observations.
+backbuffer (53), and version-dependent UI alpha. This is the existing
+observed input inventory, including alternate depth buffers, not a list of
+all Streamline buffer types. Common constants and frame-token acquisition
+are tracked as separate API observations.
+
+The public SDK header identifies UI alpha as 68 in
+[2.11.1](https://github.com/NVIDIA-RTX/Streamline/blob/v2.11.1/include/sl_core_types.h)
+and as 69 in
+[2.12.0](https://github.com/NVIDIA-RTX/Streamline/blob/v2.12.0/include/sl_core_types.h)
+through the verified 2.14.1 generation; 68 is the responsivity mask in the
+newer SDK. See [Streamline issue 113](https://github.com/NVIDIA-RTX/Streamline/issues/113).
+The discovery worker caches the diagnostic interpretation from the loaded
+interposer's file version using its existing version read: 2.11.1 maps 68;
+2.12–2.14 map 69; other or unverified versions leave UI alpha unknown.
+Early hooks remain conservative until classification. This is a runtime
+version inference, not proof of the application's compile-time SDK. Trace
+details retain raw numerical IDs; the trace and status masks use the
+version-aware interpretation. The synthetic observer retains its historical
+mask and exact raw pattern checks, and the actual submitted tags are unchanged.
 
 NVIDIA's [DLSS-G integration guide](https://github.com/NVIDIA-RTX/Streamline/blob/main/docs/ProgrammingGuideDLSS_G.md)
 distinguishes the final color acquired from the swap chain from the optional

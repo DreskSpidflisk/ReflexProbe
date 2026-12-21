@@ -314,8 +314,10 @@ bool ConnectSharedState()
     return true;
 }
 
-void GetFileVersionString(const wchar_t* path, wchar_t* out, size_t outCount)
+void GetFileVersionString(const wchar_t* path, wchar_t* out, size_t outCount,
+    VS_FIXEDFILEINFO* fileVersion = nullptr)
 {
+    if (fileVersion) *fileVersion = {};
     if (!out || !outCount)
         return;
     out[0] = 0;
@@ -334,6 +336,7 @@ void GetFileVersionString(const wchar_t* path, wchar_t* out, size_t outCount)
         UINT fixedBytes = 0;
         if (VerQueryValueW(data, L"\\", reinterpret_cast<void**>(&fixed), &fixedBytes) &&
             fixed && fixedBytes >= sizeof(VS_FIXEDFILEINFO)) {
+            if (fileVersion) *fileVersion = *fixed;
             swprintf_s(out, outCount, L"%u.%u.%u.%u",
                 HIWORD(fixed->dwFileVersionMS), LOWORD(fixed->dwFileVersionMS),
                 HIWORD(fixed->dwFileVersionLS), LOWORD(fixed->dwFileVersionLS));
@@ -381,15 +384,38 @@ void SetModernInterceptionMethodFromAddress(void* address, const wchar_t* route)
     SetModernInterceptionMethod(callerModule, route);
 }
 
-bool IsLegacyStreamlineInterposer(HMODULE interposer)
+// Use only the known Streamline 2.x header generations. An unknown or
+// future ABI cannot establish positive evidence for either ambiguous tag.
+constexpr uint32_t UiAlphaTagForVersion(unsigned major, unsigned minor, unsigned patch)
 {
+    if (major != 2) return 0;
+    if (minor == 11 && patch == 1) return 68;
+    if (minor >= 12 && minor <= 14) return 69;
+    return 0;
+}
+static_assert(UiAlphaTagForVersion(2, 10, 3) == 0);
+static_assert(UiAlphaTagForVersion(2, 11, 1) == 68);
+static_assert(UiAlphaTagForVersion(2, 12, 0) == 69);
+static_assert(UiAlphaTagForVersion(2, 14, 1) == 69);
+static_assert(UiAlphaTagForVersion(0, 0, 0) == 0);
+static_assert(UiAlphaTagForVersion(3, 0, 0) == 0);
+
+bool IsLegacyStreamlineInterposer(HMODULE interposer, uint32_t* diagnosticUiAlphaTag = nullptr)
+{
+    if (diagnosticUiAlphaTag) *diagnosticUiAlphaTag = 0;
     if (!interposer)
         return false;
 
     wchar_t path[ReflexProbeProtocol::kPathChars]{};
     wchar_t version[ReflexProbeProtocol::kVersionChars]{};
     if (GetModulePath(interposer, path, _countof(path))) {
-        GetFileVersionString(path, version, _countof(version));
+        VS_FIXEDFILEINFO fixed{};
+        GetFileVersionString(path, version, _countof(version),
+            diagnosticUiAlphaTag ? &fixed : nullptr);
+        if (diagnosticUiAlphaTag && fixed.dwSignature == VS_FFI_SIGNATURE)
+            *diagnosticUiAlphaTag = UiAlphaTagForVersion(
+                HIWORD(fixed.dwFileVersionMS), LOWORD(fixed.dwFileVersionMS),
+                HIWORD(fixed.dwFileVersionLS));
         if (version[0]) {
             wchar_t* end = nullptr;
             const unsigned long major = wcstoul(version, &end, 10);
@@ -1869,9 +1895,19 @@ bool PatchLoadedStreamlineImports(bool& foundAny)
             GetProcAddress(context.interposer, "slGetFeatureFunction"));
         context.legacySetConstants = reinterpret_cast<void*>(
             GetProcAddress(context.interposer, "slSetFeatureConstants"));
+        // Reuse the worker's existing version read, once for the diagnostic
+        // classification of each verified interposer. Early hooks can report
+        // stable IDs before this point, but ambiguous IDs remain unknown.
+        const bool classifyAlpha = IsFgInputInterceptionEnabled() &&
+            (FgInputHooks::InputStatusEnabled() || IsFgInputTraceEnabled()) &&
+            g_fgInputModernInterposer.load(std::memory_order_acquire) != context.interposer;
+        uint32_t diagnosticUiAlphaTag = 0;
         if (IsReflexProbingEnabled() || IsFgInputInterceptionEnabled())
-            context.legacy = IsLegacyStreamlineInterposer(context.interposer);
+            context.legacy = IsLegacyStreamlineInterposer(context.interposer,
+                classifyAlpha ? &diagnosticUiAlphaTag : nullptr);
         if (IsFgInputInterceptionEnabled() && !context.legacy && context.modernResolver) {
+            if (classifyAlpha)
+                FgInputHooks::SetDiagnosticUiAlphaTag(diagnosticUiAlphaTag);
             // An intercepted GetProcAddress can return a third-party thunk.
             // Accept only pointers owned by the actual SL interposer. Never
             // substitute a different address for an existing overlay hook.
@@ -1892,9 +1928,11 @@ bool PatchLoadedStreamlineImports(bool& foundAny)
             }
             g_fgInputModernInterposer.store(context.interposer, std::memory_order_release);
         } else if (IsFgInputInterceptionEnabled()) {
+            FgInputHooks::SetDiagnosticUiAlphaTag(0);
             g_fgInputModernInterposer.store(nullptr, std::memory_order_release);
         }
     } else if (IsFgInputInterceptionEnabled()) {
+        FgInputHooks::SetDiagnosticUiAlphaTag(0);
         g_fgInputModernInterposer.store(nullptr, std::memory_order_release);
     }
 

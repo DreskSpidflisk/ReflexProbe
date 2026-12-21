@@ -45,6 +45,8 @@ bool RegisterInputObserver(const InputObserver* observer);
 uint32_t ObserverApiMask();
 // Independent status diagnostic; immutable once the target is acquired.
 bool InputStatusEnabled();
+// Discovery worker only. Zero means the loaded runtime's UI-alpha tag is unknown.
+void SetDiagnosticUiAlphaTag(uint32_t id);
 // Synthetic frame-tag path calls the original directly under its existing guard.
 void ObserveSyntheticFrameTags(uint32_t viewport, uint32_t frame,
     const sl::ResourceTag* tags, uint32_t count, sl::Result result);
