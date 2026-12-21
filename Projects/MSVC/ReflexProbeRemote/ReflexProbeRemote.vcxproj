@@ -64,12 +64,14 @@
     <ClInclude Include="$(ReflexProbeRoot)Remote\Snapshot.h" />
     <ClInclude Include="$(ReflexProbeRoot)Remote\Presentation.h" />
     <ClInclude Include="$(ReflexProbeRoot)Remote\LogPane.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Remote\FgInputsPane.h" />
     <ClInclude Include="$(ReflexProbeRoot)Remote\RecentRows.h" />
     <ClInclude Include="$(ReflexProbeRoot)Remote\SettingView.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\ControlDescriptions.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\WrappedFunctions.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\RemoteProtocol.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\FgInputStatus.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Common\FgInputStatusPresentation.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\FgInputStatusWire.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\RemoteSettings.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\RemoteEndpoint.h" />

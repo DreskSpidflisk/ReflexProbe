@@ -1,5 +1,6 @@
 #include "Connection.h"
 #include "LogPane.h"
+#include "FgInputsPane.h"
 #include "RecentRows.h"
 #include "Presentation.h"
 #include "SettingView.h"
@@ -537,6 +538,8 @@ public:
             W - 2 * TabInset, tabH - TabOverhead, desired_, rows);
         log_ = new Rpr::LogPane(X + TabInset, tabY + TabHeight,
             W - 2 * TabInset, tabH - TabOverhead);
+        fgInputs_ = new Rpr::FgInputsPane(X + TabInset, tabY + TabHeight,
+            W - 2 * TabInset, tabH - TabOverhead);
         tabs_->end();
         tabs_->resizable(nullptr);
         tabs_->value(configuration_);
@@ -547,6 +550,9 @@ public:
 
     OperationalPane* operational() const { return operational_; }
     bool LogVisible() const { return log_->visible(); }
+    bool FgInputsVisible() const { return fgInputs_->visible(); }
+    void ShowFgReport(const ReflexProbeFgInputStatus::Report& report) { fgInputs_->SetReport(report); }
+    void ShowFgMessage(const char* message) { fgInputs_->SetMessage(message); }
     void OnPageChange(Fl_Callback* callback, void* data) { tabs_->callback(callback, data); }
     void AppendLog(const std::string& text) { log_->Append(text); }
     void EndLogSession() { log_->EndSession(); }
@@ -569,6 +575,7 @@ private:
     Fl_Tabs* tabs_ = nullptr;
     ConfigurationPane* configuration_ = nullptr;
     Rpr::LogPane* log_ = nullptr;
+    Rpr::FgInputsPane* fgInputs_ = nullptr;
     int preferredOpHeight_;
     std::array<int, Ui::GroupCount> desired_;
     int operationalCeiling_;
@@ -675,6 +682,8 @@ private:
     // in, keep collecting even when the Configuration page is selected.
     bool receiveLog_ = false;
     std::string logBatch_;
+    ReflexProbeFgInputStatus::Report fgReport_{};
+    bool receiveFg_ = false, haveFgReport_ = false, fgDirty_ = false;
     Ui::Field pendingField_ = Ui::Field::Count;
     std::string notice_;
     Rpr::RecentRows::Time noticeUntil_{};
@@ -853,17 +862,40 @@ private:
     static void PageChanged(Fl_Widget*, void* data) {
         auto& self = *static_cast<ClientWindow*>(data);
         if (self.connection_.Active() && self.body_->LogVisible()) self.receiveLog_ = true;
+        if (self.connection_.Active() && self.body_->FgInputsVisible()) self.receiveFg_ = true;
+        self.RefreshFgPane();
     }
     void EndLogSession() {
         receiveLog_ = false;
         body_->EndLogSession();
     }
+    void EndFgSession() {
+        receiveFg_ = false;
+        haveFgReport_ = false;
+        fgDirty_ = false;
+        fgReport_ = {};
+    }
+    void RefreshFgPane() {
+        if (!body_->FgInputsVisible()) return;
+        if (!connection_.Active()) body_->ShowFgMessage("Disconnected");
+        else if (!haveFgReport_) body_->ShowFgMessage("Waiting for FG status");
+        else if (fgDirty_) {
+            body_->ShowFgReport(fgReport_);
+            fgDirty_ = false;
+        }
+    }
     static void Tick(void* data) {
         auto& self = *static_cast<ClientWindow*>(data);
-        bool updated = false;
+        bool updated = false, fgUpdated = false;
         if (self.body_->LogVisible()) self.receiveLog_ = true;
+        if (self.body_->FgInputsVisible()) self.receiveFg_ = true;
         const bool active = self.connection_.Poll(self.snapshot_, updated,
-            self.receiveLog_ ? &self.logBatch_ : nullptr);
+            self.receiveLog_ ? &self.logBatch_ : nullptr,
+            self.receiveFg_ ? &self.fgReport_ : nullptr, self.receiveFg_ ? &fgUpdated : nullptr);
+        if (fgUpdated) {
+            self.haveFgReport_ = true;
+            self.fgDirty_ = true;
+        }
         // Process validated text even if the last recv also detected a
         // disconnect. Never clear the client's display when a peer leaves.
         if (self.receiveLog_ && !self.logBatch_.empty()) self.body_->AppendLog(self.logBatch_);
@@ -892,10 +924,12 @@ private:
             }
         } else {
             self.EndLogSession();
+            self.EndFgSession();
             self.MarkStale();
             self.SyncControls();
         }
         self.RefreshStatus();
+        self.RefreshFgPane();
         if (active) Fl::repeat_timeout(0.05, Tick, data);
     }
     static void ConnectFromInput(Fl_Widget* widget, void* data) {
@@ -907,16 +941,19 @@ private:
         Fl::remove_timeout(Tick, data);
         self.MarkStale();
         self.EndLogSession();
+        self.EndFgSession();
         if (self.connection_.Active()) self.connection_.Stop();
         else if (self.connection_.Start(self.host_->value(), self.port_->value())) Fl::add_timeout(0.0, Tick, data);
         self.SyncControls();
         self.RefreshStatus();
+        self.RefreshFgPane();
     }
     static void Close(Fl_Widget*, void* data) {
         auto& self = *static_cast<ClientWindow*>(data);
         Fl::remove_timeout(Tick, data);
         self.connection_.Stop();
         self.EndLogSession();
+        self.EndFgSession();
         self.window_.hide();
     }
 };
