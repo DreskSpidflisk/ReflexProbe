@@ -5,14 +5,17 @@
 #include <iostream>
 
 namespace {
-void Require(bool result)
+void RequireImpl(bool result, const char* expression, int line)
 {
     if (!result) {
-        std::cerr << "RPR recent-row test failed\n";
+        std::cerr << "RPR recent-row test failed at line " << line
+            << ": " << expression << '\n';
         std::exit(1);
     }
 }
 }
+
+#define Require(expression) RequireImpl((expression), #expression, __LINE__)
 
 int main()
 {
@@ -22,7 +25,7 @@ int main()
     Require(std::string(Ui::Groups[0].title) == "Reflex" &&
         std::string(Ui::Groups[1].title) == "Presentation (DXGI)");
     Require(Ui::Groups[0].count == 6 && Ui::Groups[1].count == 6 &&
-        Ui::Groups[2].count == 2 && Ui::Groups[3].count == 16);
+        Ui::Groups[2].count == 2 && Ui::Groups[3].count == 17);
     Require(Ui::ReflexFields[1] == Ui::Field::ReflexLimit &&
         Ui::ReflexFields[2] == Ui::Field::Refresh && Ui::ReflexFields[3] == Ui::Field::Fps);
     Require(Ui::PresentationFields[1] == Ui::Field::SyncOverride &&
@@ -35,7 +38,7 @@ int main()
         std::wstring(Ui::ForceAuto.wide) == L"Force Auto to On");
     namespace P = Rpr::Presentation;
     Require(P::RowCount(0) == 6 && P::RowCount(1) == 5 &&
-        P::RowCount(2) == 1 && P::RowCount(3) == 14);
+        P::RowCount(2) == 1 && P::RowCount(3) == 15);
     Require(!P::DisplayField(Ui::Field::Hotkeys));
     Require(Ui::ValidControlKinds());
     using K = Ui::ControlKind;
@@ -53,7 +56,7 @@ int main()
         }
         Require(P::DisplayField(field) == Ui::IsDisplayedField(field));
     }
-    Require(checks == 17 && choices == 5 && numeric == 1 &&
+    Require(checks == 18 && choices == 5 && numeric == 1 &&
         radios == 3 && continuations == 3 && hidden == 1);
     Require(Ui::Kind(Ui::Field::Hotkeys) == K::Hidden);
     Require(Ui::Kind(Ui::Field::CaptureMode) == K::Choice);
