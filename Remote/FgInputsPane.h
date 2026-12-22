@@ -79,12 +79,23 @@ private:
 
     void LayoutColumns(int width)
     {
-        constexpr int minimums[] = {190, 162, 106, 162, 116};
-        constexpr int total = 736;
-        const int extra = std::max(0, width - Fl::scrollbar_size() - 6 - total);
+        // Fit at the existing minimum window width, even if more viewports
+        // make the vertical scrollbar necessary. Reserve its width so rows
+        // arriving or disappearing cannot trigger horizontal scrolling.
+        constexpr int preferred[] = {168, 150, 95, 150, 111};
+        constexpr int total = 674;
+        const int available = std::max(0, width - Fl::box_dw(box()) -
+            Fl::box_dw(table_box()) - Fl::scrollbar_size() - 2);
+        const int fitted = std::min(available, total);
+        int prefix = 0;
         for (size_t i = 0; i < FgPresentation::kColumnCount; ++i) {
             const int index = static_cast<int>(i);
-            const int desired = minimums[i] + (i == 0 ? extra : 0);
+            const int previous = prefix;
+            prefix += preferred[i];
+            // Use cumulative rounding so the columns cannot exceed the
+            // available width. Give larger windows' surplus to Input.
+            const int desired = fitted * prefix / total - fitted * previous / total +
+                (i == 0 ? available - fitted : 0);
             if (col_width(index) != desired) col_width(index, desired);
         }
     }
