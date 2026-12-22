@@ -225,3 +225,57 @@ No new timer, wire messages, injected code or capture events are introduced.
 - Rebuild the Controller with Remote support omitted; FG Inputs remains
   available locally. Also build the native Remote on Windows and Linux.
 
+## Deferred engineering considerations
+
+December 21, 2026 review of the graphical branch and the earlier collector:
+the maintainer's priority remains gaming performance, with diagnostics opt-in
+and game-thread work absent when not needed. These are investigation notes,
+not new behavior or release requirements.
+
+- **Frame coherence:** a coherent snapshot can describe a partially submitted
+  explicit frame. A new tagged frame clears the preceding frame's tag
+  evidence, and later submissions fill its rows. In DS2, the scaling and FG
+  tag batches can therefore appear separately. A previous-frame view could
+  reduce intermediate Unknown/native-only observations, but would need
+  explicit handling of late submissions, constants, freshness and stopped
+  frame progression. A newer token is not proof the previous frame was
+  complete or consumed. Keep the current semantics for now; do not add
+  Present interception just to improve a diagnostic display.
+- **Writer contention:** the existing try-once writer drops conflicting
+  observations and conservatively invalidates evidence. DS2 validation
+  reported no observation gaps. If actual contention warrants improvement,
+  investigate narrower invalidation or other nonblocking publication. Do not
+  spin, wait, retry acquisition on the game thread, or sacrifice game
+  latency for diagnostic completeness.
+- **Streamline version lookup:** the existing discovery worker can repeat
+  interposer version reads. Consider a memory-resident cache if profiling
+  justifies it, with correct invalidation on module unload/replacement;
+  preserve the existing conservative diagnostic classification and resolver
+  ownership checks. No per-frame file or version lookup is desired.
+
+### Planned demand-driven collection (separate branch)
+
+Keep acquisition-time authorization separate from a live collection flag.
+FG Input Status is disabled by default. In an idle Controller the checkbox is
+editable; Watch locks it. During an acquired target, enable live checkbox
+changes only where the existing authorized interception paths support the
+diagnostic. Do not install additional hooks just to permit a live toggle.
+
+Collection should be active only while the global FG Input Status setting is
+enabled and the local Controller or at least one subscribed Remote is viewing
+FG Inputs. Leaving the page or disconnecting withdraws that viewer's demand;
+multiple viewers share one collector. When the last viewer leaves, suspend
+diagnostic bookkeeping. Resume with fresh evidence, without treating old
+observations or unavailable SetOptions history as current. A read-only Remote
+may request authorized observations but cannot change the global setting.
+
+Reuse the existing polling and interception paths; no new timer, worker,
+waiting or extra diagnostic scans, timestamps, writer locks or publication on
+the disabled path. Existing authorized wrappers may remain installed even
+while collection is dormant. Detailed FG Inputs stays a viewer-local
+presentation preference. Keep capture mode, log history, Trace FG Inputs and
+Synthetic FG behavior independent.
+
+See [Remote development notes](../Remote/Development.md) for transport
+considerations. Measure comparable native builds before claiming a
+performance result; stub-host comparisons are not Windows gameplay evidence.
