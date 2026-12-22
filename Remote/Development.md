@@ -72,7 +72,8 @@ Version 5 retains both payload layouts and adds heartbeat and live log messages.
   serialization. Remote support can be excluded at build time.
 - The controller reuses its existing nominal 50 ms timer, including
   while idle if listening. The client polls on its UI thread only
-  while connecting or connected.
+  while connecting or connected. DNS hostnames are resolved on the Remote
+  client only when Connect is pressed; numeric IPv4 bypasses DNS.
 - One explicitly bound IPv4 endpoint, at most eight peers including
   four pending peers, and one pending peer per source IPv4 address.
   One automatically approved read-only loopback connection at a time.
@@ -648,3 +649,19 @@ decoder test or runtime benchmark was run for this checkpoint.
   realistic load before changing budgets, buffering or protocol behavior.
   Favor bounded memory over additional CPU work, without waiting on a slow
   peer or adding work to the game thread. No transport change is made here.
+
+## December 22, 2026: routed IPv4 and hostname destinations
+
+Remove the former loopback/RFC 1918 endpoint and peer-admission restrictions.
+The Controller enumerates local IPv4 unicast addresses and accepts numeric
+local binds; the OS still validates ownership of a bind address. The
+Remote host field accepts IPv4 literals or DNS hostnames. Name resolution
+uses the OS IPv4 resolver once, synchronously on explicit Connect; a
+hostname uses the first usable IPv4 result. Numeric addresses bypass it,
+and the nonblocking TCP connect deadline starts after resolution.
+No DNS work is added to the Controller, game, idle polling or wire protocol.
+Listening remains off at startup; non-loopback listeners require explicit
+per-peer approval, with existing capacity and deadline rules unchanged.
+TCP remains unencrypted; firewall/routing and network trust are operator
+decisions. Endpoint and admission fixtures updated; native builds and
+routed connection validation remain with the maintainer.

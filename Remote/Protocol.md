@@ -2,11 +2,12 @@
 
 This is an independent versioned protocol, not the controller/DLL IPC
 protocol. Configuration edits are accepted only from approved read-write
-peers; the native client GUI exposes those edits. The server binds an explicitly chosen loopback,
-RFC 1918 IPv4 address or all IPv4 interfaces (0.0.0.0), and a TCP port
-(default 52191), only after Start Listening. Accepted peer addresses
-remain limited to loopback and RFC 1918 IPv4. The wildcard is not a
-client destination.
+peers; the native client GUI exposes those edits. The server binds an
+explicitly chosen local IPv4 address or all IPv4 interfaces (0.0.0.0),
+and a TCP port (default 52191), only after Start Listening. Public and
+private IPv4 peers are accepted under the same approval rules. The wildcard
+is not a client destination. The client resolves DNS hostnames to IPv4
+once per explicit connection attempt; this does not change the wire format.
 
 Up to eight connections are retained, including at most four pending
 peers and at most one pending peer per source IPv4 address. A pending

@@ -298,17 +298,24 @@ against interception or manipulation of network traffic. Network
 security is the operator's responsibility.
 
 1. Start the Windows controller and open **Remote Management**.
-   Select an active local private IPv4 address, enter one manually, or
+   Select an active local IPv4 address, enter one manually, or
    select loopback (127.0.0.1) or all IPv4 interfaces (0.0.0.0).
-   If exactly one active private address is found, it is suggested;
+   If exactly one active non-loopback address is found, it is suggested;
    otherwise select an address explicitly. Enter a port (default 52191).
-   Public IPv4 addresses and hostnames are not accepted as explicit binds.
-   All-interface binding still accepts only private or loopback peers.
+   The bind address must be assigned locally (or be the wildcard); the
+   Controller accepts private and public IPv4 peers. Bind addresses are
+   numeric, not hostnames.
 2. Click **Start Listening**. Address and port are locked until stopped;
    the main window displays the listening state and peer count (approved
    + pending when applicable). No firewall rules are created by RPR.
-3. Start a native client and enter the controller's actual address and port
-   (not 0.0.0.0). Click **Connect**, or press Enter in either endpoint field.
+3. Start a native client and enter the Controller's IPv4 address or DNS
+   hostname (not 0.0.0.0), and its port in the separate field. Click
+   **Connect**, or press Enter in either endpoint field. A hostname is
+   resolved to the first usable IPv4 address once per connection attempt;
+   name resolution may take time. Numeric addresses bypass DNS. IPv6-only
+   destinations are not supported. For routed connections, configure
+   any required firewall/routing/port forwarding yourself; restrict
+   exposure to intended peers or use an encrypted tunnel.
 4. Open **Remote Management** if it is not already open.
    Select the pending peer by its source endpoint and choose
    **Read-only** or **Read-write**. The first automatic loopback

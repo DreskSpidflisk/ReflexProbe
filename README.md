@@ -20,7 +20,8 @@ ReflexProbe has **no overlay and writes no capture data to disk**. Its results a
 
 The optional native companion, ReflexProbe Remote (RPR), provides live
 observation and authorized configuration control of the Windows controller
-over a trusted IPv4 LAN or loopback connection. It displays operational state,
+over IPv4 (including routed public addresses), using a numeric address or DNS
+hostname. It displays operational state,
 configuration, availability and the wrapped-function inventory independently
 of the local capture log. Up to eight peers can connect; the operator
 assigns each peer read-only or read-write access.
@@ -41,7 +42,9 @@ include a separate prebuilt Windows x64 Remote client. The Linux client is
 available from source; no prebuilt Linux client is provided in v1.2.0.
 
 TCP is unencrypted; local approval is not cryptographic authentication.
-Network security is the operator's responsibility. Target selection and
+Network security is the operator's responsibility; use a trusted network or
+an appropriately restricted tunnel/firewall when connecting across the internet.
+Target selection and
 acquisition remain local. The development transport adds heartbeat
 and opt-in live log delivery. The native client's Log tab subscribes to
 new text and retains bounded local history across connections; Clear,
