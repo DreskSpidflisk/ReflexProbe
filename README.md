@@ -209,7 +209,7 @@ Command-line MSBuild defaults to Release x64 through `Projects/MSVC/Directory.Bu
 In Visual Studio, select Release x64 if the IDE has remembered a different active configuration. Both projects treat warning-level-4 compiler warnings as errors. Output is placed in the repository's `bin\x64\Debug\` or `bin\x64\Release\`.
 The separate RPR client solution is documented in the [Remote build guide](Remote/README.md#build-the-windows-x64-client-with-msvc); it is not part of the controller solution. For binary distribution, see the [v1.2.0 release notes](docs/releases/v1.2.0.md) and [local packaging instructions](Projects/MSVC/Release.md).
 
-For a release, update the three product-version components in `Common/Version.h`. All three Windows binaries (controller, DLL and Remote client) receive native Windows version resources at build time; the controller title and startup banner use the same version. Product versioning is independent of the shared-memory protocol, source tag, build timestamps and binary hashes.
+For a release, update the three product-version components in `Common/Version.h`. All three Windows binaries (controller, DLL and Remote client) receive native Windows version resources at build time; the Controller and Remote window titles (Windows and Linux for Remote) and the Controller startup banner use the same compiled-in version. Product versioning is independent of the shared-memory and Remote protocols, source tag, build timestamps and binary hashes.
 
 | Location | Purpose |
 | --- | --- |
