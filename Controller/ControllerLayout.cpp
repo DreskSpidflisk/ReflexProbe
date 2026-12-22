@@ -229,10 +229,13 @@ struct CaptureToolbarMetrics {
 
     int LeftWidth() const
     {
-        return kInventoryWidth + kCaptureGap + zoomWidth;
+        return captureLabelWidth + kCaptureLabelGap + captureChoiceWidth +
+            kCaptureGap + zoomWidth;
     }
 
-    int CaptureControlsWidth() const
+    // Preserve the existing launch/watch button dimensions even though
+    // the log controls are now split into different toolbar clusters.
+    int AcquisitionReferenceWidth() const
     {
         return captureLabelWidth + kCaptureLabelGap + captureChoiceWidth +
             kCaptureGap + kClearWidth + kCaptureGap + wrapWidth;
@@ -240,7 +243,7 @@ struct CaptureToolbarMetrics {
 
     int RightWidth() const
     {
-        return CaptureControlsWidth() + kCaptureGap + followWidth;
+        return kClearWidth + kCaptureGap + wrapWidth + kCaptureGap + followWidth;
     }
 };
 
@@ -378,20 +381,20 @@ int LayoutFgGroup(const AppState& ui, int top, int width)
     overrides.FullCheckbox(ui.fgRetentionOverride, kRadioGap);
     overrides.RadioPair(ui.fgRetentionFrame, ui.fgRetentionOff, ui.fgRetentionOn);
 
-    // Row 2: multiplier, Off policy and synthetic inputs.
+    // Row 2: multiplier, Off policy and FG API/log observation.
     ControlRow policies(startX, top + 52);
     policies.Checkbox(ui.fgMultiplierOverride, kCompactSettingGap);
     policies.Combo(ui.fgMultiplierChoice, 56, 112, kComboGap);
     policies.Checkbox(ui.fgOverrideOffAfterOn, kCompactSettingGap);
-    policies.Combo(ui.fgOffModeChoice, 112, 90, kComboGap);
-    policies.Checkbox(ui.fgSyntheticInputs);
+    policies.Combo(ui.fgOffModeChoice, 112, 90, kPolicyGap);
+    policies.Checkbox(ui.fgGetState, kPolicyGap);
+    policies.Checkbox(ui.fgDetailedDiagnosticsControl);
 
-    // Row 3: observation and diagnostics.
+    // Row 3: synthetic inputs and independent input observation.
     ControlRow diagnostics(startX, top + 82);
-    diagnostics.Checkbox(ui.fgGetState, kPolicyGap);
+    diagnostics.Checkbox(ui.fgSyntheticInputs, kPolicyGap);
     diagnostics.Checkbox(ui.fgInputTrace, kPolicyGap);
-    diagnostics.Checkbox(ui.fgInputStatus, kPolicyGap);
-    diagnostics.Checkbox(ui.fgDetailedDiagnosticsControl);
+    diagnostics.Checkbox(ui.fgInputStatus);
     return top + kFgGroupHeight;
 }
 
@@ -454,7 +457,7 @@ void LayoutRuntime(const AppState& ui, int top, int right, const CaptureToolbarM
     // Preserve the established acquisition area: the two stacked buttons
     // occupy the right half of the reserved horizontal space.
     constexpr int minWidth = 2 * kMinAcquisitionButtonWidth + kAcquisitionGap;
-    const int rightColumnWidth = toolbar.CaptureControlsWidth();
+    const int rightColumnWidth = toolbar.AcquisitionReferenceWidth();
     const int acquisitionWidth = rightColumnWidth >= minWidth ? rightColumnWidth : minWidth;
     const int leftHalfWidth = (acquisitionWidth - kAcquisitionGap) / 2;
     const int buttonX = right - acquisitionWidth + leftHalfWidth + kAcquisitionGap;
@@ -481,11 +484,9 @@ int StatusZoomDropdownHeight(HWND zoom)
 void LayoutCaptureToolbar(const AppState& ui, int top, int right,
     const CaptureToolbarMetrics& toolbar)
 {
-    // Keep the inventory button the same width regardless of current count.
-    const int inventoryX = kMargin;
-    const int zoomX = inventoryX + kInventoryWidth + kCaptureGap;
-    Place(ui.wrappedInventory, inventoryX, top - 3, kInventoryWidth, 24);
-    Place(ui.fgInputsSummary, zoomX, top - 3, right - zoomX, 24);
+    const int captureLabelX = kMargin;
+    const int captureX = captureLabelX + toolbar.captureLabelWidth + kCaptureLabelGap;
+    const int zoomX = captureX + toolbar.captureChoiceWidth + kCaptureGap;
     if (ui.statusZoom)
         Place(ui.statusZoom, zoomX, top - 3, toolbar.zoomWidth,
             StatusZoomDropdownHeight(ui.statusZoom));
@@ -493,13 +494,16 @@ void LayoutCaptureToolbar(const AppState& ui, int top, int right,
     const int followX = right - toolbar.followWidth;
     const int wrapX = followX - kCaptureGap - toolbar.wrapWidth;
     const int clearX = wrapX - kCaptureGap - kClearWidth;
-    const int captureX = clearX - kCaptureGap - toolbar.captureChoiceWidth;
-    const int captureLabelX = captureX - kCaptureLabelGap - toolbar.captureLabelWidth;
     Place(ui.captureModeLabel, captureLabelX, top, toolbar.captureLabelWidth, 20);
     Place(ui.captureModeChoice, captureX, top - 3, toolbar.captureChoiceWidth, 120);
     Place(ui.clearHistory, clearX, top - 3, kClearWidth, 24);
     Place(ui.wordWrap, wrapX, top - 2, toolbar.wrapWidth, kCheckboxHeight);
     Place(ui.statusFollow, followX, top - 2, toolbar.followWidth, kCheckboxHeight);
+
+    const int detailsWidth = MeasureGroupHeadingWidth(ui.fgInputsDetails);
+    const int summaryX = kMargin + detailsWidth + kCaptureGap;
+    Place(ui.fgInputsDetails, kMargin, top - 2, detailsWidth, kCheckboxHeight);
+    Place(ui.fgInputsSummary, summaryX, top - 3, right - summaryX, 24);
 }
 
 // The two native diagnostic pages share the same content rectangle.
@@ -522,10 +526,17 @@ void ApplyMinimumWindowTrackSize(HWND window, MINMAXINFO& info)
     int clientWidth = statusWidth > kMinimumClientWidth ? statusWidth : kMinimumClientWidth;
     const int topWidth = MinimumTopHeaderWidth(g_app);
     if (topWidth > clientWidth) clientWidth = topWidth;
-    const int fgDiagnosticsWidth = 2 * kMargin + 2 * kGroupContentInset + 3 * kPolicyGap +
-        MeasureInlineCheckboxWidth(g_app.fgGetState) + MeasureInlineCheckboxWidth(g_app.fgInputTrace) +
-        MeasureInlineCheckboxWidth(g_app.fgInputStatus) + MeasureInlineCheckboxWidth(g_app.fgDetailedDiagnosticsControl);
-    if (fgDiagnosticsWidth > clientWidth) clientWidth = fgDiagnosticsWidth;
+    const int fgPolicyWidth = 2 * kMargin + 2 * kGroupContentInset + 56 + 112 +
+        2 * kCompactSettingGap + kComboGap + 2 * kPolicyGap +
+        MeasureInlineCheckboxWidth(g_app.fgMultiplierOverride) +
+        MeasureInlineCheckboxWidth(g_app.fgOverrideOffAfterOn) +
+        MeasureInlineCheckboxWidth(g_app.fgGetState) +
+        MeasureInlineCheckboxWidth(g_app.fgDetailedDiagnosticsControl);
+    const int fgInputsWidth = 2 * kMargin + 2 * kGroupContentInset + 2 * kPolicyGap +
+        MeasureInlineCheckboxWidth(g_app.fgSyntheticInputs) +
+        MeasureInlineCheckboxWidth(g_app.fgInputTrace) + MeasureInlineCheckboxWidth(g_app.fgInputStatus);
+    if (fgPolicyWidth > clientWidth) clientWidth = fgPolicyWidth;
+    if (fgInputsWidth > clientWidth) clientWidth = fgInputsWidth;
     RECT frame{ 0, 0, clientWidth, 1 };
     const DWORD style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE));
     const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE));
@@ -554,7 +565,11 @@ void LayoutControls(int clientWidth, int clientHeight)
     const int right = clientWidth - kMargin;
     const auto toolbar = MeasureCaptureToolbar(g_app);
     LayoutRuntime(g_app, runtimeY, right, toolbar);
-    Place(g_app.diagnosticTabs, kMargin, headingY - 3, usableWidth, kDiagnosticTabHeight);
+    // Inventory describes the whole acquisition, not a diagnostic page.
+    Place(g_app.diagnosticTabs, kMargin, headingY - 3,
+        usableWidth - kInventoryWidth - kCaptureGap, kDiagnosticTabHeight);
+    Place(g_app.wrappedInventory, right - kInventoryWidth, headingY - 3,
+        kInventoryWidth, kDiagnosticTabHeight);
     LayoutCaptureToolbar(g_app, toolbarY, right, toolbar);
     LayoutDiagnosticContent(g_app, logY, usableWidth, clientHeight);
 }

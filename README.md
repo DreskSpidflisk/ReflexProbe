@@ -118,16 +118,16 @@ Hotkeys are temporarily disabled and hidden in v1.2.0. Their existing implementa
 | Capability | Behavior |
 | --- | --- |
 | **FG SetOptions** | Observe `slDLSSGSetOptions` original/forwarded mode, frame count, multiplier, flags, and result. Independent of Reflex probing. |
-| **FG GetState** | Optional acquisition-time interception of `slDLSSGGetState` for capability/status and frame-presentation telemetry. Off by default; when off the genuine function pointer is preserved. |
+| **Probe GetState** | Optional acquisition-time interception of `slDLSSGGetState` for capability/status and frame-presentation telemetry. Off by default; when off the genuine function pointer is preserved. |
 | **Force Auto to On** | Checked by default; forward an `Auto` request as `On` when FG probing is enabled. |
 | **Override FG Off** | Game-requested **Off → active** override: **After success** (default) or **Always**. The checkbox starts checked; FG probing itself is off by default. [History rules below](#fg-off-override). |
 | **Override FG multiplier** | Fixed **2X–6X** (generated count 1–5); the override takes precedence over the game's or stored count. Checkbox off and choice **2X** by default. Does not independently enable FG or change Dynamic mode. |
 | **Override menu detection** | Force fullscreen-menu-detection flag **0x10**; the checkbox starts checked with **Off** selected (applies only with FG probing enabled). |
 | **Override FG resource retention** | Force flag **0x08**; the checkbox starts checked with **On** selected (applies only with FG probing enabled). Other flag bits are preserved. |
 | **Synthetic FG Inputs** | Optional acquisition-time D3D12 continuity feature; unchecked by default. Requires Reflex and FG probing, with FG Off override enabled. |
-| **FG Input Tracing** | Independent opt-in native input metadata and read-only DLSS SR observation; tracing itself does not submit synthetic inputs. |
+| **Trace FG Inputs** | Independent opt-in native input metadata and read-only DLSS SR observation; tracing itself does not submit synthetic inputs. |
 | **FG Input Status** | Independent off-by-default acquisition-time diagnostic, available with or without Synthetic FG. Observes scalar game/effective FG input submissions without trace events. The FG Inputs tab in both the Controller and Remote displays the structured state. |
-| **Detailed FG Diagnostics** | Compact or full SetOptions presentation in State changes mode; Raw debug is always detailed. GetState comparison excludes transient presentation counts. |
+| **Detailed FG Log** | Compact or full SetOptions presentation in State changes mode; Raw debug is always detailed. GetState comparison excludes transient presentation counts. |
 | **FG status label** | Displays last **forwarded** FG mode, multiplier and menu flag; GetState calls do not change it. |
 | **Wrapped function inventory** | Click the Functions Wrapped button beside Status / API Requests to list distinct API identities successfully wrapped during this target session (including resolvers). Not a count of calls or individual patch sites. |
 
@@ -139,7 +139,7 @@ Included in the normal build and available directly from the controller, without
 
 - Enable both Reflex and DLSS FG probing before selecting Synthetic FG Inputs. Selection is locked for the acquisition. The FG Off override is automatically checked and locked while Synthetic FG is selected; its After success / Always choice remains independent. Deselecting Synthetic FG restores the prior standalone Off override choice.
 - Native FG and Reflex activation must first be established. The feature also retains the game's own successfully established Reflex mode during subsequent Off requests. It does not independently activate a game that has never enabled FG or Reflex.
-- FG Input Tracing and GetState observation are optional, not prerequisites. Operational status is reported independently of native input tracing.
+- Trace FG Inputs and GetState observation are optional, not prerequisites. Operational status is reported independently of native input tracing.
 - Current scope is D3D12 modern Streamline integrations. Stable input dimensions and formats are expected; dynamic resolution or live DLSS quality changes can make the feature incompatible. Initial menus before native activation, loading and unload transitions are not guaranteed.
 - Synthetic inputs intentionally do not reproduce the game's true scene motion and depth. Smearing, interpolation artifacts, heavier mouse response and other quality compromises may occur; using the feature is the user's choice.
 
@@ -150,11 +150,14 @@ The status label distinguishes Disabled, Waiting, Learning, Ready, Active, Incom
 ### FG Input Status (development)
 
 Select FG Input Status before Launch or Watch, independently of Synthetic FG
-and FG Input Tracing. It works in Bootstrap Only. Open **FG Inputs** beside
+and Trace FG Inputs. It works in Bootstrap Only. Open **FG Inputs** beside
 **Status / API Requests** in the Controller, or beside **Configuration** and
-**Log** in Remote. The table shows process-wide frame token acquisition and
-the observed viewports, with separate Game and Effective state and lifetime
-columns. Legacy tags are displayed separately from frame-correlated tags.
+**Log** in Remote. The compact table shows each observed viewport, common
+constants and resource rows with Game and Effective columns. Legacy tags
+are displayed separately from frame-correlated tags. Check **Detailed FG
+Inputs** above the table for process-wide frame token acquisition, FG
+SetOptions association and declared resource lifetimes. This is a local
+presentation preference (off by default), not a capture or Remote setting.
 The normal log continues accumulating while the table is visible. Remote
 subscribes when its FG Inputs tab is first opened during a connection;
 the view clears when that connection ends.
@@ -228,7 +231,7 @@ For a release, update the three product-version components in `Common/Version.h`
 
 1. Start `ReflexProbe.exe` and select the **actual x64 game executable**, not a launcher wrapper.
 2. Enable **Reflex probing**, **DLSS Frame Generation probing**, **DXGI Presentation probing**, or any selected combination. Configure the desired overrides and optional Sleep counting / FG GetState interception. Reflex probing, its explicit limit and Force Boost start enabled. FG and DXGI probing start disabled; enabling FG probing activates the selected default policies (Auto to On, Off override **After success**, menu detection Off and resource retention On). FG multiplier, Synthetic FG Inputs and DXGI overrides start unchecked. Synthetic FG is optional and requires both Reflex and FG probing.
-3. Use **Launch + Inject** or **Watch + Inject**. Watch is usually best for launcher-driven games or startup-only setters. Probe selection, Sleep counting, FG GetState, FG Input Tracing, FG Input Status and Synthetic FG Inputs are locked for the acquisition; applicable override policies can change live and affect the next game SetOptions call.
+3. Use **Launch + Inject** or **Watch + Inject**. Watch is usually best for launcher-driven games or startup-only setters. Probe selection, Sleep counting, FG GetState, Trace FG Inputs, FG Input Status and Synthetic FG Inputs are locked for the acquisition; applicable override policies can change live and affect the next game SetOptions call.
 4. Observe the **requested → forwarded** values and API result codes. **State changes** is the compact default; **Raw debug** records each event in a bounded RAM ring. **Bootstrap Only** skips controller-side runtime diagnostic processing while retaining initialization/discovery messages, mode-change markers and target exit reporting. Probe operation, live policies, status labels and Functions Wrapped remain available. Existing visible history is retained; entering Bootstrap Only finalizes pending State changes summaries, and leaving starts fresh diagnostic intervals (no reconstruction of the gap). Existing raw data is retained until a new Raw Debug capture or Clear. Event transport and the 50 ms polling interval are unchanged. **Clear**, available while idle, resets the visible history, frees raw capture, and reprints startup diagnostics without disk logging.
 
 Refresh-rate presets use the empirically observed NVIDIA under-refresh formula `frameLimitUs = round(1,000,000 / Hz + 1,000,000 / 3600)` (240 Hz → 4444 µs). The initial preset is the current configured refresh rate of the controller's monitor (165 Hz fallback); detection runs once at startup. The FPS field displays the effective target and is editable only in **Custom** mode, which preserves the last custom entry. Custom targets retain `frameLimitUs = round(1,000,000 / FPS)` (165 FPS → 6061 µs); custom **0** forces zero. A successful setter does not necessarily govern presentation.

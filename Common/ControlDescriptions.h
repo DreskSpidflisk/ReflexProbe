@@ -18,11 +18,12 @@ inline constexpr auto MultiplierOverride = RPR_CAPTION("Override FG Multiplier")
 inline constexpr auto FgOffOverride = RPR_CAPTION("Override FG Off");
 inline constexpr auto MenuOverride = RPR_CAPTION("Override Menu Detection");
 inline constexpr auto RetentionOverride = RPR_CAPTION("Override FG Resource Retention");
-inline constexpr auto GetState = RPR_CAPTION("Intercept FG GetState Calls");
-inline constexpr auto InputTrace = RPR_CAPTION("FG Input Tracing");
+inline constexpr auto GetState = RPR_CAPTION("Probe GetState");
+inline constexpr auto InputTrace = RPR_CAPTION("Trace FG Inputs");
 inline constexpr auto InputStatus = RPR_CAPTION("FG Input Status");
 inline constexpr auto Synthetic = RPR_CAPTION("Synthetic FG Inputs");
-inline constexpr auto Diagnostics = RPR_CAPTION("Detailed FG Diagnostics");
+inline constexpr auto Diagnostics = RPR_CAPTION("Detailed FG Log");
+inline constexpr auto DetailedFgInputs = RPR_CAPTION("Detailed FG Inputs");
 inline constexpr auto PresentationProbing = RPR_CAPTION("Enable Presentation Probing (DXGI)");
 inline constexpr auto SyncOverride = RPR_CAPTION("Override SyncInterval");
 inline constexpr auto TearingOverride = RPR_CAPTION("Override ALLOW_TEARING");
@@ -191,7 +192,7 @@ inline constexpr Field ControllerFields[] = {
 };
 
 inline constexpr Field FrameGenerationFields[] = {
-    Field::FgProbing, Field::ForceAuto, Field::MenuOverride, Field::MenuOff, Field::MenuOn, Field::RetentionOverride, Field::RetentionOff, Field::RetentionOn, Field::MultiplierOverride, Field::Multiplier, Field::FgOffOverride, Field::FgOffMode, Field::Synthetic, Field::GetState, Field::InputTrace, Field::InputStatus, Field::Diagnostics
+    Field::FgProbing, Field::ForceAuto, Field::MenuOverride, Field::MenuOff, Field::MenuOn, Field::RetentionOverride, Field::RetentionOff, Field::RetentionOn, Field::MultiplierOverride, Field::Multiplier, Field::FgOffOverride, Field::FgOffMode, Field::GetState, Field::Diagnostics, Field::Synthetic, Field::InputTrace, Field::InputStatus
 };
 struct Group { const char* title; const Field* fields; std::size_t count; };
 template <std::size_t N>

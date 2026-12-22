@@ -1,8 +1,10 @@
 #pragma once
 
 #include "../Common/FgInputStatusPresentation.h"
+#include "../Common/ControlDescriptions.h"
 #include <FL/Fl.H>
 #include <FL/Fl_Box.H>
+#include <FL/Fl_Check_Button.H>
 #include <FL/Fl_Group.H>
 #include <FL/Fl_Table.H>
 #include <FL/fl_draw.H>
@@ -19,7 +21,7 @@ public:
     FgInputsTable(int X, int Y, int W, int H, const FgPresentation::View& view)
         : Fl_Table(X, Y, W, H), view_(view)
     {
-        cols(static_cast<int>(FgPresentation::kColumnCount));
+        cols(static_cast<int>(view_.ColumnCount()));
         row_header(0);
         col_header(1);
         col_header_height(24);
@@ -31,6 +33,11 @@ public:
 
     void Update()
     {
+        const int columns = static_cast<int>(view_.ColumnCount());
+        if (cols() != columns) {
+            cols(columns);
+            LayoutColumns(w());
+        }
         const int count = static_cast<int>(view_.Rows().size());
         if (rows() != count) {
             rows(count);
@@ -48,14 +55,14 @@ public:
 protected:
     void draw_cell(TableContext context, int R, int C, int X, int Y, int W, int H) override
     {
-        if (C < 0 || static_cast<size_t>(C) >= FgPresentation::kColumnCount) return;
+        if (C < 0 || static_cast<size_t>(C) >= view_.ColumnCount()) return;
         const auto column = static_cast<size_t>(C);
         if (context == CONTEXT_COL_HEADER) {
             fl_push_clip(X, Y, W, H);
             fl_draw_box(FL_THIN_UP_BOX, X, Y, W, H, FL_BACKGROUND_COLOR);
             fl_color(FL_FOREGROUND_COLOR);
             fl_font(FL_HELVETICA, 13);
-            fl_draw(FgPresentation::kColumnNames[column], X + 4, Y, W - 8, H,
+            fl_draw(view_.ColumnName(column), X + 4, Y, W - 8, H,
                 FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
             fl_pop_clip();
         } else if (context == CONTEXT_CELL && R >= 0 &&
@@ -82,20 +89,11 @@ private:
         // Fit at the existing minimum window width, even if more viewports
         // make the vertical scrollbar necessary. Reserve its width so rows
         // arriving or disappearing cannot trigger horizontal scrolling.
-        constexpr int preferred[] = {168, 150, 95, 150, 111};
-        constexpr int total = 674;
         const int available = std::max(0, width - Fl::box_dw(box()) -
             Fl::box_dw(table_box()) - Fl::scrollbar_size() - 2);
-        const int fitted = std::min(available, total);
-        int prefix = 0;
-        for (size_t i = 0; i < FgPresentation::kColumnCount; ++i) {
+        for (size_t i = 0; i < view_.ColumnCount(); ++i) {
             const int index = static_cast<int>(i);
-            const int previous = prefix;
-            prefix += preferred[i];
-            // Use cumulative rounding so the columns cannot exceed the
-            // available width. Give larger windows' surplus to Input.
-            const int desired = fitted * prefix / total - fitted * previous / total +
-                (i == 0 ? available - fitted : 0);
+            const int desired = view_.ColumnWidth(i, available);
             if (col_width(index) != desired) col_width(index, desired);
         }
     }
@@ -108,12 +106,17 @@ public:
         box(FL_FLAT_BOX);
         color(FL_BACKGROUND_COLOR);
         begin();
+        details_ = new Fl_Check_Button(X, Y, 1, kSummaryHeight, ReflexProbeUi::DetailedFgInputs.text);
+        details_->labelsize(13);
+        details_->callback(DetailsChanged, this);
+        view_.SetMessage("Disconnected");
         summary_ = new Fl_Box(X, Y, W, kSummaryHeight, "Disconnected");
         summary_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
         summary_->labelsize(13);
         table_ = new FgInputsTable(X, Y + kSummaryHeight, W, std::max(1, H - kSummaryHeight), view_);
         end();
         resizable(nullptr);
+        resize(X, Y, W, H);
     }
 
     void SetReport(const FgPresentation::Model::Report& report)
@@ -128,7 +131,13 @@ public:
     void resize(int X, int Y, int W, int H) override
     {
         Fl_Widget::resize(X, Y, W, H);
-        summary_->resize(X, Y, W, kSummaryHeight);
+        int labelWidth = 0, labelHeight = 0;
+        details_->measure_label(labelWidth, labelHeight);
+        const int detailsWidth = labelWidth + std::min<int>(details_->labelsize(), 25) +
+            2 * Fl::box_dx(details_->box()) + 6;
+        details_->resize(X, Y, detailsWidth, kSummaryHeight);
+        const int summaryX = X + detailsWidth + 8;
+        summary_->resize(summaryX, Y, std::max(1, X + W - summaryX), kSummaryHeight);
         table_->resize(X, Y + kSummaryHeight, W, std::max(1, H - kSummaryHeight));
         init_sizes();
     }
@@ -136,12 +145,21 @@ public:
 private:
     static constexpr int kSummaryHeight = 26;
     FgPresentation::View view_;
+    Fl_Check_Button* details_ = nullptr;
     Fl_Box* summary_ = nullptr;
     FgInputsTable* table_ = nullptr;
 
+    static void DetailsChanged(Fl_Widget*, void* data)
+    {
+        auto& self = *static_cast<FgInputsPane*>(data);
+        if (self.view_.SetDetailed(self.details_->value() != 0)) self.Update();
+    }
+
     void Update()
     {
-        summary_->copy_label(view_.Summary().c_str());
+        const char* current = summary_->label();
+        if (!current || view_.Summary() != current)
+            summary_->copy_label(view_.Summary().c_str());
         table_->Update();
     }
 };

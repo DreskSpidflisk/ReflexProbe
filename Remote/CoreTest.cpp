@@ -36,6 +36,17 @@ void TestFgPresentation()
     namespace Model = ReflexProbeFgInputStatus;
     ReflexProbeFgInputPresentation::View view;
     Model::Report report{};
+    Require(!view.Detailed() && view.ColumnCount() == 3);
+    Require(std::string(view.ColumnName(2)) == "Effective");
+    const auto checkWidths = [&]() {
+        for (int width : {200, 685, 1000}) {
+            int total = 0;
+            for (size_t i = 0; i < view.ColumnCount(); ++i)
+                total += view.ColumnWidth(i, width);
+            Require(total == width);
+        }
+    };
+    checkWidths();
     Require(view.SetReport(report) && view.Rows().empty());
     Require(!view.SetReport(report));
     report.activity = Model::Activity::Waiting;
@@ -44,22 +55,41 @@ void TestFgPresentation()
     report.count = 1;
     auto& viewport = report.viewports[0];
     viewport.id = 7;
+    viewport.fgOptionsSeen = 1;
     viewport.frameKnown = viewport.frameTagsSeen = viewport.legacyTagsSeen = 1;
     viewport.frameTags[0].game = {Model::State::ExplicitNull, Model::Lifetime::UntilPresent, 0};
     viewport.frameTags[0].effective = {Model::State::Synthetic, Model::Lifetime::UntilPresent, 0};
-    Require(view.SetReport(report));
-    Require(view.Rows().size() == 22 && view.Rows()[2].cells[0] == "Viewport 7");
-    Require(view.Rows()[5].cells[1] == "No native pointer" && view.Rows()[5].cells[3] == "Synthetic");
-    Require(view.Rows()[6].cells[1] == "Unknown");
-    Require(view.Rows()[13].cells[0] == "Legacy tags (latest)");
+    Require(view.SetReport(report) && view.Summary().empty());
+    Require(view.Rows().size() == 19 && view.Rows()[0].section);
+    Require(view.Rows()[0].cells[0] == "Viewport 7 - Frame tags");
+    Require(view.Rows()[1].cells[0] == "Common constants");
+    Require(view.Rows()[2].cells[1] == "No pointer" && view.Rows()[2].cells[2] == "Synthetic");
+    Require(view.Rows()[3].cells[1] == "Unknown");
+    Require(view.Rows()[10].cells[0] == "Viewport 7 - Legacy tags (latest)");
     Require(!view.SetReport(report));
+    Require(view.SetDetailed(true) && view.ColumnCount() == 5);
+    Require(std::string(view.ColumnName(2)) == "Game lifetime");
+    checkWidths();
+    Require(view.Rows().size() == 22 && view.Rows()[2].cells[0] == "Viewport 7");
+    Require(view.Rows()[2].cells[1] == "FG options seen");
+    Require(view.Rows()[5].cells[1] == "No pointer" && view.Rows()[5].cells[3] == "Synthetic");
+    Require(view.Rows()[5].cells[2] == "Until present" && view.Rows()[5].cells[4] == "Until present");
+    Require(view.Rows()[13].cells[0] == "Legacy tags (latest)");
+    Require(!view.SetDetailed(true) && !view.SetReport(report));
     viewport.frameTags[0].effective.stale = 1;
     Require(view.SetReport(report) && view.Rows()[5].cells[3] == "Synthetic (stale)");
+    Require(view.SetDetailed(false) && view.Rows()[2].cells[2] == "Synthetic (stale)");
     report.observationGap = report.viewportOverflow = 1;
-    Require(view.SetReport(report) && view.Summary().find("Observation gap") != std::string::npos);
+    Require(view.SetReport(report) && view.Summary() == "Observation gap | Viewport limit reached");
+    viewport.frameTagsSeen = 0;
+    Require(view.SetReport(report) && view.Rows().size() == 10);
+    Require(view.Rows()[0].cells[0] == "Viewport 7 - Legacy tags (latest)");
     Require(view.SetMessage("Disconnected") && view.Rows().empty());
+    Require(view.SetDetailed(true) && view.Summary() == "Disconnected" && view.Rows().empty());
     Require(!view.SetMessage("Disconnected") && view.SetReport(report));
+    Require(view.Detailed());
 }
+
 int main()
 {
     TestFgPresentation();

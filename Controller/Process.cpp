@@ -545,13 +545,13 @@ void LogInitialTargetPolicy(bool overrideEnabled, uint32_t overrideUs, bool forc
         if (fgPolicy.observeInputs)
             AppendStatusLine(L"FG Input Status enabled: scalar observations only, independent of capture mode.");
         if (fgPolicy.traceInputs)
-            AppendStatusLine(L"FG Input Tracing: enabled; Raw Debug shows individual calls, State Changes groups metadata.");
+            AppendStatusLine(L"Trace FG Inputs: enabled; Raw Debug shows individual calls, State Changes groups metadata.");
         else if (fgPolicy.syntheticInputs)
             AppendStatusLine(g_app.captureMode == CaptureModeBootstrapOnly
-                ? L"FG Input Tracing: disabled; Synthetic FG Inputs status label remains active."
-                : L"FG Input Tracing: disabled; Synthetic FG operational transitions are logged.");
+                ? L"Trace FG Inputs: disabled; Synthetic FG Inputs status label remains active."
+                : L"Trace FG Inputs: disabled; Synthetic FG operational transitions are logged.");
         else
-            AppendStatusLine(L"FG Input Tracing: disabled.");
+            AppendStatusLine(L"Trace FG Inputs: disabled.");
         AppendStatusLine(fgPolicy.syntheticInputs
             ? L"Synthetic FG Inputs: enabled (D3D12 frame-based and legacy-tag continuity; Reflex kept On after native activation; native activation required)."
             : L"Synthetic FG Inputs: disabled.");

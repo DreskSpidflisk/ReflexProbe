@@ -1431,13 +1431,13 @@ bool LaunchAndInject()
         if (fgPolicy.observeInputs)
             AppendStatusLine(L"FG Input Status enabled: scalar observations only, independent of capture mode.");
         if (fgPolicy.traceInputs)
-            AppendStatusLine(L"FG Input Tracing: enabled; Raw Debug shows individual calls, State Changes groups metadata.");
+            AppendStatusLine(L"Trace FG Inputs: enabled; Raw Debug shows individual calls, State Changes groups metadata.");
         else if (fgPolicy.syntheticInputs)
             AppendStatusLine(g_app.captureMode == CaptureModeBootstrapOnly
-                ? L"FG Input Tracing: disabled; Synthetic FG Inputs status label remains active."
-                : L"FG Input Tracing: disabled; Synthetic FG operational transitions are logged.");
+                ? L"Trace FG Inputs: disabled; Synthetic FG Inputs status label remains active."
+                : L"Trace FG Inputs: disabled; Synthetic FG operational transitions are logged.");
         else
-            AppendStatusLine(L"FG Input Tracing: disabled.");
+            AppendStatusLine(L"Trace FG Inputs: disabled.");
         AppendStatusLine(fgPolicy.syntheticInputs
             ? L"Synthetic FG Inputs: enabled (D3D12 frame-based and legacy-tag continuity; Reflex kept On after native activation; native activation required)."
             : L"Synthetic FG Inputs: disabled.");
@@ -1928,9 +1928,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (wParam != SIZE_MINIMIZED) RefreshFgInputPane();
         return 0;
 
-    case WM_NOTIFY:
-        if (HandleDiagnosticNotification(lParam)) return 0;
+    case WM_NOTIFY: {
+        LRESULT result = 0;
+        if (HandleDiagnosticNotification(lParam, result)) return result;
         break;
+    }
 
     case WM_GETMINMAXINFO: {
         auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
@@ -1993,6 +1995,9 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             return 0;
         case IDC_FG_INPUT_STATUS:
             if (HIWORD(wParam) == BN_CLICKED) RefreshFgInputPane();
+            return 0;
+        case IDC_FG_INPUT_DETAILS:
+            if (HIWORD(wParam) == BN_CLICKED) UpdateFgInputDetails();
             return 0;
         case IDC_FG_SYNTHETIC_INPUTS:
             if (HIWORD(wParam) == BN_CLICKED) {
@@ -2279,12 +2284,13 @@ bool HandleControllerNavigation(HWND window, const MSG& message)
     add(g_app.watch);
     add(g_app.diagnosticTabs);
     add(g_app.wrappedInventory);
-    add(g_app.statusZoom);
     add(g_app.captureModeChoice);
+    add(g_app.statusZoom);
     add(g_app.clearHistory);
     add(g_app.wordWrap);
     add(g_app.statusFollow);
     add(g_app.status);
+    add(g_app.fgInputsDetails);
     add(g_app.fgInputsList);
     if (!count) return false;
     size_t current = count;

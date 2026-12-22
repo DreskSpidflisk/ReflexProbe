@@ -1,7 +1,7 @@
 # FG Input Status — state contract (development)
 
 Independent diagnostic, unchecked by default. Requires DLSS FG probing, not
-Reflex, FG Input Tracing or Synthetic FG. Remains selectable when Synthetic FG
+Reflex, Trace FG Inputs or Synthetic FG. Remains selectable when Synthetic FG
 is selected, but like the input tracing and Synthetic FG controls is locked
 during Watch and active acquisition. Hooks cannot be retroactively installed
 reliably in an already acquired target. All capture modes, including Bootstrap
@@ -177,13 +177,24 @@ records. Confirm:
 The Controller uses a native tab strip and report list alongside the original
 Status / API Requests EDIT. The Remote client uses a third FLTK tab and table.
 Both display the same shared presentation model in
-`Common/FgInputStatusPresentation.h`: process-wide frame token; per-viewport
-FG association, constants, and all eight recognized resource rows for the
-observed tag path(s); separate Game and Effective columns and declared
-lifetimes. A stale suffix retains the original observation. Unknown is not
-an explicit null; Tag only refers to the backbuffer subrect tag. Disabled,
-waiting, observation gap and viewport capacity are visible status messages.
-Legacy tags are latest accepted observations, not part of the frame table.
+`Common/FgInputStatusPresentation.h`. The default compact view shows a
+section for each viewport and observed tag path, common constants and all
+eight recognized resource rows with Game and Effective columns. Check
+**Detailed FG Inputs** to additionally show process-wide frame token
+acquisition, per-viewport FG SetOptions association, and both declared
+resource-lifetime columns. The shared model retains the full report so
+switching views is immediate and does not affect collection or transmission.
+Each viewer owns its own unchecked-by-default preference, including
+read-only Remote clients; it is distinct from **Detailed FG Log**.
+
+Provided identifies game-supplied evidence, No pointer identifies an
+explicit native-null observation, and Unknown is unobserved. A stale
+suffix retains the original observation. Tag only refers to the backbuffer
+subrect tag. Disabled, waiting, observation gap and viewport capacity are
+visible status messages; an ordinary populated table needs no status
+message. Legacy tags are latest accepted observations, not part of the
+frame table. Resource lifetimes describe the declared period of validity,
+not the actual GPU content or DLSS-G resource retention across Off/On.
 
 The Controller only reads and formats the status for the local page while
 that page is selected and the window is not minimized; the existing Remote
@@ -202,9 +213,11 @@ No new timer, wire messages, injected code or capture events are introduced.
 - Compare the Controller, Remote and Python output in DS2 gameplay, map and
   pause menu; check native/synthetic/null, stale and backbuffer tag-only
   states. Run a legacy-tag title when available.
-- Resize both windows, switch diagnostic tabs, navigate by keyboard, and
-  verify log history, zoom, wrap, Follow and Clear remain intact. Check the
-  inventory remains accessible on both Controller pages.
+- Resize both windows, switch diagnostic tabs and Detailed FG Inputs,
+  navigate by keyboard, and verify log history, zoom, wrap, Follow and
+  Clear remain intact. Check the inventory remains accessible on both
+  Controller pages. Verify compact and detailed views fit at minimum
+  width and the preference remains local across tab and connection changes.
 - Connect before and after acquisition, subscribe from read-only and
   read-write peers, switch away and return, disconnect/reconnect, and exit
   the target. Verify no previous target/connection state is presented as

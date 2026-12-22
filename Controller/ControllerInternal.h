@@ -75,7 +75,8 @@ enum ControlId : int {
     IDC_STATUS_FOLLOW,
     IDC_FG_INPUT_STATUS,
     IDC_DIAGNOSTIC_TABS,
-    IDC_FG_INPUT_LIST
+    IDC_FG_INPUT_LIST,
+    IDC_FG_INPUT_DETAILS
 };
 
 struct FgPolicy {
@@ -245,6 +246,7 @@ struct AppState {
     HWND presentState = nullptr;
     HWND diagnosticTabs = nullptr;
     HWND fgInputsSummary = nullptr;
+    HWND fgInputsDetails = nullptr;
     HWND fgInputsList = nullptr;
     bool fgInputsVisible = false;
     HWND wrappedInventory = nullptr;

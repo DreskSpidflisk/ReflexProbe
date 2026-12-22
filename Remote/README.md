@@ -470,10 +470,15 @@ again. Both access levels can observe it. To collect game-side observations,
 select FG Input Status in Configuration before acquisition. This is independent
 of Synthetic FG and capture mode.
 
-The Game and Effective columns distinguish native submission, explicit
-no-native-pointer, synthetic and tag-only evidence from Unknown. The declared
-lifetime columns and stale suffix are informational, not proof that DLSS-G
-consumed a valid resource. Frame-correlated and legacy observations are kept
-separate. Unlike Log, FG Inputs clears when disconnected or awaiting a new
-connection's reports. See [FG Input Status](../docs/FgInputStatus.md) for the
-contract and pending graphical validation.
+The default compact table has Input, Game and Effective columns. Check
+**Detailed FG Inputs** to additionally display the declared lifetimes,
+process-wide frame token and FG SetOptions association. This local view
+preference is independent of the Controller, other clients, capture mode,
+and access level; the same full report is received in either mode.
+Provided, No pointer, Synthetic and Tag only distinguish observed evidence
+from Unknown. Declared lifetimes and the stale suffix are informational,
+not proof that DLSS-G consumed a valid resource. Frame-correlated and legacy
+observations are kept separate. Unlike Log, FG Inputs clears when
+disconnected or awaiting a new connection's reports. See
+[FG Input Status](../docs/FgInputStatus.md) for the contract and pending
+graphical validation.
