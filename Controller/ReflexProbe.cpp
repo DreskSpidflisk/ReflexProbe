@@ -913,7 +913,7 @@ void EnumerateBindChoices()
                     address.iSockaddrLength < static_cast<int>(sizeof(sockaddr_in))) continue;
                 const auto* v4 = reinterpret_cast<const sockaddr_in*>(address.lpSockaddr);
                 const uint32_t ip = ntohl(v4->sin_addr.s_addr);
-                if (Wire::IsDevelopmentAddress(ip) && !Wire::IsLoopback(ip))
+                if (ip && !Wire::IsLoopback(ip))
                     AddBindChoice(ip, adapter->FriendlyName ? adapter->FriendlyName : L"Adapter");
             }
         }
@@ -966,7 +966,7 @@ bool ReadRemoteBind(HWND dialog)
     const auto port = NumericText(remotePortDraft);
     Endpoint candidate{};
     if (!Wire::ParseBindEndpoint(host.c_str(), port.c_str(), candidate)) {
-        MessageBoxW(dialog, L"Select a local private IPv4 address, loopback or all IPv4 interfaces "
+        MessageBoxW(dialog, L"Select a local IPv4 address, loopback or all IPv4 interfaces "
             L"and enter a TCP port from 1 to 65535.", L"ReflexProbe Remote", MB_ICONWARNING);
         return false;
     }

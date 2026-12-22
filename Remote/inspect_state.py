@@ -315,7 +315,7 @@ def self_test():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--host', default='127.0.0.1',
-                        help='Controller IPv4 address (default: 127.0.0.1)')
+                        help='Controller IPv4 address or hostname (default: 127.0.0.1)')
     parser.add_argument('--port', type=int, default=PORT,
                         help=f'Controller port (default: {PORT})')
     parser.add_argument('--self-test', action='store_true')

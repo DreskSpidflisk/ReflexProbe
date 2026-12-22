@@ -628,9 +628,10 @@ public:
         window_.begin();
         auto* toolbar = new Fl_Group(Margin, 10, contentWidth, 26);
         toolbar->begin();
-        host_ = new Fl_Input(62, 10, 144, 26, "IPv4:");
+        host_ = new Fl_Input(62, 10, 144, 26, "Host:");
         host_->value("127.0.0.1");
-        host_->maximum_size(31);
+        host_->maximum_size(254);
+        host_->tooltip("IPv4 address or DNS hostname");
         port_ = new Fl_Input(250, 10, 64, 26, "Port:");
         port_->value("52191");
         port_->maximum_size(15);
@@ -660,7 +661,7 @@ public:
         host_->callback(ConnectFromInput, this);
         port_->callback(ConnectFromInput, this);
         window_.callback(Close, this);
-        leftText_ = "Start Listening in the controller's Remote Management. LAN connections require local approval.";
+        leftText_ = "Start Listening in the controller's Remote Management. Non-loopback connections require local approval.";
         leftLabels_.text(leftText_.c_str());
     }
     ~ClientWindow() { Fl::remove_timeout(Tick, this); }

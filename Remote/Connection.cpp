@@ -8,6 +8,7 @@
 #include <sys/socket.h>
 #include <sys/select.h>
 #include <netinet/in.h>
+#include <netdb.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <cerrno>
@@ -95,9 +96,11 @@ bool Connection::Fail(const std::string& reason)
 bool Connection::Start(const char* host, const char* port)
 {
     if (impl_) return true;
-    ReflexProbeRemoteProtocol::Endpoint endpoint{};
-    if (!ReflexProbeRemoteProtocol::ParseEndpoint(host, port, endpoint))
-        return Fail("Invalid IPv4 address or port");
+    Wire::Endpoint endpoint{};
+    if (!Wire::ParsePort(port, endpoint.port)) return Fail("Invalid port");
+    const bool numeric = Wire::ParseIpv4(host, endpoint.ipv4);
+    if ((numeric && !endpoint.ipv4) || (!numeric && !Wire::IsHostname(host)))
+        return Fail("Invalid IPv4 address or hostname");
     impl_ = std::make_unique<Impl>();
 #ifdef _WIN32
     WSADATA data{};
@@ -106,7 +109,30 @@ bool Connection::Start(const char* host, const char* port)
     impl_->started = true;
     if (data.wVersion != MAKEWORD(2, 2)) return Fail("Winsock 2.2 unavailable");
 #endif
+    // Resolve only on explicit Connect, after Winsock initialization.
+    // Numeric destinations bypass DNS; the controller/wire remain IPv4.
+    if (!numeric) {
+        addrinfo hints{};
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_STREAM;
+        hints.ai_protocol = IPPROTO_TCP;
+        addrinfo* addresses = nullptr;
+        const int result = getaddrinfo(host, nullptr, &hints, &addresses);
+        if (result) return Fail(ErrorText("Hostname resolution failed", result));
+        endpoint.ipv4 = 0;
+        for (const auto* entry = addresses; entry; entry = entry->ai_next) {
+            if (entry->ai_family != AF_INET || !entry->ai_addr ||
+                entry->ai_addrlen < sizeof(sockaddr_in)) continue;
+            const auto* v4 = reinterpret_cast<const sockaddr_in*>(entry->ai_addr);
+            endpoint.ipv4 = ntohl(v4->sin_addr.s_addr);
+            if (endpoint.ipv4) break;
+        }
+        if (addresses) freeaddrinfo(addresses);
+        if (!endpoint.ipv4) return Fail("Hostname has no IPv4 address");
+    }
     auto& c = *impl_;
+    // The TCP connection deadline starts after name resolution.
+    c.deadline = Clock::now() + std::chrono::seconds(5);
     c.socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (c.socket == Invalid) return Fail(ErrorText("Socket failed", Error()));
 #ifndef _WIN32

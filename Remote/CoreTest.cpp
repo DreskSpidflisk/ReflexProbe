@@ -300,14 +300,30 @@ int main()
         endpoint.ipv4 == 0 && endpoint.port == 52191);
     Require(ParseBindEndpoint("127.0.0.1", "1", endpoint));
     Require(ParseBindEndpoint("192.168.1.10", "65535", endpoint));
-    Require(!ParseBindEndpoint("8.8.8.8", "52191", endpoint));
+    Require(ParseBindEndpoint("203.0.113.9", "52191", endpoint) &&
+        endpoint.ipv4 == 0xcb007109u);
     Require(!ParseBindEndpoint("0.0.0.0", "0", endpoint));
     Require(!ParseBindEndpoint("0.0.0.00", "52191", endpoint));
-    Require(!IsDevelopmentAddress(0));
-    for (const char* host : {"", "localhost", "0.0.0.0", "8.8.8.8", "172.32.0.1",
+    Require(ParseEndpoint("203.0.113.9", "52191", endpoint) &&
+        endpoint.ipv4 == 0xcb007109u && endpoint.port == 52191);
+    Require(ParseEndpoint("100.64.0.1", "52191", endpoint));
+    Require(ParseEndpoint("172.32.0.1", "52191", endpoint));
+    AdmissionSlot publicSlots[kMaxPeers]{};
+    Require(Admit(publicSlots, 0xcb007109u, false) == Admission::Pending);
+    for (const char* host : {"", "localhost", "0.0.0.0",
             "192.168.0.256", "192.168.00.1", "192.168.1", "192.168.0.1 ",
             "192.168.0.1.2", "192.168..1", "::1", "99999999999999999999.0.0.1"})
         Require(!ParseEndpoint(host, "52191", endpoint));
+    for (const char* host : {"localhost", "example.com", "game-server.example.com.",
+            "host-123", "1-2", "a.b", "xn--bcher-kva.example"})
+        Require(IsHostname(host));
+    for (const char* host : {"", ".", "example..com", "-host.example",
+            "host-.example", "host.example..", "host:52191", "host name",
+            "https://example.com", "::1", "127.0.0.1", "192.168.0.256"})
+        Require(!IsHostname(host));
+    const std::string longLabel(64, 'a');
+    Require(!IsHostname(longLabel.c_str()));
+    Require(IsHostname(std::string(63, 'a').c_str()));
     for (const char* port : {"", "0", "65536", "-1", "52191 ", "99999999999999999", "abc"})
         Require(!ParseEndpoint("127.0.0.1", port, endpoint));
     Rpr::Connection connection; Require(!connection.Active());

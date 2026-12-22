@@ -561,7 +561,7 @@ bool AcceptOne(int& error)
     const BOOL noDelay = TRUE;
     wchar_t peerText[16]{};
     if (!free || admission == Wire::Admission::Reject ||
-        address.sin_family != AF_INET || !Wire::IsDevelopmentAddress(ip) ||
+        address.sin_family != AF_INET ||
         !InetNtopW(AF_INET, &address.sin_addr, peerText, _countof(peerText)) ||
         !Nonblocking(incoming) ||
         setsockopt(incoming, IPPROTO_TCP, TCP_NODELAY,
@@ -620,7 +620,7 @@ void AppendRemoteLog(const wchar_t* text)
 bool StartRemoteListener(const Wire::Endpoint& endpoint, int& error)
 {
     error = 0;
-    if (!Wire::IsBindAddress(endpoint.ipv4) || !endpoint.port) {
+    if (!endpoint.port) {
         error = WSAEINVAL;
         return false;
     }
