@@ -624,3 +624,27 @@ simultaneous log / status subscriptions, idle / target transitions, permission
 and acquisition lock behavior, fragmented/coalesced frames, slow peers,
 status disabled, native-only and Synthetic FG observations. No native build,
 decoder test or runtime benchmark was run for this checkpoint.
+
+### Deferred transport considerations (December 21, 2026)
+
+- **FG Input Status subscription:** the graphical client currently subscribes
+  on its first visit to FG Inputs and retains the subscription until
+  disconnect. Unlike the chronological log, input status represents current
+  state only. The planned demand-driven branch should make that subscription
+  reversible when the user switches pages, with multiple peers sharing the
+  same collector. Reuse the existing poll rather than introducing network
+  threads or a timer. Do not stop the ordinary Log subscription on a tab
+  switch or alter capture mode. The Controller remains authoritative for
+  global diagnostic authorization; read-only peers may request authorized
+  observations but not alter the global setting. See the
+  [FG input status design](../docs/FgInputStatus.md).
+- **Live log throughput:** keep the existing bounded per-peer send work and
+  nonblocking sockets. Raw Debug plus Trace FG Inputs at high event rates
+  could exceed the current per-poll log budget (up to eight log frames, about
+  32 KiB, per nominal 50 ms poll). An overrun currently disconnects the peer.
+  Investigate separating log overrun from administrative connection loss
+  only if usage or profiling warrants it; an explicit history gap would be
+  preferable to silent loss. Compare Controller CPU time and delivery under
+  realistic load before changing budgets, buffering or protocol behavior.
+  Favor bounded memory over additional CPU work, without waiting on a slow
+  peer or adding work to the game thread. No transport change is made here.
