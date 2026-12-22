@@ -78,6 +78,18 @@ bool CreateDiagnosticPane(HWND window)
     return true;
 }
 
+// Only called when the log limit is reached or Clear resets the warning.
+void UpdateDiagnosticLogCaption()
+{
+    if (!g_app.diagnosticTabs) return;
+    wchar_t normal[] = L"Status / API Requests";
+    wchar_t warning[] = L"Status / API Requests [Limit!]";
+    TCITEMW tab{};
+    tab.mask = TCIF_TEXT;
+    tab.pszText = g_app.statusLimitWarningShown ? warning : normal;
+    TabCtrl_SetItem(g_app.diagnosticTabs, 0, &tab);
+}
+
 void RefreshFgInputPane()
 {
     if (!g_app.fgInputsVisible || !g_app.fgInputsList || IsIconic(g_app.window)) return;

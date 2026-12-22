@@ -1,4 +1,5 @@
 #include "ControllerInternal.h"
+#include "DiagnosticPane.h"
 
 #include <windowsx.h>
 #include <wchar.h>
@@ -65,8 +66,7 @@ void ClearCaptureHistory()
     ResetCurrentEffectiveState();
     g_app.statusLimitWarningShown = false;
     UpdateWrappedInventoryLabel();
-    if (g_app.statusLabel)
-        SetWindowTextW(g_app.statusLabel, L"Status / API requests");
+    UpdateDiagnosticLogCaption();
 
     if (g_app.status) {
         SetWindowTextW(g_app.status, L"");
@@ -181,8 +181,6 @@ void UpdateWrappedInventoryLabel()
     swprintf_s(label, L"%u Function%s Wrapped \x25BE",
         count, count == 1 ? L"" : L"s");
     SetWindowTextIfChanged(g_app.wrappedInventory, label);
-    SetWindowTextIfChanged(g_app.statusLabel, g_app.statusLimitWarningShown
-        ? L"Status / API Requests [Limit!]" : L"Status / API Requests");
 }
 
 namespace {

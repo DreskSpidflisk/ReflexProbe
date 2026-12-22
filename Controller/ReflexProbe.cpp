@@ -1951,7 +1951,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 // Normally the log rolls well before this happens. Report
                 // the exceptional case without a modal dialog over the game.
                 g_app.statusLimitWarningShown = true;
-                UpdateWrappedInventoryLabel();
+                UpdateDiagnosticLogCaption();
                 OutputDebugStringW(
                     L"ReflexProbe: WARNING: status EDIT display limit reached; one or more lines may be truncated.\n");
             }
