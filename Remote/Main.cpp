@@ -5,6 +5,7 @@
 #include "Presentation.h"
 #include "SettingView.h"
 #include "../Common/ControlDescriptions.h"
+#include "../Common/Version.h"
 #include "../Common/WrappedFunctions.h"
 #include <FL/Fl.H>
 #include <FL/Fl_Box.H>
@@ -619,7 +620,7 @@ private:
 
 class ClientWindow {
 public:
-    ClientWindow() : window_(880, 740, "ReflexProbe Remote") {
+    ClientWindow() : window_(880, 740, "ReflexProbe Remote - v" REFLEXPROBE_VERSION_STRING) {
         const auto initial = MeasureInitialSize();
         window_.size(initial.width, initial.height);
         const int contentWidth = initial.width - 2 * Margin;
