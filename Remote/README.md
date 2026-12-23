@@ -297,7 +297,9 @@ authorization, not cryptographic authentication; it does not protect
 against interception or manipulation of network traffic. Network
 security is the operator's responsibility.
 
-1. Start the Windows controller and open **Remote Management**.
+1. Start the Windows Controller (which requires administrator privileges),
+   approve the elevation prompt if shown, and open **Remote Management**.
+   The native Remote client itself does not require elevation.
    Select an active local IPv4 address, enter one manually, or
    select loopback (127.0.0.1) or all IPv4 interfaces (0.0.0.0).
    If exactly one active non-loopback address is found, it is suggested;

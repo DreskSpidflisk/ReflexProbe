@@ -12,9 +12,11 @@ helper does not invoke MSBuild, CMake, GitHub, or publish anything.
 - Build **Release x64** in both checked-in Visual Studio solutions, after
   the final source changes. Confirm Remote Support is **Yes** in the
   controller project.
-- Confirm that the controller launches with Remote initially off, and
-  that the Windows client launches and can connect to the controller
-  with appropriate permissions. Verify the intended settings behavior.
+- Confirm that the Controller requests administrator elevation when opened
+  from non-elevated Windows Explorer and starts with Remote initially off.
+  Confirm that the Windows Remote client launches without elevation and can
+  connect to the Controller with appropriate remote permissions. Verify the
+  intended settings behavior.
 - Check `dumpbin /dependents bin\x64\Release\ReflexProbeRemote.exe`:
   the Windows client should not require a separate FLTK or MSVC runtime DLL.
   Controller/DLL retain their existing VC++ Redistributable requirement.

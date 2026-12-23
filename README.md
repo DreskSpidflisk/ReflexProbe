@@ -202,6 +202,7 @@ The ordinary Off override is **not a universal menu workaround**: [Pragmata](doc
 
 - Visual Studio 2022 with the **v143** toolset and Windows 10 SDK
 - x64 Windows target
+- Administrator privileges are required for the Controller. `ReflexProbe.exe` requests elevation at startup through its embedded UAC manifest. ReflexProbe Remote does not require elevation.
 - `STREAMLINE_SDK` environment variable pointing at an NVIDIA Streamline SDK root with `include\sl_reflex.h` and `include\sl_dlss_g.h` (this build uses the newer FG option/state fields through options v5 and state v4)
 - Streamline SDK **2.14.1** is the version used for the official binary distribution.
 - Running the prebuilt binaries requires the Microsoft Visual C++ x64 Redistributable (2015–2022). The Streamline SDK is required only when building from source.
@@ -232,10 +233,12 @@ For a release, update the three product-version components in `Common/Version.h`
 
 ## Usage
 
-1. Start `ReflexProbe.exe` and select the **actual x64 game executable**, not a launcher wrapper.
+1. Start `ReflexProbe.exe`, approve the Windows elevation prompt if shown, and select the **actual x64 game executable**, not a launcher wrapper.
 2. Enable **Reflex probing**, **DLSS Frame Generation probing**, **DXGI Presentation probing**, or any selected combination. Configure the desired overrides and optional Sleep counting / FG GetState interception. Reflex probing, its explicit limit and Force Boost start enabled. FG and DXGI probing start disabled; enabling FG probing activates the selected default policies (Auto to On, Off override **After success**, menu detection Off and resource retention On). FG multiplier, Synthetic FG Inputs and DXGI overrides start unchecked. Synthetic FG is optional and requires both Reflex and FG probing.
 3. Use **Launch + Inject** or **Watch + Inject**. Watch is usually best for launcher-driven games or startup-only setters. Probe selection, Sleep counting, FG GetState, Trace FG Inputs, FG Input Status and Synthetic FG Inputs are locked for the acquisition; applicable override policies can change live and affect the next game SetOptions call.
 4. Observe the **requested → forwarded** values and API result codes. **State changes** is the compact default; **Raw debug** records each event in a bounded RAM ring. **Bootstrap Only** skips controller-side runtime diagnostic processing while retaining initialization/discovery messages, mode-change markers and target exit reporting. Probe operation, live policies, status labels and Functions Wrapped remain available. Existing visible history is retained; entering Bootstrap Only finalizes pending State changes summaries, and leaving starts fresh diagnostic intervals (no reconstruction of the gap). Existing raw data is retained until a new Raw Debug capture or Clear. Event transport and the 50 ms polling interval are unchanged. **Clear**, available while idle, resets the visible history, frees raw capture, and reprints startup diagnostics without disk logging.
+
+The Controller requires elevation regardless of which probes are enabled, so it can access elevated game processes. **Launch + Inject** launches the game with the Controller’s elevated security context; **Watch + Inject** does not change the privileges of a game launched separately. Administrator privileges do not bypass protected-process restrictions.
 
 Refresh-rate presets use the empirically observed NVIDIA under-refresh formula `frameLimitUs = round(1,000,000 / Hz + 1,000,000 / 3600)` (240 Hz → 4444 µs). The initial preset is the current configured refresh rate of the controller's monitor (165 Hz fallback); detection runs once at startup. The FPS field displays the effective target and is editable only in **Custom** mode, which preserves the last custom entry. Custom targets retain `frameLimitUs = round(1,000,000 / FPS)` (165 FPS → 6061 µs); custom **0** forces zero. A successful setter does not necessarily govern presentation.
 
