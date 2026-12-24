@@ -126,6 +126,13 @@ const wchar_t* BackendCallName(LONG backend)
     }
 }
 
+// Distinguishes a call the probe made for Force Apply from a game call.
+const wchar_t* ReflexCallName(const CapturedReflexEvent& event)
+{
+    return event.kind == ReflexProbeProtocol::ReflexEventForceApply
+        ? L"Force Apply slReflexSetOptions" : BackendCallName(event.backend);
+}
+
 const wchar_t* BackendSleepCallName(LONG backend)
 {
     return backend == ReflexProbeProtocol::ReflexBackendNativeNvapiD3D
@@ -321,8 +328,117 @@ void ResetCurrentEffectiveState()
             : L"Present: Probing disabled");
 }
 
+void SetForceApplyReflexEnabled(bool enabled)
+{
+    HWND button = g_app.forceApplyReflex;
+    if (!button || (IsWindowEnabled(button) != FALSE) == enabled)
+        return;
+    // Do not leave keyboard focus on a disabled control.
+    if (!enabled && GetFocus() == button)
+        SetFocus(g_app.window);
+    EnableWindow(button, enabled);
+}
+
+void ResetForceApplyReflex()
+{
+    if (g_app.forceApplyThread)
+        CloseHandle(g_app.forceApplyThread);
+    g_app.forceApplyThread = nullptr;
+    g_app.haveReflexRequest = false;
+    g_app.reflexActivation = 0;
+    g_app.reflexPendingSince = 0;
+    SetForceApplyReflexEnabled(false);
+}
+
+// Would repeating the game's last request now forward something different
+// from what was last accepted? Same policy order as the injected setter hook.
+bool ReflexChangePending()
+{
+    auto* shared = g_app.shared;
+    if (!g_app.haveReflexRequest || !shared->forceApplyReflexEntry)
+        return false;
+
+    LONG mode = g_app.reflexRequestedMode;
+    if (mode == 0 && g_app.reflexActivation &&
+        (static_cast<uint32_t>(shared->fgPolicyBits) & ReflexProbeProtocol::FgKeepReflexOn))
+        mode = g_app.reflexActivation;
+    if (mode == 1 && shared->forceBoostWhenOn)
+        mode = 2;
+    const uint32_t frameLimitUs = shared->overrideEnabled
+        ? static_cast<uint32_t>(shared->overrideUs) : g_app.reflexRequestedUs;
+    return mode != g_app.currentEffectiveMode || frameLimitUs != g_app.currentEffectiveUs;
+}
+
+void StartForceApplyReflex()
+{
+    if (!g_app.process || !g_app.shared || g_app.forceApplyThread || !ReflexChangePending())
+        return;
+
+    SetForceApplyReflexEnabled(false);
+    g_app.reflexPendingSince = 0;
+    g_app.forceApplyThread = CreateRemoteThread(g_app.process, nullptr, 0,
+        reinterpret_cast<LPTHREAD_START_ROUTINE>(g_app.shared->forceApplyReflexEntry),
+        nullptr, 0, nullptr);
+    if (!g_app.forceApplyThread) {
+        wchar_t line[128]{};
+        swprintf_s(line, L"Force Apply: CreateRemoteThread failed (%lu).", GetLastError());
+        AppendStatusLine(line);
+    }
+}
+
+// Call before draining events: once the thread has exited, its event is
+// already published and the same poll sees the result.
+void FinishForceApplyReflex()
+{
+    if (!g_app.forceApplyThread || WaitForSingleObject(g_app.forceApplyThread, 0) != WAIT_OBJECT_0)
+        return;
+
+    DWORD result = 0;
+    GetExitCodeThread(g_app.forceApplyThread, &result);
+    CloseHandle(g_app.forceApplyThread);
+    g_app.forceApplyThread = nullptr;
+    if (result == ReflexProbeProtocol::ForceApplyNoRequest)
+        AppendStatusLine(L"Force Apply: no accepted game request to repeat; nothing was sent.");
+    else if (result == ReflexProbeProtocol::ForceApplyModuleUnloaded)
+        AppendStatusLine(L"Force Apply: the Reflex module is no longer loaded; nothing was sent.");
+}
+
+void UpdateForceApplyReflex()
+{
+    // Games that call the setter every frame pick a change up by themselves.
+    // The delay keeps the button from flashing for them.
+    constexpr ULONGLONG kPendingDelayMs = 250;
+    if (g_app.forceApplyThread || !ReflexChangePending()) {
+        g_app.reflexPendingSince = 0;
+        SetForceApplyReflexEnabled(false);
+        return;
+    }
+    const ULONGLONG now = GetTickCount64();
+    if (!g_app.reflexPendingSince)
+        g_app.reflexPendingSince = now;
+    SetForceApplyReflexEnabled(now - g_app.reflexPendingSince >= kPendingDelayMs);
+}
+
+void RememberReflexRequest(const CapturedReflexEvent& event)
+{
+    if (event.kind != ReflexProbeProtocol::ReflexEventSettings)
+        return;
+    const bool modern = event.backend == ReflexProbeProtocol::ReflexBackendModernSetOptions;
+    if (event.result != 0) {
+        if (modern)
+            g_app.reflexActivation = 0;
+        return;
+    }
+    g_app.haveReflexRequest = modern;
+    g_app.reflexRequestedMode = event.requestedMode;
+    g_app.reflexRequestedUs = event.requestedUs;
+    if (modern && (event.requestedMode == 1 || event.requestedMode == 2))
+        g_app.reflexActivation = event.requestedMode;
+}
+
 void UpdateCurrentEffectiveState(const CapturedReflexEvent& event)
 {
+    RememberReflexRequest(event);
     if (event.result != 0)
         return;
 
@@ -387,7 +503,7 @@ void FormatReflexEvent(const CapturedReflexEvent& event, wchar_t* line, size_t l
         frameLimit, _countof(frameLimit));
 
     swprintf_s(line, lineCount, L"%s #%ld: %s, %s, result=%ld",
-        BackendCallName(event.backend), event.sequence, mode, frameLimit, event.result);
+        ReflexCallName(event), event.sequence, mode, frameLimit, event.result);
 }
 
 void FormatReflexDisplayLine(const CapturedReflexEvent& event, bool newState,
@@ -1088,7 +1204,7 @@ void FormatRepeatCount(uint64_t repeatCount, const CapturedReflexEvent& state,
 {
     swprintf_s(line, lineCount, L"- Reflex State: %llu repeated calls since %s #%ld.",
         static_cast<unsigned long long>(repeatCount),
-        BackendCallName(state.backend), state.sequence);
+        ReflexCallName(state), state.sequence);
 }
 
 void AppendRepeatCount(uint64_t repeatCount, const CapturedReflexEvent& state,
@@ -1132,7 +1248,7 @@ void AppendSleepCount(uint64_t sleepCount, const CapturedReflexEvent& state,
     wchar_t line[180]{};
     swprintf_s(line, L"Reflex Sleep: %llu calls since %s #%ld.",
         static_cast<unsigned long long>(sleepCount),
-        BackendCallName(state.backend), state.sequence);
+        ReflexCallName(state), state.sequence);
     AppendDisplayLineAtQpc(line, eventQpc);
 }
 
@@ -1297,7 +1413,8 @@ void HandleCapturedReflexEvent(const CapturedReflexEvent& event)
         g_app.stateRepeatCount = 0;
         g_app.stateSleepCount = 0;
         AppendReflexEvent(event, true);
-    } else if (SameReflexState(g_app.stateEvent, event)) {
+    } else if (event.kind != ReflexProbeProtocol::ReflexEventForceApply &&
+               SameReflexState(g_app.stateEvent, event)) {
         ++g_app.stateRepeatCount;
     } else {
         AppendRepeatCount(g_app.stateRepeatCount, g_app.stateEvent, event.qpc);
@@ -1472,6 +1589,7 @@ void PollSharedState()
         g_app.lastPresentationHookBits = presentationBits;
     }
 
+    FinishForceApplyReflex();
     const LONG currentSerial = InterlockedCompareExchange(&g_app.shared->eventSerial, 0, 0);
     LONG first = g_app.lastEventSerial + 1;
     const LONG available = currentSerial - first + 1;
@@ -1585,7 +1703,8 @@ void PollSharedState()
             if (captured.kind == ReflexProbeProtocol::FgEventSetOptions)
                 UpdateCurrentFgState(captured);
         }
-        if (captured.kind == ReflexProbeProtocol::ReflexEventSettings)
+        if (captured.kind == ReflexProbeProtocol::ReflexEventSettings ||
+            captured.kind == ReflexProbeProtocol::ReflexEventForceApply)
             UpdateCurrentEffectiveState(captured);
         if (captured.kind == ReflexProbeProtocol::PresentationEventPresent)
             UpdateCurrentPresentState(captured);
@@ -1630,6 +1749,7 @@ void PollSharedState()
         }
     }
     FreeTextBuffer(rawBatch);
+    UpdateForceApplyReflex();
 
     if (targetExited) {
         LARGE_INTEGER qpc{};

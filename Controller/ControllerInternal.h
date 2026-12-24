@@ -76,7 +76,8 @@ enum ControlId : int {
     IDC_FG_INPUT_STATUS,
     IDC_DIAGNOSTIC_TABS,
     IDC_FG_INPUT_LIST,
-    IDC_FG_INPUT_DETAILS
+    IDC_FG_INPUT_DETAILS,
+    IDC_FORCE_APPLY_REFLEX
 };
 
 struct FgPolicy {
@@ -193,6 +194,7 @@ struct AppState {
     HWND arguments = nullptr;
     HWND reflexGroup = nullptr;
     HWND reflexProbing = nullptr;
+    HWND forceApplyReflex = nullptr;
     HWND fgGroup = nullptr;
     HWND presentationGroup = nullptr;
     HWND presentationProbing = nullptr;
@@ -286,6 +288,15 @@ struct AppState {
     bool haveEffectiveState = false;
     LONG currentEffectiveMode = 0;
     uint32_t currentEffectiveUs = 0;
+
+    // Force Apply: the game's last accepted modern Reflex request, compared
+    // with the current policy and the last forwarded state on each poll.
+    bool haveReflexRequest = false;
+    LONG reflexRequestedMode = 0;
+    uint32_t reflexRequestedUs = 0;
+    LONG reflexActivation = 0; // mirrors the DLL's Keep Reflex On memory
+    ULONGLONG reflexPendingSince = 0; // 0 = nothing pending
+    HANDLE forceApplyThread = nullptr;
 
     // Cache only the configuration fields displayed by the FG status label.
     // High-frequency identical SetOptions submissions require no Win32 text I/O.
@@ -405,6 +416,8 @@ bool SetCaptureMode(CaptureMode mode, bool showError = true);
 // Controller-thread capture operations; keep display controls synchronized.
 bool SetFgDetailedDiagnostics(bool detailed);
 void ResetCurrentEffectiveState();
+void StartForceApplyReflex();
+void ResetForceApplyReflex();
 void UpdateWrappedInventoryLabel();
 void UpdateSyntheticStatusLabel();
 void PollSharedState();

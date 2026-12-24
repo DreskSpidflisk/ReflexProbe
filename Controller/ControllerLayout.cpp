@@ -353,6 +353,10 @@ int LayoutReflexGroup(const AppState& ui, int top, int width)
     const int extraHeight = wrapPolicies ? 28 : 0;
     const int height = kReflexGroupHeight + extraHeight;
     PlaceGroup(ui.reflexGroup, ui.reflexProbing, top, width, height);
+    Place(ui.forceApplyReflex, kMargin + kGroupHeadingInset +
+        MeasureGroupHeadingWidth(ui.reflexProbing) + kInlineGap,
+        top + kGroupHeadingOffset,
+        MeasurePlainLabelWidth(ui.forceApplyReflex) + 18, kCheckboxHeight);
 
     ControlRow row(startX, top + 22);
     row.Add(ui.overrideEnable, overrideWidth, kCheckboxHeight, kInlineGap);

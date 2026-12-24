@@ -1228,6 +1228,7 @@ void CleanupTarget()
     if (g_app.watchArmed)
         CancelProcessWatch(false);
 
+    ResetForceApplyReflex();
     if (g_app.shared) {
         UnmapViewOfFile(g_app.shared);
         g_app.shared = nullptr;
@@ -1695,6 +1696,8 @@ void CreateControllerControls(HWND window)
     controls.Add(g_app.reflexProbing, L"BUTTON", Ui::ReflexProbing.wide,
         WS_VISIBLE | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX, IDC_REFLEX_PROBING);
     Button_SetCheck(g_app.reflexProbing, BST_CHECKED);
+    controls.Add(g_app.forceApplyReflex, L"BUTTON", Ui::ForceApply.wide,
+        WS_VISIBLE | WS_DISABLED | WS_TABSTOP | BS_PUSHBUTTON, IDC_FORCE_APPLY_REFLEX);
 
     controls.Add(g_app.fgGroup, L"BUTTON", L"",
         WS_VISIBLE | BS_GROUPBOX);
@@ -1989,6 +1992,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (HIWORD(wParam) == BN_CLICKED)
                 ApplyPolicyToShared(false, true);
             return 0;
+        case IDC_FORCE_APPLY_REFLEX:
+            if (HIWORD(wParam) == BN_CLICKED)
+                StartForceApplyReflex();
+            return 0;
         case IDC_COUNT_REFLEX_SLEEP:
         case IDC_FG_WRAP_GET_STATE:
         case IDC_FG_INPUT_TRACE:
@@ -2274,6 +2281,8 @@ bool HandleControllerNavigation(HWND window, const MSG& message)
 #endif
     // The native controller is stacked; the client is column-major.
     // Within each group both use exactly the same explicit field order.
+    // Force Apply is only enabled while the probing headings are locked.
+    add(g_app.forceApplyReflex);
     const size_t nativeGroups[] = {0, 3, 1};
     for (size_t index : nativeGroups) {
         const auto& group = Ui::Groups[index];

@@ -12,6 +12,7 @@ inline constexpr auto ReflexProbing = RPR_CAPTION("Enable Reflex Probing");
 inline constexpr auto ReflexLimit = RPR_CAPTION("Override Reflex Frame Limit");
 inline constexpr auto ForceBoost = RPR_CAPTION("Force Boost When Reflex On");
 inline constexpr auto CountSleep = RPR_CAPTION("Count Reflex Sleep Calls");
+inline constexpr auto ForceApply = RPR_CAPTION("Force Apply"); // native controller only
 inline constexpr auto FgProbing = RPR_CAPTION("Enable DLSS Frame Generation Probing");
 inline constexpr auto ForceAuto = RPR_CAPTION("Force Auto to On");
 inline constexpr auto MultiplierOverride = RPR_CAPTION("Override FG Multiplier");
