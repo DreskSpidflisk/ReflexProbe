@@ -173,7 +173,7 @@ public:
             Add(control, MeasureInlineCheckboxWidth(control), kCheckboxHeight, gapAfter);
     }
 
-    // The upper FG row retains the full glyph/text padding.
+    // Preserve full glyph/text padding for the upper FG row and framed radio settings.
     void FullCheckbox(HWND control, int gapAfter = 0)
     {
         if (control)
@@ -186,8 +186,10 @@ public:
         Add(control, width, dropdownHeight, gapAfter, kComboOffset);
     }
 
-    void RadioPair(HWND frame, HWND off, HWND on, int gapAfter = 0)
+    // Keep the checkbox-to-frame spacing identical for every On/Off setting.
+    void FramedRadioSetting(HWND checkbox, HWND frame, HWND off, HWND on, int gapAfter = 0)
     {
+        FullCheckbox(checkbox, kRadioGap);
         x_ += LayoutFramedRadioPair(frame, off, on, x_, y_, kCheckboxHeight) + gapAfter;
     }
 
@@ -376,17 +378,17 @@ int LayoutFgGroup(const AppState& ui, int top, int width)
     // Row 1: Auto, menu detection and resource retention.
     ControlRow overrides(startX, top + 22);
     overrides.FullCheckbox(ui.fgForceAutoOn, kCompactSettingGap);
-    overrides.FullCheckbox(ui.fgMenuOverride, kRadioGap);
-    overrides.RadioPair(ui.fgMenuFrame, ui.fgMenuOff, ui.fgMenuOn, kCompactSettingGap);
-    overrides.FullCheckbox(ui.fgRetentionOverride, kRadioGap);
-    overrides.RadioPair(ui.fgRetentionFrame, ui.fgRetentionOff, ui.fgRetentionOn);
+    overrides.FramedRadioSetting(ui.fgMenuOverride, ui.fgMenuFrame,
+        ui.fgMenuOff, ui.fgMenuOn, kCompactSettingGap);
+    overrides.FramedRadioSetting(ui.fgRetentionOverride, ui.fgRetentionFrame,
+        ui.fgRetentionOff, ui.fgRetentionOn);
 
-    // Row 2: multiplier, Off policy and FG API/log observation.
+    // Row 2: Off policy (above Synthetic FG), multiplier and FG API/log observation.
     ControlRow policies(startX, top + 52);
-    policies.Checkbox(ui.fgMultiplierOverride, kCompactSettingGap);
-    policies.Combo(ui.fgMultiplierChoice, 56, 112, kComboGap);
     policies.Checkbox(ui.fgOverrideOffAfterOn, kCompactSettingGap);
-    policies.Combo(ui.fgOffModeChoice, 112, 90, kPolicyGap);
+    policies.Combo(ui.fgOffModeChoice, 112, 90, kComboGap);
+    policies.Checkbox(ui.fgMultiplierOverride, kCompactSettingGap);
+    policies.Combo(ui.fgMultiplierChoice, 56, 112, kPolicyGap);
     policies.Checkbox(ui.fgGetState, kPolicyGap);
     policies.Checkbox(ui.fgDetailedDiagnosticsControl);
 
@@ -406,9 +408,8 @@ int LayoutPresentationGroup(const AppState& ui, int top, int width)
     ControlRow row(kMargin + kGroupContentInset, top + 20);
     row.Checkbox(ui.presentationSyncOverride, kCompactSettingGap);
     row.Combo(ui.presentationSyncChoice, 56, 124, kComboGap);
-    row.Checkbox(ui.presentationTearingOverride, kRadioGap);
-    row.RadioPair(ui.presentationTearingFrame, ui.presentationTearingOff,
-        ui.presentationTearingOn);
+    row.FramedRadioSetting(ui.presentationTearingOverride, ui.presentationTearingFrame,
+        ui.presentationTearingOff, ui.presentationTearingOn);
     return top + kPresentationGroupHeight;
 }
 

@@ -1756,13 +1756,13 @@ void CreateControllerControls(HWND window)
     controls.Add(g_app.currentState, L"STATIC", L"Reflex: Unknown | Limit: Unknown",
         WS_VISIBLE);
 
-    controls.Add(g_app.fgState, L"STATIC", L"DLSS FG: Probing disabled",
+    controls.Add(g_app.fgState, L"STATIC", Ui::FgProbingDisabled.wide,
         WS_VISIBLE);
 
     controls.Add(g_app.syntheticState, L"STATIC", L"Synthetic FG Inputs: Disabled",
         WS_VISIBLE);
 
-    controls.Add(g_app.presentState, L"STATIC", L"Present: Probing disabled",
+    controls.Add(g_app.presentState, L"STATIC", Ui::PresentationProbingDisabled.wide,
         WS_VISIBLE);
 
     controls.Decoration(g_app.stateDivider, SS_ETCHEDVERT);

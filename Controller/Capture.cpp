@@ -1,5 +1,6 @@
 #include "ControllerInternal.h"
 #include "DiagnosticPane.h"
+#include "../Common/ControlDescriptions.h"
 
 #include <windowsx.h>
 #include <wchar.h>
@@ -312,13 +313,13 @@ void ResetCurrentEffectiveState()
 
     SetWindowTextIfChanged(g_app.currentState,
         reflexEnabled ? L"Reflex: Unknown | Limit: Unknown"
-            : L"Reflex: Probing disabled");
+            : ReflexProbeUi::ReflexProbingDisabled.wide);
     SetWindowTextIfChanged(g_app.fgState,
         fgEnabled ? L"DLSS FG: Waiting for SetOptions"
-            : L"DLSS FG: Probing disabled");
+            : ReflexProbeUi::FgProbingDisabled.wide);
     SetWindowTextIfChanged(g_app.presentState,
         presentEnabled ? L"Present: Waiting for Present/Present1"
-            : L"Present: Probing disabled");
+            : ReflexProbeUi::PresentationProbingDisabled.wide);
 }
 
 void UpdateCurrentEffectiveState(const CapturedReflexEvent& event)

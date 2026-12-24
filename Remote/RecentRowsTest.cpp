@@ -30,10 +30,10 @@ int main()
         Ui::ReflexFields[2] == Ui::Field::Refresh && Ui::ReflexFields[3] == Ui::Field::Fps);
     Require(Ui::PresentationFields[1] == Ui::Field::SyncOverride &&
         Ui::PresentationFields[2] == Ui::Field::SyncInterval);
-    Require(Ui::FrameGenerationFields[8] == Ui::Field::MultiplierOverride &&
-        Ui::FrameGenerationFields[9] == Ui::Field::Multiplier &&
-        Ui::FrameGenerationFields[10] == Ui::Field::FgOffOverride &&
-        Ui::FrameGenerationFields[11] == Ui::Field::FgOffMode);
+    Require(Ui::FrameGenerationFields[8] == Ui::Field::FgOffOverride &&
+        Ui::FrameGenerationFields[9] == Ui::Field::FgOffMode &&
+        Ui::FrameGenerationFields[10] == Ui::Field::MultiplierOverride &&
+        Ui::FrameGenerationFields[11] == Ui::Field::Multiplier);
     Require(std::string(Ui::ForceAuto.text) == "Force Auto to On" &&
         std::wstring(Ui::ForceAuto.wide) == L"Force Auto to On");
     namespace P = Rpr::Presentation;
