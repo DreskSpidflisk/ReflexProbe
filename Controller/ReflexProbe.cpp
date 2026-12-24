@@ -1470,13 +1470,13 @@ bool LaunchAndInject()
                 : L"Initial FG resource-retention override: Off."));
     }
     if (probeReflex && overrideEnabled && overrideUs) {
-        swprintf_s(line, L"Initial override: %u us (%.3f FPS).", overrideUs,
+        swprintf_s(line, L"Initial Reflex frame-limit override: %u us (%.3f FPS).", overrideUs,
             1000000.0 / static_cast<double>(overrideUs));
         AppendStatusLine(line);
     } else if (probeReflex && overrideEnabled) {
-        AppendStatusLine(L"Initial override: 0 us (no explicit Reflex frame limit).");
+        AppendStatusLine(L"Initial Reflex frame-limit override: 0 us (no explicit Reflex frame limit).");
     } else if (probeReflex) {
-        AppendStatusLine(L"Initial frame-limit override: disabled.");
+        AppendStatusLine(L"Initial Reflex frame-limit override: disabled.");
     }
 
     if (probeReflex && forceBoostWhenOn)
