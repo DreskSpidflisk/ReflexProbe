@@ -355,8 +355,10 @@ int LayoutReflexGroup(const AppState& ui, int top, int width)
     const int extraHeight = wrapPolicies ? 28 : 0;
     const int height = kReflexGroupHeight + extraHeight;
     PlaceGroup(ui.reflexGroup, ui.reflexProbing, top, width, height);
+    // The heading already includes its trailing padding; do not expose a
+    // short segment of the group border between it and the action button.
     Place(ui.forceApplyReflex, kMargin + kGroupHeadingInset +
-        MeasureGroupHeadingWidth(ui.reflexProbing) + kInlineGap,
+        MeasureGroupHeadingWidth(ui.reflexProbing),
         top + kGroupHeadingOffset,
         MeasurePlainLabelWidth(ui.forceApplyReflex) + 18, kCheckboxHeight);
 
