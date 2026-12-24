@@ -20,7 +20,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-24.103-reflex-force-apply-nvapi";
+constexpr wchar_t kBuildTag[] = L"2026-12-24.104-nvapi-force-apply-eligibility";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -187,6 +187,20 @@ struct FgInputData {
     FgTagDetail details[kFgTagDetailLimit];
 };
 
+// Present only for an accepted NVAPI request that cannot be replayed.
+// No native device pointer or uninitialized reserved byte values leave the target.
+struct NvapiReplayDiagnostic {
+    uint32_t version; // high word version, low word byte size (zero if no params)
+    uint32_t flags; // original low latency, boost, markers, min queue time bytes
+    uint32_t reservedMask; // bit i: reserved byte at offset 14 + i is nonzero
+    uint32_t presence;
+};
+enum NvapiReplayPresence : uint32_t {
+    NvapiReplayHasParams = 1u << 0,
+    NvapiReplayHasDevice = 1u << 1,
+    NvapiReplayHasV1Layout = 1u << 2
+};
+
 struct ReflexEvent {
     volatile LONG sequence;
     // Event-specific metadata in existing x64 padding.
@@ -204,12 +218,13 @@ struct ReflexEvent {
     uint32_t requestedUs;
     uint32_t effectiveUs;
     LONG result;
-    // Event kind selects exactly one payload; Reflex settings/Sleep use none.
+    // Reflex settings use a payload only for accepted, non-replayable NVAPI calls.
     // Producers publish only their own member before the sequence commit.
     union {
         FgEventData fg;
         PresentationEventData presentation;
         FgInputData fgInput;
+        NvapiReplayDiagnostic nvapiReplay;
     };
 };
 #ifdef _WIN64

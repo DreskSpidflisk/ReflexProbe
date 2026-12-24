@@ -352,6 +352,8 @@ void ResetForceApplyReflex()
     g_app.reflexRequestBackend = ReflexProbeProtocol::ReflexBackendUnknown;
     g_app.reflexActivation = 0;
     g_app.reflexPendingSince = 0;
+    g_app.loggedNvapiReplayAvailable = false;
+    g_app.loggedNvapiReplayUnavailable = false;
     SetForceApplyReflexEnabled(false);
 }
 
@@ -438,6 +440,49 @@ void UpdateForceApplyReflex()
     if (!g_app.reflexPendingSince)
         g_app.reflexPendingSince = now;
     SetForceApplyReflexEnabled(now - g_app.reflexPendingSince >= kPendingDelayMs);
+}
+
+// Report the first accepted candidate of each eligibility class. This is
+// discovery information, not per-call capture; no new game-thread formatting.
+void ReportNvapiReplayEligibility(const CapturedReflexEvent& event)
+{
+    using namespace ReflexProbeProtocol;
+    if (event.backend != ReflexBackendNativeNvapiD3D || event.result != 0 ||
+        (event.kind != ReflexEventSettings && event.kind != ReflexEventReplayUnavailable))
+        return;
+    const bool entryAvailable = g_app.shared && g_app.shared->forceApplyReflexEntry;
+    if (event.kind == ReflexEventSettings && event.reflexReplayable) {
+        if (g_app.loggedNvapiReplayAvailable)
+            return;
+        g_app.loggedNvapiReplayAvailable = true;
+        AppendStatusLineAtQpc(entryAvailable
+            ? L"Force Apply NVAPI: replayable game request observed; thread entry available."
+            : L"Force Apply NVAPI: replayable game request observed; thread entry unavailable.",
+            event.qpc);
+        return;
+    }
+    if (g_app.loggedNvapiReplayUnavailable)
+        return;
+    g_app.loggedNvapiReplayUnavailable = true;
+    const auto& d = event.nvapiReplay;
+    wchar_t line[384]{};
+    const wchar_t* entry = entryAvailable ? L"available" : L"unavailable";
+    const wchar_t* device = d.presence & NvapiReplayHasDevice ? L"present" : L"null";
+    if (!(d.presence & NvapiReplayHasParams)) {
+        swprintf_s(line, L"Force Apply NVAPI: accepted null options; replay unavailable (device=%s, thread entry=%s).",
+            device, entry);
+    } else if (!(d.presence & NvapiReplayHasV1Layout)) {
+        swprintf_s(line,
+            L"Force Apply NVAPI: unsupported options layout (version=%u, size=%u, raw=0x%08X, expected version=1, size=44, device=%s, thread entry=%s); replay unavailable.",
+            d.version >> 16, d.version & 0xffffu, d.version, device, entry);
+    } else {
+        swprintf_s(line,
+            L"Force Apply NVAPI: rejected replay candidate (version=%u, size=%u, lowLatency=%u, boost=%u, markers=%u, minQueueTime=%u, reservedNonzeroMask=0x%08X, device=%s, thread entry=%s).",
+            d.version >> 16, d.version & 0xffffu, d.flags & 0xffu,
+            (d.flags >> 8) & 0xffu, (d.flags >> 16) & 0xffu, d.flags >> 24,
+            d.reservedMask, device, entry);
+    }
+    AppendStatusLineAtQpc(line, event.qpc);
 }
 
 void RememberReflexRequest(const CapturedReflexEvent& event)
@@ -1682,6 +1727,11 @@ void PollSharedState()
         captured.effectiveUs = event.effectiveUs;
         if (captured.kind == ReflexProbeProtocol::ReflexEventSettings)
             captured.reflexReplayable = event.reflexReplayable;
+        if (captured.backend == ReflexProbeProtocol::ReflexBackendNativeNvapiD3D &&
+            captured.result == 0 &&
+            ((captured.kind == ReflexProbeProtocol::ReflexEventSettings && !captured.reflexReplayable) ||
+             captured.kind == ReflexProbeProtocol::ReflexEventReplayUnavailable))
+            captured.nvapiReplay = event.nvapiReplay;
         if (captured.kind == ReflexProbeProtocol::FgEventSetOptions ||
             captured.kind == ReflexProbeProtocol::FgEventGetState ||
             captured.kind == ReflexProbeProtocol::SrEventSetOptions) {
@@ -1732,6 +1782,7 @@ void PollSharedState()
             if (captured.kind == ReflexProbeProtocol::FgEventSetOptions)
                 UpdateCurrentFgState(captured);
         }
+        ReportNvapiReplayEligibility(captured);
         if (captured.kind == ReflexProbeProtocol::ReflexEventReplayUnavailable) {
             // An accepted unknown NVAPI request invalidates replay eligibility,
             // but tells us nothing about the last forwarded mode or limit.

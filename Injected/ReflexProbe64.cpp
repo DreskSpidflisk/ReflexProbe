@@ -473,7 +473,8 @@ void PublishSettingsEvent(ReflexProbeProtocol::ReflexBackend backend,
                           LONG requestedMode, LONG effectiveMode,
                           uint32_t requestedUs, uint32_t effectiveUs, LONG result,
                           LONG kind = ReflexProbeProtocol::ReflexEventSettings,
-                          LONG callSequence = 0, bool replayable = false)
+                          LONG callSequence = 0, bool replayable = false,
+                          const ReflexProbeProtocol::NvapiReplayDiagnostic* replayDiagnostic = nullptr)
 {
     if (!g_shared)
         return;
@@ -505,6 +506,8 @@ void PublishSettingsEvent(ReflexProbeProtocol::ReflexBackend backend,
     event.effectiveUs = effectiveUs;
     event.result = result;
     event.reflexReplayable = replayable ? 1u : 0u;
+    if (replayDiagnostic)
+        event.nvapiReplay = *replayDiagnostic;
 
     InterlockedExchange(&event.sequence, serial);
 }
@@ -943,17 +946,41 @@ LONG NvapiModeFromSleepParams(const NvapiSleepModePrefix& params)
     return params.lowLatencyBoost ? 2 : 1;
 }
 
+// Fill diagnostic metadata only on an unrecognized replay candidate.
+// Inspect the existing copy, never dereference a native device.
+ReflexProbeProtocol::NvapiReplayDiagnostic DescribeNvapiReplayFailure(
+    void* device, bool hasParams, uint32_t version, const NvapiSleepModeV1* v1 = nullptr)
+{
+    using namespace ReflexProbeProtocol;
+    NvapiReplayDiagnostic detail{};
+    detail.version = version;
+    if (device) detail.presence |= NvapiReplayHasDevice;
+    if (hasParams) detail.presence |= NvapiReplayHasParams;
+    if (v1) {
+        detail.presence |= NvapiReplayHasV1Layout;
+        detail.flags = static_cast<uint32_t>(v1->prefix.lowLatencyMode) |
+            (static_cast<uint32_t>(v1->prefix.lowLatencyBoost) << 8) |
+            (static_cast<uint32_t>(v1->useMarkersToOptimize) << 16) |
+            (static_cast<uint32_t>(v1->useMinQueueTime) << 24);
+        for (uint32_t i = 0; i < sizeof(v1->reserved); ++i)
+            if (v1->reserved[i]) detail.reservedMask |= 1u << i;
+    }
+    return detail;
+}
+
 // A successful pass-through outside the known prefix has no mode/limit
 // to report. Invalidate the previous replay instead of inventing a state.
 int32_t ForwardUnknownNvapiSleepMode(PFunNvapiD3DSetSleepMode* real,
                                     void* device, void* params)
 {
+    const uint32_t version = params ? static_cast<const NvapiSleepModePrefix*>(params)->version : 0u;
     const int32_t result = real(device, params);
     if (result == 0 && g_shared) {
         const LONG serial = InterlockedIncrement(&g_shared->settingsCallSerial);
         g_savedReflexRequest.Invalidate(static_cast<uint32_t>(serial));
+        const auto detail = DescribeNvapiReplayFailure(device, params != nullptr, version);
         PublishSettingsEvent(ReflexProbeProtocol::ReflexBackendNativeNvapiD3D,
-            0, 0, 0, 0, result, ReflexProbeProtocol::ReflexEventReplayUnavailable, serial);
+            0, 0, 0, 0, result, ReflexProbeProtocol::ReflexEventReplayUnavailable, serial, false, &detail);
     }
     return result;
 }
@@ -970,16 +997,22 @@ int32_t ForwardNvapiSleepMode(PFunNvapiD3DSetSleepMode* real, void* device,
     const LONG requestedMode = NvapiModeFromSleepParams(*forwarded);
     const uint32_t requestedUs = forwarded->minimumIntervalUs;
     ReflexProbeReplay::NvapiRequest request{};
+    ReflexProbeProtocol::NvapiReplayDiagnostic replayDiagnostic{};
     bool replayable = false;
-    if (eventKind == ReflexProbeProtocol::ReflexEventSettings && g_shared &&
-        structSize == sizeof(NvapiSleepModeV1) &&
-        forwarded->version == ReflexProbeReplay::kNvapiSleepModeVersion1) {
-        // Capture the same copied bytes that will be forwarded, before
-        // overrides or the driver can modify them.
-        NvapiSleepModeV1 original{};
-        memcpy(&original, forwardedBytes, sizeof(original));
-        replayable = ReflexProbeReplay::CaptureNvapiRequest(
-            original, reinterpret_cast<uintptr_t>(device), request);
+    if (eventKind == ReflexProbeProtocol::ReflexEventSettings && g_shared) {
+        if (structSize == sizeof(NvapiSleepModeV1) &&
+            forwarded->version == ReflexProbeReplay::kNvapiSleepModeVersion1) {
+            // Capture the same copied bytes that will be forwarded, before
+            // overrides or the driver can modify them.
+            NvapiSleepModeV1 original{};
+            memcpy(&original, forwardedBytes, sizeof(original));
+            replayable = ReflexProbeReplay::CaptureNvapiRequest(
+                original, reinterpret_cast<uintptr_t>(device), request);
+            if (!replayable)
+                replayDiagnostic = DescribeNvapiReplayFailure(device, true, original.prefix.version, &original);
+        } else {
+            replayDiagnostic = DescribeNvapiReplayFailure(device, true, forwarded->version);
+        }
     }
     const bool forceBoost = g_shared && ReadAcquire(&g_shared->forceBoostWhenOn) != 0;
     const uint32_t effectiveUs = ApplyConfiguredOverride(requestedUs);
@@ -997,7 +1030,9 @@ int32_t ForwardNvapiSleepMode(PFunNvapiD3DSetSleepMode* real, void* device,
     }
     PublishSettingsEvent(ReflexProbeProtocol::ReflexBackendNativeNvapiD3D,
         requestedMode, effectiveMode, requestedUs, effectiveUs,
-        static_cast<LONG>(result), eventKind, callSequence, replayable);
+        static_cast<LONG>(result), eventKind, callSequence, replayable,
+        eventKind == ReflexProbeProtocol::ReflexEventSettings && result == 0 && !replayable
+            ? &replayDiagnostic : nullptr);
 
     InterlockedExchange(&g_nativeNvapiCaptured, 1);
     return result;

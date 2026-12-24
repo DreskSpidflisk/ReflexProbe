@@ -143,6 +143,7 @@ struct CapturedReflexEvent {
         ReflexProbeProtocol::FgEventData fg{};
         ReflexProbeProtocol::PresentationEventData presentation;
         ReflexProbeProtocol::FgInputData fgInput;
+        ReflexProbeProtocol::NvapiReplayDiagnostic nvapiReplay;
     };
 };
 #ifdef _WIN64
@@ -299,6 +300,8 @@ struct AppState {
     LONG reflexActivation = 0; // mirrors the DLL's Keep Reflex On memory
     ULONGLONG reflexPendingSince = 0; // 0 = nothing pending
     HANDLE forceApplyThread = nullptr;
+    bool loggedNvapiReplayAvailable = false;
+    bool loggedNvapiReplayUnavailable = false;
 
     // Cache only the configuration fields displayed by the FG status label.
     // High-frequency identical SetOptions submissions require no Win32 text I/O.
