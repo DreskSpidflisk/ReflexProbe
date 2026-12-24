@@ -39,20 +39,20 @@ The Windows x64 MSVC client has also been built and connected to the Windows
 controller with read-write permission; the initial idle snapshot and settings
 were displayed correctly. Starting with v1.2.0, the [release downloads](https://github.com/DreskSpidflisk/ReflexProbe/releases)
 include a separate prebuilt Windows x64 Remote client. The Linux client is
-available from source; no prebuilt Linux client is provided in v1.2.0.
+available from source; no prebuilt Linux client is provided in v1.3.0.
 
 TCP is unencrypted; local approval is not cryptographic authentication.
 Network security is the operator's responsibility; use a trusted network or
 an appropriately restricted tunnel/firewall when connecting across the internet.
 Target selection and
-acquisition remain local. The development transport adds heartbeat
+acquisition remain local. The Remote transport includes heartbeat
 and opt-in live log delivery. The native client's Log tab subscribes to
 new text and retains bounded local history across connections; Clear,
 zoom, Word Wrap and Follow affect only the client. The maintainer reported that the corrected Windows graphical view remained
 responsive during sustained Raw Debug, including while reading older text.
-The final toolbar spacing adjustment remains to be visually confirmed.
-The v1.2.0 release binaries use remote protocol v4; build matching
-Controller and Remote binaries for v6 (Controller/DLL IPC 33).
+The v1.3.0 release uses Remote protocol v6 (Controller/DLL IPC 33).
+Update the Controller, injected DLL and Remote together; the v1.2.0
+Remote protocol v4 is incompatible.
 
 See [Remote build and usage](Remote/README.md),
 [engineering constraints and validation](Remote/Development.md), and
@@ -105,7 +105,7 @@ Go Mono is distributed under its [BSD license](Controller/Fonts/Go-Mono-LICENSE.
 
 ### Hotkeys
 
-Hotkeys are temporarily disabled and hidden in v1.2.0. Their existing implementation is retained for future configuration; the Remote client does not display or control them.
+Hotkeys remain temporarily disabled and hidden. Their existing implementation is retained for future configuration; the Remote client does not display or control them.
 
 ### NVIDIA Reflex probing
 
@@ -150,7 +150,7 @@ The status label distinguishes Disabled, Waiting, Learning, Ready, Active, Incom
 
 **Validated on .98 (protocol 32), December 11, 2026:** Cyberpunk 2077, The Witcher 3 Enhanced, Deadzone: Rogue and Death Stranding 2. See [current test findings](docs/TestFindings.md#synthetic-fg-inputs-validation-december-11-2026) for outcomes and limitations, and [isolation architecture](docs/SyntheticFgIsolation.md) for the optional subsystem boundary. Earlier experiments and their failures remain preserved in [historical findings](docs/ExperimentalFgInputs.md) and the [source archive](Quarantine/SyntheticFgInputs/README.md).
 
-### FG Input Status (development)
+### FG Input Status
 
 Select FG Input Status before Launch or Watch, independently of Synthetic FG
 and Trace FG Inputs. It works in Bootstrap Only. Open **FG Inputs** beside
@@ -211,7 +211,7 @@ Open [`Projects/MSVC/ReflexProbe/ReflexProbe.sln`](Projects/MSVC/ReflexProbe/Ref
 and build **Release x64** (or **Debug x64** for development).
 Command-line MSBuild defaults to Release x64 through `Projects/MSVC/Directory.Build.rsp`.
 In Visual Studio, select Release x64 if the IDE has remembered a different active configuration. Both projects treat warning-level-4 compiler warnings as errors. Output is placed in the repository's `bin\x64\Debug\` or `bin\x64\Release\`.
-The separate RPR client solution is documented in the [Remote build guide](Remote/README.md#build-the-windows-x64-client-with-msvc); it is not part of the controller solution. For binary distribution, see the [v1.2.0 release notes](docs/releases/v1.2.0.md) and [local packaging instructions](Projects/MSVC/Release.md).
+The separate RPR client solution is documented in the [Remote build guide](Remote/README.md#build-the-windows-x64-client-with-msvc); it is not part of the controller solution. For binary distribution, see the [v1.3.0 release notes](docs/releases/v1.3.0.md) and [local packaging instructions](Projects/MSVC/Release.md).
 
 For a release, update the three product-version components in `Common/Version.h`. All three Windows binaries (controller, DLL and Remote client) receive native Windows version resources at build time; the Controller and Remote window titles (Windows and Linux for Remote) and the Controller startup banner use the same compiled-in version. Product versioning is independent of the shared-memory and Remote protocols, source tag, build timestamps and binary hashes.
 

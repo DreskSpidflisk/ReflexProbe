@@ -205,7 +205,12 @@ clears the current report, unlike the retained Log history. No tab changes
 capture mode, the acquisition-time diagnostic selection, or input hooks.
 No new timer, wire messages, injected code or capture events are introduced.
 
-### Graphical validation (pending maintainer build and testing)
+### Graphical validation checklist
+
+The maintainer exercised the Controller and Windows Remote FG Inputs pages
+in DS2 during development, including the compact/detailed presentation and
+layout refinements. The checklist below remains useful for release and
+future regression testing; it is not a claim that every case was tested.
 
 - With FG Input Status unchecked, verify Disabled in both views, including
   when Synthetic FG is enabled. With it checked and no observations, verify

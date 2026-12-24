@@ -2,8 +2,8 @@
 
 ReflexProbe Remote (RPR) is the optional native companion to the Windows
 ReflexProbe controller. It implements observation and authorized configuration
-control using independent Remote protocol v6 in the development source.
-Release v1.2.0 uses v4; rebuild Controller, injected DLL and Remote together for v6 / IPC 33.
+control using independent Remote protocol v6 in v1.3.0.
+Release v1.2.0 uses v4; update Controller, injected DLL and Remote together for v6 / IPC 33.
 
 The Windows controller and native Linux FLTK client have been built and
 tested together by the maintainer, including extended gameplay and live
@@ -11,7 +11,7 @@ configuration edits. The Windows x64 MSVC client has also been built and
 connected to the controller with read-write permission, displaying the
 initial idle snapshot and settings. Starting with v1.2.0, a separate prebuilt
 Windows x64 client is available through the [release downloads](https://github.com/DreskSpidflisk/ReflexProbe/releases).
-The Linux client remains available from source; v1.2.0 has no Linux binary.
+The Linux client remains available from source; v1.3.0 has no Linux binary.
 See [Development.md](Development.md) for the historical checkpoints and
 remaining validation.
 
