@@ -115,6 +115,7 @@ Hotkeys remain temporarily disabled and hidden. Their existing implementation is
 | **Frame-limit override** | Checked by default. Select a refresh-rate preset or **Custom** FPS via `frameLimitUs` or NVAPI `minimumIntervalUs`; custom **0** forces no explicit interval. The configured limit can remain effective even when Reflex Low Latency is Off. |
 | **Force Boost** | Checked by default. Forward ordinary **On** as **On + Boost**; preserve Off and already-Boosted requests. |
 | **Reflex Sleep counting** | Optional acquisition-time wrapping of supported Streamline/NVAPI Sleep calls; **not implemented for Streamline 1.x**. |
+| **Reflex status label** | Displays the last successfully forwarded mode and frame limit. Editing an override does not update the label until a settings call succeeds. |
 
 ### DLSS Frame Generation probing
 
@@ -131,7 +132,7 @@ Hotkeys remain temporarily disabled and hidden. Their existing implementation is
 | **Trace FG Inputs** | Independent opt-in native input metadata and read-only DLSS SR observation; tracing itself does not submit synthetic inputs. |
 | **FG Input Status** | Independent off-by-default acquisition-time diagnostic, available with or without Synthetic FG. Observes scalar game/effective FG input submissions without trace events. The FG Inputs tab in both the Controller and Remote displays the structured state. |
 | **Detailed FG Log** | Compact or full SetOptions presentation in State changes mode; Raw debug is always detailed. GetState comparison excludes transient presentation counts. |
-| **FG status label** | Displays last **forwarded** FG mode, multiplier and menu flag; GetState calls do not change it. |
+| **FG status label** | Displays the last **successfully forwarded** FG mode, multiplier and menu flag; failed SetOptions calls and GetState calls do not change it. |
 | **Wrapped function inventory** | Click the Functions Wrapped button beside Status / API Requests to list distinct API identities successfully wrapped during this target session (including resolvers). Not a count of calls or individual patch sites. |
 
 FG probing starts disabled; its preselected overrides apply only when the probe is enabled. Unknown future options structure versions pass through unchanged. Setter `result=0` indicates the forwarded API request was accepted, **not** that frames were actually generated.

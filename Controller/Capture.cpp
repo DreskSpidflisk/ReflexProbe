@@ -830,8 +830,9 @@ void HandleCapturedFgEvent(const CapturedReflexEvent& event)
 void UpdateCurrentFgState(const CapturedReflexEvent& event)
 {
     // GetState reports query results, not the game's requested FG engagement.
-    // Keep the status label exclusively tied to SetOptions.
-    if (event.kind != ReflexProbeProtocol::FgEventSetOptions || !g_app.fgState)
+    // Like Reflex, report only the last successfully forwarded settings.
+    if (event.kind != ReflexProbeProtocol::FgEventSetOptions || !g_app.fgState ||
+        event.result != 0)
         return;
 
     const ReflexProbeProtocol::FgEventData& fg = event.fg;
