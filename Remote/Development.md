@@ -1,14 +1,18 @@
 # ReflexProbe Remote — engineering checkpoint
 
-**Current development checkpoint: v7 Reflex Force Apply (experimental branch)**
+**Current development checkpoint: v7 Reflex Force Apply (December 24, 2026)**
 
 Remote reuses the Controller's readiness and existing start path. One
 snapshot byte and fixed action field 31 extend the existing transport;
 there is no extra game-side hook, timer or worker. Only approved read-write
 peers may request the action. The Reflex heading hosts the button, with
 font-measured minimum width and initial screen-fitted height as minimum.
-The four portable C++ tests and Python inspector self-test pass; MSVC,
-native FLTK layout and live peer/target testing remain to be performed.
+The four portable C++ tests and Python inspector self-test passed at the
+implementation checkpoint. The four C++ tests passed again in the merge
+review, together with the standalone Reflex replay publication test.
+The maintainer confirmed native operation and live Force Apply testing,
+including correct button availability when peer access changes between
+read-only and read-write; see the December 24 validation below.
 
 The December 18 transport branch preserves the v4 configuration schema and
 adds heartbeat, bounded mixed-frame transport and explicitly subscribed
@@ -676,3 +680,19 @@ per-peer approval, with existing capacity and deadline rules unchanged.
 TCP remains unencrypted; firewall/routing and network trust are operator
 decisions. Endpoint and admission fixtures updated; native builds and
 routed connection validation remain with the maintainer.
+
+## December 23–24, 2026: Reflex Force Apply validation (v7 / IPC 34)
+
+The maintainer verified the one-shot action with a modern Streamline
+request in Death Stranding 2 and a native NVAPI request in God of War
+(see [Test Findings](../docs/TestFindings.md#reflex-force-apply-validation-december-2324-2026)).
+The branch closeout checks included restoring the game's limit by removing
+the override, changing Force Boost independently, explicit Bootstrap Only
+logging, a Remote-initiated action, and clearing readiness across target
+exit/relaunch. The maintainer also confirmed that switching peer access
+between read-only and read-write updates control availability correctly.
+The Controller remains authoritative; a read-only peer cannot invoke
+Force Apply, and Accepted reports thread creation rather than a driver
+result. The portable tests do not independently establish live driver
+behavior or measure game-thread overhead. The fixed action is Reflex-only;
+FG Force Apply is deferred until a title demonstrates a need for it.
