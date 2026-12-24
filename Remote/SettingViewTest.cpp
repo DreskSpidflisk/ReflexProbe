@@ -66,6 +66,22 @@ int main()
     snapshot.checks[Ui::CheckIndex(F::InputStatus)] = {true, W::Availability::Available};
     view = Rpr::ViewSetting(snapshot, F::InputStatus, {});
     Require(view.selected == 1 && Rpr::CanEditSetting(snapshot, view, true, false));
+    // Startup has no authoritative values or availability reasons, even
+    // if the snapshot object contains populated fields. Static choices
+    // remain known, whereas refresh choices require a received snapshot.
+    for (size_t i = 0; i < Ui::FieldCount; ++i) {
+        const auto field = static_cast<F>(i);
+        if (!Ui::IsDisplayedField(field)) continue;
+        const auto unknown = Rpr::ViewSetting(snapshot, field, Rpr::ChoicesFor(snapshot, field), false);
+        Require(unknown.selected == -1 && unknown.text.empty());
+        Require(!Rpr::CanEditSetting(snapshot, unknown, false, false));
+        Require(Rpr::SettingCaption(field, unknown, false) == Rpr::Presentation::RowName(field));
+    }
+    const Rpr::Snapshot initial;
+    Require(Rpr::ChoicesFor(initial, F::Refresh).empty());
+    Require(Rpr::ChoicesFor(initial, F::Multiplier).size() == 5);
+    Require(Rpr::SettingCaption(F::ReflexProbing,
+        Rpr::ViewSetting(initial, F::ReflexProbing, {}), true).find("[unavailable]") != std::string::npos);
     Require(Rpr::ChoicesFor(snapshot, F::Hotkeys).empty());
     Require(Rpr::ViewSetting(snapshot, F::Hotkeys, {}).availability == W::Availability::Unavailable);
     Require(std::string(Rpr::SettingFailure(W::SettingOutcome::Denied)) == "Permission denied");

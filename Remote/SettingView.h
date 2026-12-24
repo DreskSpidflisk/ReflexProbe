@@ -52,11 +52,13 @@ inline SettingItems ChoicesFor(const Snapshot& snapshot, Ui::Field field)
 }
 
 inline SettingView ViewSetting(const Snapshot& snapshot, Ui::Field field,
-    const SettingItems& items)
+    const SettingItems& items, bool haveSnapshot = true)
 {
     SettingView view;
+    // No confirmed state is not the same as an unavailable setting.
+    // Keep all values blank/unchecked until the first snapshot arrives.
+    if (!haveSnapshot || !Ui::IsDisplayedField(field)) return view;
     const auto index = Ui::Index(field);
-    if (!Ui::IsDisplayedField(field)) return view;
     if (const auto* pair = Ui::FindRadio(field)) {
         const auto& off = snapshot.checks[Ui::Index(pair->off)];
         const auto& on = snapshot.checks[Ui::Index(pair->on)];
@@ -82,6 +84,10 @@ inline SettingView ViewSetting(const Snapshot& snapshot, Ui::Field field,
         }
     }
     return view;
+}
+inline std::string SettingCaption(Ui::Field field, const SettingView& view, bool haveSnapshot)
+{
+    return Presentation::RowName(field) + (haveSnapshot ? Wire::AvailabilitySuffix(view.availability) : "");
 }
 inline bool CanEditSetting(const Snapshot& snapshot, const SettingView& view,
     bool connected, bool pending)

@@ -391,7 +391,8 @@ call count and the menu does not invoke any function.
 
 The Configuration tab contains four panels arranged in two columns: Reflex,
 Presentation (DXGI) and Controller (server) on the left, DLSS Frame
-Generation on the right. Associated values follow their overrides.
+Generation on the right. The three probe panels use their enable checkboxes
+as headings, outside the scrolling contents. Associated values follow their overrides.
 Exclusive radio pairs use a single Off/On dropdown.
 
 A missing prerequisite or acquisition lock disables the corresponding
@@ -417,10 +418,12 @@ FPS edit may require another click while the request is outstanding.
 
 Changed configuration rows become bold for 1.5 seconds, independently.
 The initial snapshot is not highlighted; disconnection clears highlights.
-Before the first snapshot, configuration panels are empty and connection
-instructions appear in the operational pane. On disconnect the retained
-snapshot uses disabled controls, explicit stale headings and last-known acquisition
-state. Inventory remains inspectable. A fresh snapshot restores normal
+Before the first snapshot, configuration controls are visible but disabled,
+with unchecked checkboxes, blank values and no availability suffixes.
+Connection instructions appear in the operational pane. No host defaults
+are assumed; refresh choices arrive with the snapshot. On disconnect the
+retained snapshot uses disabled controls, explicit stale headings and
+last-known acquisition state. Inventory remains inspectable. A fresh snapshot restores normal
 presentation without highlighting the baseline. An early connection closure
 is reported as "Connection rejected or closed"; no specific rejection
 reason is inferred. Operational telemetry is not highlighted. Drag the horizontal splitter

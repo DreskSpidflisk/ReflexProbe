@@ -19,12 +19,27 @@ constexpr bool DisplayField(Ui::Field field)
 {
     return Ui::IsDisplayedField(field);
 }
+// Probe enablement is the group heading, not a second row inside it.
+constexpr Ui::Field HeadingField(const Ui::Group& group)
+{
+    if (!group.count) return Ui::Field::Count;
+    using F = Ui::Field;
+    switch (group.fields[0]) {
+    case F::ReflexProbing: case F::PresentationProbing: case F::FgProbing:
+        return group.fields[0];
+    default: return F::Count;
+    }
+}
+constexpr bool PanelRow(const Ui::Group& group, Ui::Field field)
+{
+    return DisplayField(field) && field != HeadingField(group);
+}
 constexpr size_t RowCount(size_t panel)
 {
     size_t count = 0;
     const auto& group = Ui::Groups[panel];
     for (size_t i = 0; i < group.count; ++i)
-        if (DisplayField(group.fields[i])) ++count;
+        if (PanelRow(group, group.fields[i])) ++count;
     return count;
 }
 inline const char* RadioValue(bool off, bool on)
@@ -74,7 +89,11 @@ constexpr int MaximumOperationalHeight(int bodyHeight, int overhead,
         minimum, ceiling);
 }
 
-static_assert(RowCount(0) == 6 && RowCount(1) == 5 &&
-    RowCount(2) == 1 && RowCount(3) == 15);
+static_assert(HeadingField(Ui::Groups[0]) == Ui::Field::ReflexProbing &&
+    HeadingField(Ui::Groups[1]) == Ui::Field::PresentationProbing &&
+    HeadingField(Ui::Groups[2]) == Ui::Field::Count &&
+    HeadingField(Ui::Groups[3]) == Ui::Field::FgProbing);
+static_assert(RowCount(0) == 5 && RowCount(1) == 4 &&
+    RowCount(2) == 1 && RowCount(3) == 14);
 
 } // namespace Rpr::Presentation

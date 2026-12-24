@@ -132,8 +132,9 @@ benchmarks.
   Prerequisites take precedence if both conditions apply.
 - Preserve shared captions and logical within-group order. Exclusive
   choices appear as one value rather than redundant selected/not-selected
-  rows. There are 30 underlying fields and 26 visible configuration rows
-  (three radio continuations and one hidden hotkey field).
+  rows. There are 31 underlying fields and 27 visible configuration controls
+  (three radio continuations and one hidden hotkey field). The three probe
+  enable checkboxes are panel headings, leaving 24 interior rows.
 - The native main window's Tab/Shift+Tab follows the logical control
   order and skips disabled controls; radio focus alone must not change
   settings. Arrow keys deliberately select an enabled radio alternative.
@@ -150,8 +151,10 @@ benchmarks.
   independently of other rows. Include availability changes. Do not
   highlight baseline snapshots or operational labels. Do not require
   another incoming snapshot to expire an existing highlight.
-- Startup instructions belong in the operational pane. A retained stale
-  snapshot stays readable and selectable, with muted data, explicit
+- Startup instructions belong in the operational pane. Before the first
+  snapshot, show the known controls disabled with blank values, unchecked
+  checkboxes and no availability suffixes. Do not assume host defaults.
+  A retained stale snapshot stays readable and selectable, with muted data, explicit
   section headings and last-known acquisition. The first fresh snapshot
   after reconnect restores normal colors and establishes a new baseline.
   Report pre-approval closure without inventing a server rejection reason.

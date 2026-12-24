@@ -316,53 +316,28 @@ public:
         : Fl_Group(X, Y, W, H), group_(group), rows_(rows)
     {
         begin();
-        heading_ = new Fl_Box(X, Y, W, PanelHeader, group.title);
-        heading_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        heading_->labelfont(FL_HELVETICA);
+        const auto headingField = Presentation::HeadingField(group_);
+        if (headingField != Ui::Field::Count) {
+            heading_ = CreateRow(headingField, X, Y, color()).Editor();
+        } else {
+            auto* title = new Fl_Box(X, Y, W, PanelHeader, group.title);
+            title->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+            title->labelfont(FL_HELVETICA);
+            heading_ = title;
+        }
         scroll_ = new Fl_Scroll(X, Y + PanelHeader, W, H - PanelHeader);
         scroll_->type(Fl_Scroll::VERTICAL);
         scroll_->box(FL_DOWN_BOX);
         scroll_->begin();
         for (size_t i = 0; i < group_.count; ++i) {
             const auto field = group_.fields[i];
-            if (!Presentation::DisplayField(field)) continue;
-            auto& row = rows_[Ui::Index(field)];
-            row.field = field;
-            const auto name = Presentation::RowName(field);
-            if (Ui::Kind(field) == Ui::ControlKind::Checkbox) {
-                row.check = new SettingCheck(X, Y, 1, 1);
-            } else {
-                row.caption = new Fl_Box(X, Y, 1, 1);
-                if (field == Ui::Field::Fps) {
-                    row.fps = new FpsInput(X, Y, 1, 1);
-                    row.fps->textsize(SettingFontSize);
-                } else {
-                    row.choice = new SettingChoice(X, Y, 1, 1);
-                    row.choice->textsize(SettingFontSize);
-                }
-            }
-            // Fl_Box and Fl_Check_Button default to transparent boxes.
-            // Fl_Scroll can redraw just a damaged child without erasing
-            // its old label. Paint the matching background on every draw
-            // so font, availability and caption changes cannot accumulate.
-            row.Caption()->box(FL_FLAT_BOX);
-            row.Caption()->color(scroll_->color());
-            row.Caption()->copy_label(name.c_str());
-            row.Caption()->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
-            row.Caption()->labelsize(SettingFontSize);
-            row.Editor()->deactivate();
+            if (Presentation::PanelRow(group_, field))
+                CreateRow(field, X, Y, scroll_->color());
         }
         scroll_->end();
         end();
         resizable(nullptr);
-        scroll_->hide();
         resize(X, Y, W, H);
-    }
-
-    void ShowRows(bool show)
-    {
-        if (show && !scroll_->visible()) scroll_->show();
-        else if (!show && scroll_->visible()) scroll_->hide();
     }
 
     void resize(int X, int Y, int W, int H) override
@@ -379,7 +354,7 @@ public:
         int top = Y + PanelHeader + SettingInset;
         for (size_t i = 0; i < group_.count; ++i) {
             const auto field = group_.fields[i];
-            if (!Presentation::DisplayField(field)) continue;
+            if (!Presentation::PanelRow(group_, field)) continue;
             auto& row = rows_[Ui::Index(field)];
             if (row.check) {
                 row.check->resize(left, top, width, rowHeight);
@@ -398,8 +373,35 @@ public:
 private:
     const Ui::Group& group_;
     SettingRows& rows_;
-    Fl_Box* heading_ = nullptr;
+    Fl_Widget* heading_ = nullptr;
     Fl_Scroll* scroll_ = nullptr;
+
+    SettingRow& CreateRow(Ui::Field field, int X, int Y, Fl_Color background)
+    {
+        auto& row = rows_[Ui::Index(field)];
+        row.field = field;
+        if (Ui::Kind(field) == Ui::ControlKind::Checkbox) {
+            row.check = new SettingCheck(X, Y, 1, 1);
+        } else {
+            row.caption = new Fl_Box(X, Y, 1, 1);
+            if (field == Ui::Field::Fps) {
+                row.fps = new FpsInput(X, Y, 1, 1);
+                row.fps->textsize(SettingFontSize);
+            } else {
+                row.choice = new SettingChoice(X, Y, 1, 1);
+                row.choice->textsize(SettingFontSize);
+            }
+        }
+        // Paint the matching background on every draw so changing
+        // availability and captions cannot leave old text behind.
+        row.Caption()->box(FL_FLAT_BOX);
+        row.Caption()->color(background);
+        row.Caption()->copy_label(Presentation::RowName(field).c_str());
+        row.Caption()->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
+        row.Caption()->labelsize(SettingFontSize);
+        row.Editor()->deactivate();
+        return row;
+    }
 };
 
 // Only this horizontal bar initiates a resize. No implicit tile edges,
@@ -469,13 +471,12 @@ public:
         resize(X, Y, W, H);
     }
 
-    void SetStatus(const std::string& text, bool haveSnapshot)
+    void SetStatus(const std::string& text)
     {
         if (text != heading_->label()) {
             heading_->copy_label(text.c_str());
             heading_->redraw();
         }
-        for (auto* panel : panels_) panel->ShowRows(haveSnapshot);
     }
 
     void resize(int X, int Y, int W, int H) override
@@ -559,9 +560,9 @@ public:
     void EndLogSession() { log_->EndSession(); }
 
     void SetStale(bool stale) { operational_->SetStale(stale); }
-    void ConfigurationStatus(const std::string& text, bool haveSnapshot)
+    void ConfigurationStatus(const std::string& text)
     {
-        configuration_->SetStatus(text, haveSnapshot);
+        configuration_->SetStatus(text);
     }
 
     void resize(int X, int Y, int W, int H) override
@@ -663,6 +664,7 @@ public:
         window_.callback(Close, this);
         leftText_ = "Start Listening in the controller's Remote Management. Non-loopback connections require local approval.";
         leftLabels_.text(leftText_.c_str());
+        SyncControls();
     }
     ~ClientWindow() { Fl::remove_timeout(Tick, this); }
     void Show() { window_.show(); }
@@ -720,10 +722,10 @@ private:
         else heading += snapshot_.access == Wire::Access::ReadWrite ? "read-write" : "read-only";
         if (live && pending) heading += " | Applying...";
         else if (live && !notice_.empty()) heading += " | " + notice_;
-        body_->ConfigurationStatus(heading, haveSnapshot_);
+        body_->ConfigurationStatus(heading);
         for (auto& row : rows_) {
             auto* editor = row.Editor();
-            if (!editor || !haveSnapshot_) continue;
+            if (!editor) continue;
             if (row.choice && row.choice->handling()) {
                 row.choice->DeferSync();
                 continue;
@@ -734,16 +736,17 @@ private:
             }
             const auto field = row.field;
             auto items = Rpr::ChoicesFor(snapshot_, field);
-            const auto view = Rpr::ViewSetting(snapshot_, field, items);
+            const auto view = Rpr::ViewSetting(snapshot_, field, items, haveSnapshot_);
             const bool editable = Rpr::CanEditSetting(snapshot_, view, live, pending);
-            const std::string caption = Presentation::RowName(field) + Wire::AvailabilitySuffix(view.availability);
+            const std::string caption = Rpr::SettingCaption(field, view, haveSnapshot_);
             if (caption != row.Caption()->label()) row.Caption()->copy_label(caption.c_str());
             const auto font = !stale_ && recent_.Bold(Ui::Index(field)) ? FL_HELVETICA_BOLD : FL_HELVETICA;
             if (row.Caption()->labelfont() != font) {
                 row.Caption()->labelfont(font);
                 row.Caption()->redraw();
             }
-            const char* tooltip = !live ? "Disconnected; last known value" :
+            const char* tooltip = !haveSnapshot_ ? "Awaiting Controller configuration" :
+                !live ? "Disconnected; last known value" :
                 view.availability == Wire::Availability::Locked ? "Locked by controller" :
                 !Wire::IsAvailable(view.availability) ? "Unavailable at controller" :
                 snapshot_.access != Wire::Access::ReadWrite ? "Read-only permission" :
@@ -752,7 +755,7 @@ private:
             editor->tooltip(tooltip);
             if (row.caption) {
                 row.caption->tooltip(tooltip);
-                const auto color = stale_ || !Wire::IsAvailable(view.availability)
+                const auto color = !haveSnapshot_ || stale_ || !Wire::IsAvailable(view.availability)
                     ? FL_INACTIVE_COLOR : FL_FOREGROUND_COLOR;
                 if (row.caption->labelcolor() != color) {
                     row.caption->labelcolor(color);
@@ -770,7 +773,8 @@ private:
                     row.items = std::move(items);
                     row.placeholder = placeholder;
                 }
-                const int selected = view.selected >= 0 ? view.selected : static_cast<int>(row.items.size());
+                const int selected = view.selected >= 0 ? view.selected :
+                    !placeholder.empty() ? static_cast<int>(row.items.size()) : -1;
                 if (row.choice->value() != selected) row.choice->value(selected);
             } else if (row.fps) {
                 // Cancel a draft before deactivation can deliver FL_UNFOCUS.
