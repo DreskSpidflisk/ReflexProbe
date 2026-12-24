@@ -480,12 +480,15 @@ void RememberReflexActivation(LONG requestedMode, sl::Result result)
 
 void PublishSettingsEvent(ReflexProbeProtocol::ReflexBackend backend,
                           LONG requestedMode, LONG effectiveMode,
-                          uint32_t requestedUs, uint32_t effectiveUs, LONG result)
+                          uint32_t requestedUs, uint32_t effectiveUs, LONG result,
+                          LONG kind = ReflexProbeProtocol::ReflexEventSettings)
 {
     if (!g_shared)
         return;
 
-    const LONG callSequence = InterlockedIncrement(&g_shared->settingsCallSerial);
+    const LONG callSequence = InterlockedIncrement(
+        kind == ReflexProbeProtocol::ReflexEventForceApply
+            ? &g_shared->forceApplyReflexSerial : &g_shared->settingsCallSerial);
     const LONG serial = InterlockedIncrement(&g_shared->eventSerial);
     const uint32_t index = static_cast<uint32_t>(serial - 1) % ReflexProbeProtocol::kEventCapacity;
     ReflexProbeProtocol::ReflexEvent& event = g_shared->events[index];
@@ -495,7 +498,7 @@ void PublishSettingsEvent(ReflexProbeProtocol::ReflexBackend backend,
     LARGE_INTEGER qpc{};
     QueryPerformanceCounter(&qpc);
     event.qpc = qpc.QuadPart;
-    event.kind = ReflexProbeProtocol::ReflexEventSettings;
+    event.kind = kind;
     event.callSequence = callSequence;
     event.backend = backend;
     event.requestedMode = requestedMode;
@@ -1038,12 +1041,40 @@ sl::Result HookReflexSleep(const sl::FrameToken& frame)
     return result;
 }
 
-sl::Result HookReflexSetOptions(const sl::ReflexOptions& options)
-{
-    PFun_slReflexSetOptions* real = g_realReflexSetOptions.load(std::memory_order_acquire);
-    if (!real)
-        return sl::Result::eErrorNotInitialized;
+// The game's last accepted request, before overrides, for Force Apply.
+// Packed so that saving it costs the setter hook two plain stores and no lock:
+// interval (32) | virtualKey (16) | useMarkersToOptimize (8) | mode + 1 (8).
+// Zero means that the game has not made an accepted request yet.
+std::atomic<uint64_t> g_savedReflexRequest{0};
+std::atomic<uint32_t> g_savedReflexThreadId{0};
 
+void SaveReflexRequest(const sl::ReflexOptions& options)
+{
+    g_savedReflexThreadId.store(options.idThread, std::memory_order_relaxed);
+    g_savedReflexRequest.store(
+        static_cast<uint64_t>(options.frameLimitUs) << 32 |
+        static_cast<uint64_t>(options.virtualKey) << 16 |
+        static_cast<uint64_t>(options.useMarkersToOptimize ? 1 : 0) << 8 |
+        static_cast<uint8_t>(static_cast<uint32_t>(options.mode) + 1),
+        std::memory_order_release);
+}
+
+bool LoadReflexRequest(sl::ReflexOptions& options)
+{
+    const uint64_t saved = g_savedReflexRequest.load(std::memory_order_acquire);
+    if (!saved)
+        return false;
+    options.mode = static_cast<sl::ReflexMode>((saved & 0xFF) - 1);
+    options.useMarkersToOptimize = ((saved >> 8) & 0xFF) != 0;
+    options.virtualKey = static_cast<uint16_t>(saved >> 16);
+    options.frameLimitUs = static_cast<uint32_t>(saved >> 32);
+    options.idThread = g_savedReflexThreadId.load(std::memory_order_relaxed);
+    return true;
+}
+
+sl::Result ForwardReflexOptions(PFun_slReflexSetOptions* real,
+                                const sl::ReflexOptions& options, LONG eventKind)
+{
     sl::ReflexOptions forwarded = options;
     const LONG requestedMode = static_cast<LONG>(options.mode);
     const LONG effectiveMode = ApplyConfiguredModeOverride(ApplyKeepReflexOn(requestedMode));
@@ -1052,11 +1083,45 @@ sl::Result HookReflexSetOptions(const sl::ReflexOptions& options)
     forwarded.frameLimitUs = effectiveUs;
 
     const sl::Result result = real(forwarded);
-    RememberReflexActivation(requestedMode, result);
     PublishSettingsEvent(ReflexProbeProtocol::ReflexBackendModernSetOptions,
         requestedMode, effectiveMode, options.frameLimitUs, effectiveUs,
-        static_cast<LONG>(result));
+        static_cast<LONG>(result), eventKind);
     return result;
+}
+
+sl::Result HookReflexSetOptions(const sl::ReflexOptions& options)
+{
+    PFun_slReflexSetOptions* real = g_realReflexSetOptions.load(std::memory_order_acquire);
+    if (!real)
+        return sl::Result::eErrorNotInitialized;
+
+    const sl::Result result = ForwardReflexOptions(real, options,
+        ReflexProbeProtocol::ReflexEventSettings);
+    RememberReflexActivation(static_cast<LONG>(options.mode), result);
+    if (result == sl::Result::eOk)
+        SaveReflexRequest(options);
+    return result;
+}
+
+// Started by the controller for one Force Apply click; nothing waits or polls
+// for it. Repeats the game's own request through the current override policy.
+// slReflexSetOptions is documented as not thread safe: this deliberately calls
+// it beside the game's threads. The module reference prevents an unload during
+// the call, not a concurrent slShutdown.
+DWORD WINAPI ForceApplyReflexThread(LPVOID)
+{
+    PFun_slReflexSetOptions* real = g_realReflexSetOptions.load(std::memory_order_acquire);
+    sl::ReflexOptions options{};
+    if (!real || !LoadReflexRequest(options))
+        return ReflexProbeProtocol::ForceApplyNoRequest;
+
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+            reinterpret_cast<LPCWSTR>(real), &module))
+        return ReflexProbeProtocol::ForceApplyModuleUnloaded;
+    ForwardReflexOptions(real, options, ReflexProbeProtocol::ReflexEventForceApply);
+    FreeLibrary(module);
+    return ReflexProbeProtocol::ForceApplySubmitted;
 }
 
 bool HookLegacySetFeatureConstants(uint32_t feature, const void* constants,
@@ -1230,6 +1295,8 @@ sl::Result HookGetFeatureFunction(sl::Feature feature, const char* functionName,
         function = reinterpret_cast<void*>(&HookReflexSetOptions);
         MarkWrapped(ReflexProbeProtocol::WrappedReflexSet);
         InterlockedExchange(&g_modernReflexCaptured, 1);
+        InterlockedExchange64(&g_shared->forceApplyReflexEntry,
+            reinterpret_cast<LONG64>(&ForceApplyReflexThread));
     } else if (IsReflexProbingEnabled() && strcmp(functionName, "slReflexSleep") == 0 &&
                g_shared->countReflexSleepCalls) {
         if (!BindOriginal(g_realReflexSleep, reinterpret_cast<PFun_slReflexSleep*>(function), &HookReflexSleep))

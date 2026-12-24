@@ -12,7 +12,7 @@
 namespace ReflexProbeProtocol {
 
 constexpr uint32_t kMagic = 0x31505246; // "FRP1" little-endian.
-constexpr uint32_t kVersion = 33;
+constexpr uint32_t kVersion = 34;
 constexpr uint32_t kEventCapacity = 4096;
 constexpr uint32_t kPathChars = 1024;
 constexpr uint32_t kVersionChars = 64;
@@ -20,7 +20,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-19.99-fg-input-state";
+constexpr wchar_t kBuildTag[] = L"2026-12-24.100-reflex-force-apply";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -55,7 +55,8 @@ enum ReflexEventKind : LONG {
     PresentationEventSwapChain = 4,
     PresentationEventPresent = 5,
     FgInputEvent = 6,
-    SrEventSetOptions = 7
+    SrEventSetOptions = 7,
+    ReflexEventForceApply = 8 // probe-originated slReflexSetOptions, not a game call
 };
 
 // Only POD values cross the shared-memory boundary. FG-specific fields are
@@ -254,6 +255,11 @@ struct SharedState {
     volatile LONG presentationTearingOverrideEnabled;
     volatile LONG presentationTearingOverrideOn;
 
+    // Thread entry inside the injected DLL, published once the modern Reflex
+    // setter is wrapped. The controller starts it only for a Force Apply click.
+    alignas(8) volatile LONG64 forceApplyReflexEntry;
+    volatile LONG forceApplyReflexSerial; // separate from game setter calls
+
     volatile LONG wrappedFunctionBits; // monotonic successful installations/substitutions
     // Synthetic FG status, independent of the capture ring. Detail values
     // are written before the status that they describe.
@@ -291,6 +297,13 @@ struct SharedState {
     ReflexProbeFgInputStatus::RawState fgInputStatus;
 
     ReflexEvent events[kEventCapacity];
+};
+
+// Exit codes of the Force Apply thread.
+enum ForceApplyResult : DWORD {
+    ForceApplySubmitted = 1, // the Reflex result is in the published event
+    ForceApplyNoRequest = 2,
+    ForceApplyModuleUnloaded = 3
 };
 
 } // namespace ReflexProbeProtocol
