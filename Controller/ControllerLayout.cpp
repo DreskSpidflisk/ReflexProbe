@@ -9,7 +9,8 @@ namespace {
 
 constexpr int kMargin = 12;
 constexpr int kBrowseWidth = 96;
-constexpr int kMinAcquisitionButtonWidth = 116;
+// Launch, Watch and Functions Wrapped share one minimum column width.
+constexpr int kMinAcquisitionButtonWidth = 152;
 constexpr int kAcquisitionButtonHeight = 28;
 constexpr int kAcquisitionGap = 8;
 constexpr int kPolicyGap = 8;
@@ -18,7 +19,6 @@ constexpr int kOverrideRefreshWidth = 80;
 constexpr int kOverrideFpsWidth = 68;
 constexpr int kClearWidth = 58;
 constexpr int kCaptureGap = 7;
-constexpr int kInventoryWidth = 152;
 constexpr int kMinStatusZoomWidth = 46;
 // Preserve the established minimum window width; control spacing is tightened
 // independently rather than letting the narrower Reflex row shrink the window.
@@ -452,7 +452,7 @@ void LayoutRuntimeState(const AppState& ui, int top, int width)
     }
 }
 
-void LayoutRuntime(const AppState& ui, int top, int right, const CaptureToolbarMetrics& toolbar)
+int LayoutRuntime(const AppState& ui, int top, int right, const CaptureToolbarMetrics& toolbar)
 {
     // Preserve the established acquisition area: the two stacked buttons
     // occupy the right half of the reserved horizontal space.
@@ -467,6 +467,7 @@ void LayoutRuntime(const AppState& ui, int top, int right, const CaptureToolbarM
     Place(ui.watch, buttonX, top + kAcquisitionButtonHeight + kAcquisitionGap,
         buttonWidth, kAcquisitionButtonHeight);
     LayoutRuntimeState(ui, top, buttonX - kMargin - kAcquisitionStatusGap);
+    return buttonX;
 }
 
 int StatusZoomDropdownHeight(HWND zoom)
@@ -564,12 +565,12 @@ void LayoutControls(int clientWidth, int clientHeight)
 
     const int right = clientWidth - kMargin;
     const auto toolbar = MeasureCaptureToolbar(g_app);
-    LayoutRuntime(g_app, runtimeY, right, toolbar);
-    // Inventory describes the whole acquisition, not a diagnostic page.
+    const int acquisitionButtonX = LayoutRuntime(g_app, runtimeY, right, toolbar);
+    // Inventory describes the whole acquisition; align both edges with its buttons.
     Place(g_app.diagnosticTabs, kMargin, headingY - 3,
-        usableWidth - kInventoryWidth - kCaptureGap, kDiagnosticTabHeight);
-    Place(g_app.wrappedInventory, right - kInventoryWidth, headingY - 3,
-        kInventoryWidth, kDiagnosticTabHeight);
+        acquisitionButtonX - kMargin - kCaptureGap, kDiagnosticTabHeight);
+    Place(g_app.wrappedInventory, acquisitionButtonX, headingY - 3,
+        right - acquisitionButtonX, kDiagnosticTabHeight);
     LayoutCaptureToolbar(g_app, toolbarY, right, toolbar);
     LayoutDiagnosticContent(g_app, logY, usableWidth, clientHeight);
 }
