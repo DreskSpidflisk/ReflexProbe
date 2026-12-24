@@ -397,15 +397,25 @@ void FinishForceApplyReflex()
         return;
 
     DWORD result = 0;
-    GetExitCodeThread(g_app.forceApplyThread, &result);
+    const BOOL haveResult = GetExitCodeThread(g_app.forceApplyThread, &result);
+    const DWORD error = haveResult ? ERROR_SUCCESS : GetLastError();
     CloseHandle(g_app.forceApplyThread);
     g_app.forceApplyThread = nullptr;
-    if (result == ReflexProbeProtocol::ForceApplyNoRequest)
-        AppendStatusLine(L"Force Apply: no accepted game request to repeat; nothing was sent.");
+    if (!haveResult) {
+        wchar_t line[128]{};
+        swprintf_s(line, L"Force Apply: GetExitCodeThread failed (%lu).", error);
+        AppendStatusLine(line);
+    } else if (result == ReflexProbeProtocol::ForceApplyNoRequest)
+        AppendStatusLine(L"Force Apply: no accepted replayable game request; nothing was sent.");
     else if (result == ReflexProbeProtocol::ForceApplyModuleUnloaded)
         AppendStatusLine(L"Force Apply: the Reflex module is no longer loaded; nothing was sent.");
     else if (result == ReflexProbeProtocol::ForceApplyRequestChanged)
         AppendStatusLine(L"Force Apply: game request changed or was not coherently published; nothing was sent.");
+    else if (result != ReflexProbeProtocol::ForceApplySubmitted) {
+        wchar_t line[128]{};
+        swprintf_s(line, L"Force Apply: unexpected thread exit code 0x%08lX.", result);
+        AppendStatusLine(line);
+    }
 }
 
 void UpdateForceApplyReflex()
@@ -1199,7 +1209,7 @@ bool AppendCapturedEventToBuffer(TextBuffer& buffer, const CapturedReflexEvent& 
 
 bool SameReflexState(const CapturedReflexEvent& a, const CapturedReflexEvent& b)
 {
-    return a.backend == b.backend &&
+    return a.kind == b.kind && a.backend == b.backend &&
            a.requestedMode == b.requestedMode &&
            a.effectiveMode == b.effectiveMode &&
            a.requestedUs == b.requestedUs &&
@@ -1725,6 +1735,11 @@ void PollSharedState()
                 BackendSleepCallName(captured.backend));
             AppendStatusLineAtQpc(line, captured.qpc);
         }
+        // Explicit Force Apply calls remain visible even in Bootstrap Only.
+        // Ordinary runtime capture stays suppressed; do not create a state
+        // run or retain raw history just for a manual action.
+        if (bootstrapOnly && captured.kind == ReflexProbeProtocol::ReflexEventForceApply)
+            AppendReflexEvent(captured, false);
         // Operational labels and first-call discovery above are mode independent.
         // Bootstrap Only consumes events but does not build diagnostic history.
         if (!bootstrapOnly) {

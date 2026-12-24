@@ -45,7 +45,8 @@ public:
         if (!packed) return ReadResult::NoRequest;
         const uint64_t interval = interval_.load(std::memory_order_relaxed);
         const uint64_t thread = thread_.load(std::memory_order_relaxed);
-        if (Serial(interval) != serial || Serial(thread) != serial)
+        if (Serial(interval) != serial || Serial(thread) != serial ||
+            flags_.load(std::memory_order_acquire) != flags)
             return ReadResult::Changed;
         request.frameLimitUs = static_cast<uint32_t>(interval);
         request.idThread = static_cast<uint32_t>(thread);

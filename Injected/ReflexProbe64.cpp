@@ -1120,15 +1120,23 @@ DWORD WINAPI ForceApplyReflexThread(LPVOID argument)
     if (!real)
         return ReflexProbeProtocol::ForceApplyNoRequest;
 
-    // The argument is the sequence of the last accepted native setter event
-    // observed by the Controller, not a pointer to memory in either process.
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+            reinterpret_cast<LPCWSTR>(real), &module))
+        return ReflexProbeProtocol::ForceApplyModuleUnloaded;
+
+    // Read the candidate after acquiring the module reference, as close to
+    // submission as possible. The argument is a scalar event serial, not
+    // a pointer to memory in either process.
     const auto serial = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(argument));
     ReflexProbeReplay::Request request{};
     const auto read = g_savedReflexRequest.Read(serial, request);
-    if (read == ReflexProbeReplay::ReadResult::Changed)
-        return ReflexProbeProtocol::ForceApplyRequestChanged;
-    if (read != ReflexProbeReplay::ReadResult::Ready)
-        return ReflexProbeProtocol::ForceApplyNoRequest;
+    if (read != ReflexProbeReplay::ReadResult::Ready) {
+        FreeLibrary(module);
+        return read == ReflexProbeReplay::ReadResult::Changed
+            ? ReflexProbeProtocol::ForceApplyRequestChanged
+            : ReflexProbeProtocol::ForceApplyNoRequest;
+    }
     sl::ReflexOptions options{};
     options.mode = static_cast<sl::ReflexMode>(request.mode);
     options.frameLimitUs = request.frameLimitUs;
@@ -1136,10 +1144,6 @@ DWORD WINAPI ForceApplyReflexThread(LPVOID argument)
     options.virtualKey = request.virtualKey;
     options.useMarkersToOptimize = request.useMarkersToOptimize;
 
-    HMODULE module = nullptr;
-    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-            reinterpret_cast<LPCWSTR>(real), &module))
-        return ReflexProbeProtocol::ForceApplyModuleUnloaded;
     ForwardReflexOptions(real, options, ReflexProbeProtocol::ReflexEventForceApply);
     FreeLibrary(module);
     return ReflexProbeProtocol::ForceApplySubmitted;
