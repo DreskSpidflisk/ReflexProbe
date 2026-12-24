@@ -56,9 +56,9 @@ Remote protocol v4 is incompatible.
 
 See [Remote build and usage](Remote/README.md),
 [engineering constraints and validation](Remote/Development.md), and
-[remote protocol](Remote/Protocol.md). The experimental Force Apply branch
-uses Remote v7 and Controller/DLL IPC 34; it is not wire-compatible with
-the v1.3.0 release.
+[remote protocol](Remote/Protocol.md). Current development builds use
+Remote v7 and Controller/DLL IPC 34 for Reflex Force Apply; they are not
+wire-compatible with the v1.3.0 release.
 
 ## Why ReflexProbe exists
 
@@ -186,7 +186,7 @@ is process-wide. No automatic inference of HUD correctness, latency, GPU
 resource validity or generated output is made. Leave the checkbox unchecked
 to avoid diagnostic bookkeeping. See [state contract](docs/FgInputStatus.md).
 Controller, injected DLL and Remote must be matching builds. The v1.3.0
-release uses IPC 33 / Remote v6; this experimental branch uses IPC 34 / Remote v7.
+release uses IPC 33 / Remote v6; current development builds use IPC 34 / Remote v7.
 
 ### Experimental DXGI Presentation probing
 
