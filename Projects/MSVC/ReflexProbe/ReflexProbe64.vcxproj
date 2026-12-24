@@ -38,6 +38,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="$(ReflexProbeRoot)Common\Protocol.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Injected\ReflexReplay.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\FgInputStatus.h" />
     <ClInclude Include="$(ReflexProbeRoot)Injected\FgInputStatusWriter.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\Version.h" />

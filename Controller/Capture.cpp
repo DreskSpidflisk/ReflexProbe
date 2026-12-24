@@ -346,6 +346,7 @@ void ResetForceApplyReflex()
         CloseHandle(g_app.forceApplyThread);
     g_app.forceApplyThread = nullptr;
     g_app.haveReflexRequest = false;
+    g_app.reflexRequestSequence = 0;
     g_app.reflexActivation = 0;
     g_app.reflexPendingSince = 0;
     SetForceApplyReflexEnabled(false);
@@ -356,7 +357,8 @@ void ResetForceApplyReflex()
 bool ReflexChangePending()
 {
     auto* shared = g_app.shared;
-    if (!g_app.haveReflexRequest || !shared->forceApplyReflexEntry)
+    if (!shared || !g_app.haveReflexRequest || !g_app.reflexRequestSequence ||
+        !shared->forceApplyReflexEntry)
         return false;
 
     LONG mode = g_app.reflexRequestedMode;
@@ -379,7 +381,7 @@ void StartForceApplyReflex()
     g_app.reflexPendingSince = 0;
     g_app.forceApplyThread = CreateRemoteThread(g_app.process, nullptr, 0,
         reinterpret_cast<LPTHREAD_START_ROUTINE>(g_app.shared->forceApplyReflexEntry),
-        nullptr, 0, nullptr);
+        reinterpret_cast<LPVOID>(static_cast<uintptr_t>(g_app.reflexRequestSequence)), 0, nullptr);
     if (!g_app.forceApplyThread) {
         wchar_t line[128]{};
         swprintf_s(line, L"Force Apply: CreateRemoteThread failed (%lu).", GetLastError());
@@ -402,6 +404,8 @@ void FinishForceApplyReflex()
         AppendStatusLine(L"Force Apply: no accepted game request to repeat; nothing was sent.");
     else if (result == ReflexProbeProtocol::ForceApplyModuleUnloaded)
         AppendStatusLine(L"Force Apply: the Reflex module is no longer loaded; nothing was sent.");
+    else if (result == ReflexProbeProtocol::ForceApplyRequestChanged)
+        AppendStatusLine(L"Force Apply: game request changed or was not coherently published; nothing was sent.");
 }
 
 void UpdateForceApplyReflex()
@@ -430,7 +434,9 @@ void RememberReflexRequest(const CapturedReflexEvent& event)
             g_app.reflexActivation = 0;
         return;
     }
-    g_app.haveReflexRequest = modern;
+    g_app.haveReflexRequest = modern && event.reflexReplayable != 0;
+    g_app.reflexRequestSequence = g_app.haveReflexRequest ?
+        static_cast<uint32_t>(event.sequence) : 0u;
     g_app.reflexRequestedMode = event.requestedMode;
     g_app.reflexRequestedUs = event.requestedUs;
     if (modern && (event.requestedMode == 1 || event.requestedMode == 2))
@@ -1655,6 +1661,8 @@ void PollSharedState()
         captured.backend = event.backend;
         captured.requestedUs = event.requestedUs;
         captured.effectiveUs = event.effectiveUs;
+        if (captured.kind == ReflexProbeProtocol::ReflexEventSettings)
+            captured.reflexReplayable = event.reflexReplayable;
         if (captured.kind == ReflexProbeProtocol::FgEventSetOptions ||
             captured.kind == ReflexProbeProtocol::FgEventGetState ||
             captured.kind == ReflexProbeProtocol::SrEventSetOptions) {

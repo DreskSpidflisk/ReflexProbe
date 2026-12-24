@@ -13,6 +13,7 @@
 #include <intrin.h>
 #include <atomic>
 #include "OriginalFunction.h"
+#include "ReflexReplay.h"
 
 #include <sl.h>
 #include <sl_reflex.h>
@@ -481,14 +482,16 @@ void RememberReflexActivation(LONG requestedMode, sl::Result result)
 void PublishSettingsEvent(ReflexProbeProtocol::ReflexBackend backend,
                           LONG requestedMode, LONG effectiveMode,
                           uint32_t requestedUs, uint32_t effectiveUs, LONG result,
-                          LONG kind = ReflexProbeProtocol::ReflexEventSettings)
+                          LONG kind = ReflexProbeProtocol::ReflexEventSettings,
+                          LONG callSequence = 0, bool replayable = false)
 {
     if (!g_shared)
         return;
 
-    const LONG callSequence = InterlockedIncrement(
-        kind == ReflexProbeProtocol::ReflexEventForceApply
-            ? &g_shared->forceApplyReflexSerial : &g_shared->settingsCallSerial);
+    if (!callSequence)
+        callSequence = InterlockedIncrement(
+            kind == ReflexProbeProtocol::ReflexEventForceApply
+                ? &g_shared->forceApplyReflexSerial : &g_shared->settingsCallSerial);
     const LONG serial = InterlockedIncrement(&g_shared->eventSerial);
     const uint32_t index = static_cast<uint32_t>(serial - 1) % ReflexProbeProtocol::kEventCapacity;
     ReflexProbeProtocol::ReflexEvent& event = g_shared->events[index];
@@ -506,6 +509,7 @@ void PublishSettingsEvent(ReflexProbeProtocol::ReflexBackend backend,
     event.requestedUs = requestedUs;
     event.effectiveUs = effectiveUs;
     event.result = result;
+    event.reflexReplayable = replayable ? 1u : 0u;
 
     InterlockedExchange(&event.sequence, serial);
 }
@@ -1041,35 +1045,28 @@ sl::Result HookReflexSleep(const sl::FrameToken& frame)
     return result;
 }
 
-// The game's last accepted request, before overrides, for Force Apply.
-// Packed so that saving it costs the setter hook two plain stores and no lock:
-// interval (32) | virtualKey (16) | useMarkersToOptimize (8) | mode + 1 (8).
-// Zero means that the game has not made an accepted request yet.
-std::atomic<uint64_t> g_savedReflexRequest{0};
-std::atomic<uint32_t> g_savedReflexThreadId{0};
+ReflexProbeReplay::SavedRequest g_savedReflexRequest;
 
-void SaveReflexRequest(const sl::ReflexOptions& options)
+bool SaveReflexRequest(const sl::ReflexOptions& options, uint32_t serial)
 {
-    g_savedReflexThreadId.store(options.idThread, std::memory_order_relaxed);
-    g_savedReflexRequest.store(
-        static_cast<uint64_t>(options.frameLimitUs) << 32 |
-        static_cast<uint64_t>(options.virtualKey) << 16 |
-        static_cast<uint64_t>(options.useMarkersToOptimize ? 1 : 0) << 8 |
-        static_cast<uint8_t>(static_cast<uint32_t>(options.mode) + 1),
-        std::memory_order_release);
-}
-
-bool LoadReflexRequest(sl::ReflexOptions& options)
-{
-    const uint64_t saved = g_savedReflexRequest.load(std::memory_order_acquire);
-    if (!saved)
-        return false;
-    options.mode = static_cast<sl::ReflexMode>((saved & 0xFF) - 1);
-    options.useMarkersToOptimize = ((saved >> 8) & 0xFF) != 0;
-    options.virtualKey = static_cast<uint16_t>(saved >> 16);
-    options.frameLimitUs = static_cast<uint32_t>(saved >> 32);
-    options.idThread = g_savedReflexThreadId.load(std::memory_order_relaxed);
-    return true;
+    // Leave the existing native forwarding policy alone. Replay only the
+    // exact ABI we understand; an accepted unsupported request supersedes
+    // the previous candidate, whereas a rejected request does not.
+    const bool replayable = options.structType == sl::ReflexOptions::s_structType &&
+        options.structVersion == 1 && !options.next &&
+        (options.mode == sl::ReflexMode::eOff ||
+         options.mode == sl::ReflexMode::eLowLatency ||
+         options.mode == sl::ReflexMode::eLowLatencyWithBoost);
+    ReflexProbeReplay::Request request{};
+    if (replayable) {
+        request.frameLimitUs = options.frameLimitUs;
+        request.idThread = options.idThread;
+        request.virtualKey = options.virtualKey;
+        request.mode = static_cast<uint8_t>(options.mode);
+        request.useMarkersToOptimize = options.useMarkersToOptimize;
+    }
+    g_savedReflexRequest.Publish(serial, request, replayable);
+    return replayable;
 }
 
 sl::Result ForwardReflexOptions(PFun_slReflexSetOptions* real,
@@ -1083,9 +1080,22 @@ sl::Result ForwardReflexOptions(PFun_slReflexSetOptions* real,
     forwarded.frameLimitUs = effectiveUs;
 
     const sl::Result result = real(forwarded);
+    LONG callSequence = 0;
+    bool replayable = false;
+    if (eventKind == ReflexProbeProtocol::ReflexEventSettings) {
+        RememberReflexActivation(requestedMode, result);
+        if (g_shared) {
+            // Reserve the existing native call sequence before publishing the
+            // candidate. The Controller must never observe an accepted event
+            // before its replay data is available.
+            callSequence = InterlockedIncrement(&g_shared->settingsCallSerial);
+            if (result == sl::Result::eOk)
+                replayable = SaveReflexRequest(options, static_cast<uint32_t>(callSequence));
+        }
+    }
     PublishSettingsEvent(ReflexProbeProtocol::ReflexBackendModernSetOptions,
         requestedMode, effectiveMode, options.frameLimitUs, effectiveUs,
-        static_cast<LONG>(result), eventKind);
+        static_cast<LONG>(result), eventKind, callSequence, replayable);
     return result;
 }
 
@@ -1095,12 +1105,8 @@ sl::Result HookReflexSetOptions(const sl::ReflexOptions& options)
     if (!real)
         return sl::Result::eErrorNotInitialized;
 
-    const sl::Result result = ForwardReflexOptions(real, options,
+    return ForwardReflexOptions(real, options,
         ReflexProbeProtocol::ReflexEventSettings);
-    RememberReflexActivation(static_cast<LONG>(options.mode), result);
-    if (result == sl::Result::eOk)
-        SaveReflexRequest(options);
-    return result;
 }
 
 // Started by the controller for one Force Apply click; nothing waits or polls
@@ -1108,12 +1114,27 @@ sl::Result HookReflexSetOptions(const sl::ReflexOptions& options)
 // slReflexSetOptions is documented as not thread safe: this deliberately calls
 // it beside the game's threads. The module reference prevents an unload during
 // the call, not a concurrent slShutdown.
-DWORD WINAPI ForceApplyReflexThread(LPVOID)
+DWORD WINAPI ForceApplyReflexThread(LPVOID argument)
 {
     PFun_slReflexSetOptions* real = g_realReflexSetOptions.load(std::memory_order_acquire);
-    sl::ReflexOptions options{};
-    if (!real || !LoadReflexRequest(options))
+    if (!real)
         return ReflexProbeProtocol::ForceApplyNoRequest;
+
+    // The argument is the sequence of the last accepted native setter event
+    // observed by the Controller, not a pointer to memory in either process.
+    const auto serial = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(argument));
+    ReflexProbeReplay::Request request{};
+    const auto read = g_savedReflexRequest.Read(serial, request);
+    if (read == ReflexProbeReplay::ReadResult::Changed)
+        return ReflexProbeProtocol::ForceApplyRequestChanged;
+    if (read != ReflexProbeReplay::ReadResult::Ready)
+        return ReflexProbeProtocol::ForceApplyNoRequest;
+    sl::ReflexOptions options{};
+    options.mode = static_cast<sl::ReflexMode>(request.mode);
+    options.frameLimitUs = request.frameLimitUs;
+    options.idThread = request.idThread;
+    options.virtualKey = request.virtualKey;
+    options.useMarkersToOptimize = request.useMarkersToOptimize;
 
     HMODULE module = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,

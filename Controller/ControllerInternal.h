@@ -136,7 +136,7 @@ struct CapturedReflexEvent {
     LONG backend;
     uint32_t requestedUs;
     uint32_t effectiveUs;
-    uint32_t fgTraceThreadId;
+    union { uint32_t fgTraceThreadId; uint32_t reflexReplayable; };
     // Same discriminator as the transport event. Capture.cpp already copies
     // only the matching member and checks the published sequence afterward.
     union {
@@ -292,6 +292,7 @@ struct AppState {
     // Force Apply: the game's last accepted modern Reflex request, compared
     // with the current policy and the last forwarded state on each poll.
     bool haveReflexRequest = false;
+    uint32_t reflexRequestSequence = 0;
     LONG reflexRequestedMode = 0;
     uint32_t reflexRequestedUs = 0;
     LONG reflexActivation = 0; // mirrors the DLL's Keep Reflex On memory

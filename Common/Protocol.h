@@ -20,7 +20,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-24.100-reflex-force-apply";
+constexpr wchar_t kBuildTag[] = L"2026-12-24.101-reflex-force-apply-replay";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -188,8 +188,10 @@ struct FgInputData {
 
 struct ReflexEvent {
     volatile LONG sequence;
-    // Only meaningful for FG input/options events; uses existing x64 padding.
-    uint32_t fgTraceThreadId;
+    // Event-specific metadata in existing x64 padding.
+    // FG input/options: trace thread ID; native Reflex settings: whether an
+    // accepted request is replayable by Force Apply.
+    union { uint32_t fgTraceThreadId; uint32_t reflexReplayable; };
     LONGLONG qpc;
     LONG kind;
     LONG callSequence;
@@ -303,7 +305,8 @@ struct SharedState {
 enum ForceApplyResult : DWORD {
     ForceApplySubmitted = 1, // the Reflex result is in the published event
     ForceApplyNoRequest = 2,
-    ForceApplyModuleUnloaded = 3
+    ForceApplyModuleUnloaded = 3,
+    ForceApplyRequestChanged = 4 // candidate superseded or not coherently published
 };
 
 } // namespace ReflexProbeProtocol
