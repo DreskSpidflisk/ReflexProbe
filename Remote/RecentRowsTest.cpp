@@ -37,8 +37,24 @@ int main()
     Require(std::string(Ui::ForceAuto.text) == "Force Auto to On" &&
         std::wstring(Ui::ForceAuto.wide) == L"Force Auto to On");
     namespace P = Rpr::Presentation;
-    Require(P::RowCount(0) == 6 && P::RowCount(1) == 5 &&
-        P::RowCount(2) == 1 && P::RowCount(3) == 15);
+    Require(P::RowCount(0) == 5 && P::RowCount(1) == 4 &&
+        P::RowCount(2) == 1 && P::RowCount(3) == 14);
+    Require(P::HeadingField(Ui::Groups[0]) == Ui::Field::ReflexProbing &&
+        P::HeadingField(Ui::Groups[1]) == Ui::Field::PresentationProbing &&
+        P::HeadingField(Ui::Groups[2]) == Ui::Field::Count &&
+        P::HeadingField(Ui::Groups[3]) == Ui::Field::FgProbing);
+    size_t displayed = 0;
+    for (const auto& group : Ui::Groups) {
+        const auto heading = P::HeadingField(group);
+        if (heading != Ui::Field::Count) {
+            Require(P::DisplayField(heading) && !P::PanelRow(group, heading));
+            Require(Ui::Kind(heading) == Ui::ControlKind::Checkbox);
+            ++displayed;
+        }
+        for (size_t i = 0; i < group.count; ++i)
+            if (P::PanelRow(group, group.fields[i])) ++displayed;
+    }
+    Require(displayed == 27);
     Require(!P::DisplayField(Ui::Field::Hotkeys));
     Require(Ui::ValidControlKinds());
     using K = Ui::ControlKind;
