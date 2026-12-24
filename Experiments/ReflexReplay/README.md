@@ -10,8 +10,11 @@ c++ -std=c++17 -O2 -pthread Experiments/ReflexReplay/RequestTest.cpp -o /tmp/ref
 ```
 
 The test covers initial/unavailable/superseded requests, successful replay
-after an unavailable request, and concurrent publication with distinct serials.
+after an unavailable request, and concurrent publication with distinct serials, including mixed-backend
+publication. NVAPI tests cover the exact v1 ABI, all sixteen combinations of
+the four flags, borrowed device identity, rejected flags/versions/reserved
+bytes, and applying/removing the frame limit and Force Boost overrides.
 An incoherent or superseded request may be declined; a successful read must
 contain only fields belonging to the requested serial. This tests publication,
-not Streamline or driver thread safety. Test real Force Apply calls separately
+not Streamline or NVAPI driver thread safety. Test real Force Apply calls separately
 with matching Controller and injected DLL builds.

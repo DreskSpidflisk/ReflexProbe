@@ -46,19 +46,8 @@ constexpr uint32_t kNvapiD3DSetSleepModeId = 0xac1ca9e0u;
 constexpr uint32_t kNvapiD3DSleepId = 0x852cd1d2u;
 constexpr size_t kNvapiSleepModeMaxBytes = 256;
 
-struct NvapiSleepModePrefix {
-    uint32_t version;
-    uint8_t lowLatencyMode;
-    uint8_t lowLatencyBoost;
-    uint8_t alignment[2];
-    uint32_t minimumIntervalUs;
-};
-
-static_assert(offsetof(NvapiSleepModePrefix, version) == 0);
-static_assert(offsetof(NvapiSleepModePrefix, lowLatencyMode) == 4);
-static_assert(offsetof(NvapiSleepModePrefix, lowLatencyBoost) == 5);
-static_assert(offsetof(NvapiSleepModePrefix, minimumIntervalUs) == 8);
-static_assert(sizeof(NvapiSleepModePrefix) == 12);
+using ReflexProbeReplay::NvapiSleepModePrefix;
+using ReflexProbeReplay::NvapiSleepModeV1;
 
 struct LegacyReflexConstants {
     int32_t mode;
@@ -86,6 +75,7 @@ using PFunNvapiD3DSleep = int32_t (__cdecl)(void* device);
 
 HANDLE g_mapping = nullptr;
 ReflexProbeProtocol::SharedState* g_shared = nullptr;
+ReflexProbeReplay::SavedRequest g_savedReflexRequest;
 
 // Remember successful native Auto/On requests, including their original frame
 // count (even zero). In Always mode, a first successful forced Off -> On may
@@ -488,10 +478,15 @@ void PublishSettingsEvent(ReflexProbeProtocol::ReflexBackend backend,
     if (!g_shared)
         return;
 
-    if (!callSequence)
+    if (!callSequence) {
         callSequence = InterlockedIncrement(
             kind == ReflexProbeProtocol::ReflexEventForceApply
                 ? &g_shared->forceApplyReflexSerial : &g_shared->settingsCallSerial);
+        // Accepted legacy setters are not replayable. If a second backend
+        // was already wrapped, do not leave its older candidate available.
+        if (kind == ReflexProbeProtocol::ReflexEventSettings && result == 0)
+            g_savedReflexRequest.Invalidate(static_cast<uint32_t>(callSequence));
+    }
     const LONG serial = InterlockedIncrement(&g_shared->eventSerial);
     const uint32_t index = static_cast<uint32_t>(serial - 1) % ReflexProbeProtocol::kEventCapacity;
     ReflexProbeProtocol::ReflexEvent& event = g_shared->events[index];
@@ -948,6 +943,66 @@ LONG NvapiModeFromSleepParams(const NvapiSleepModePrefix& params)
     return params.lowLatencyBoost ? 2 : 1;
 }
 
+// A successful pass-through outside the known prefix has no mode/limit
+// to report. Invalidate the previous replay instead of inventing a state.
+int32_t ForwardUnknownNvapiSleepMode(PFunNvapiD3DSetSleepMode* real,
+                                    void* device, void* params)
+{
+    const int32_t result = real(device, params);
+    if (result == 0 && g_shared) {
+        const LONG serial = InterlockedIncrement(&g_shared->settingsCallSerial);
+        g_savedReflexRequest.Invalidate(static_cast<uint32_t>(serial));
+        PublishSettingsEvent(ReflexProbeProtocol::ReflexBackendNativeNvapiD3D,
+            0, 0, 0, 0, result, ReflexProbeProtocol::ReflexEventReplayUnavailable, serial);
+    }
+    return result;
+}
+
+int32_t ForwardNvapiSleepMode(PFunNvapiD3DSetSleepMode* real, void* device,
+                              const void* params, uint32_t structSize, LONG eventKind)
+{
+    // The normal hook continues to pass out-of-range structures unchanged.
+    // Only the replay path is restricted to the exact supported ABI.
+    alignas(8) unsigned char forwardedBytes[kNvapiSleepModeMaxBytes]{};
+    memcpy(forwardedBytes, params, structSize);
+    auto* forwarded = reinterpret_cast<NvapiSleepModePrefix*>(forwardedBytes);
+
+    const LONG requestedMode = NvapiModeFromSleepParams(*forwarded);
+    const uint32_t requestedUs = forwarded->minimumIntervalUs;
+    ReflexProbeReplay::NvapiRequest request{};
+    bool replayable = false;
+    if (eventKind == ReflexProbeProtocol::ReflexEventSettings && g_shared &&
+        structSize == sizeof(NvapiSleepModeV1) &&
+        forwarded->version == ReflexProbeReplay::kNvapiSleepModeVersion1) {
+        // Capture the same copied bytes that will be forwarded, before
+        // overrides or the driver can modify them.
+        NvapiSleepModeV1 original{};
+        memcpy(&original, forwardedBytes, sizeof(original));
+        replayable = ReflexProbeReplay::CaptureNvapiRequest(
+            original, reinterpret_cast<uintptr_t>(device), request);
+    }
+    const bool forceBoost = g_shared && ReadAcquire(&g_shared->forceBoostWhenOn) != 0;
+    const uint32_t effectiveUs = ApplyConfiguredOverride(requestedUs);
+    ReflexProbeReplay::ApplyNvapiOverrides(*forwarded, forceBoost, effectiveUs);
+    const LONG effectiveMode = NvapiModeFromSleepParams(*forwarded);
+
+    const int32_t result = real(device, forwarded);
+    LONG callSequence = 0;
+    replayable = replayable && result == 0;
+    if (eventKind == ReflexProbeProtocol::ReflexEventSettings && g_shared) {
+        callSequence = InterlockedIncrement(&g_shared->settingsCallSerial);
+        if (result == 0)
+            g_savedReflexRequest.PublishNvapi(static_cast<uint32_t>(callSequence),
+                request, replayable);
+    }
+    PublishSettingsEvent(ReflexProbeProtocol::ReflexBackendNativeNvapiD3D,
+        requestedMode, effectiveMode, requestedUs, effectiveUs,
+        static_cast<LONG>(result), eventKind, callSequence, replayable);
+
+    InterlockedExchange(&g_nativeNvapiCaptured, 1);
+    return result;
+}
+
 int32_t __cdecl HookNvapiD3DSetSleepMode(void* device, void* params)
 {
     PFunNvapiD3DSetSleepMode* real = g_realNvapiD3DSetSleepMode.load(std::memory_order_acquire);
@@ -955,38 +1010,18 @@ int32_t __cdecl HookNvapiD3DSetSleepMode(void* device, void* params)
         return -4; // NVAPI_API_NOT_INITIALIZED
 
     if (!params)
-        return real(device, params);
+        return ForwardUnknownNvapiSleepMode(real, device, params);
 
     const auto* requested = static_cast<const NvapiSleepModePrefix*>(params);
     const uint32_t structSize = requested->version & 0xffffu;
     if (structSize < sizeof(NvapiSleepModePrefix) || structSize > kNvapiSleepModeMaxBytes) {
         OutputDebugStringW(
             L"ReflexProbe64: NVAPI SetSleepMode structure size is outside the supported copy range; forwarding unchanged.\n");
-        return real(device, params);
+        return ForwardUnknownNvapiSleepMode(real, device, params);
     }
 
-    alignas(8) unsigned char forwardedBytes[kNvapiSleepModeMaxBytes]{};
-    memcpy(forwardedBytes, params, structSize);
-    auto* forwarded = reinterpret_cast<NvapiSleepModePrefix*>(forwardedBytes);
-
-    const LONG requestedMode = NvapiModeFromSleepParams(*requested);
-    if (g_shared &&
-        ReadAcquire(&g_shared->forceBoostWhenOn) != 0 &&
-        forwarded->lowLatencyMode && !forwarded->lowLatencyBoost) {
-        forwarded->lowLatencyBoost = 1;
-    }
-
-    const LONG effectiveMode = NvapiModeFromSleepParams(*forwarded);
-    const uint32_t effectiveUs = ApplyConfiguredOverride(requested->minimumIntervalUs);
-    forwarded->minimumIntervalUs = effectiveUs;
-
-    const int32_t result = real(device, forwarded);
-    PublishSettingsEvent(ReflexProbeProtocol::ReflexBackendNativeNvapiD3D,
-        requestedMode, effectiveMode, requested->minimumIntervalUs,
-        effectiveUs, static_cast<LONG>(result));
-
-    InterlockedExchange(&g_nativeNvapiCaptured, 1);
-    return result;
+    return ForwardNvapiSleepMode(real, device, params, structSize,
+        ReflexProbeProtocol::ReflexEventSettings);
 }
 
 int32_t __cdecl HookNvapiD3DSleep(void* device)
@@ -1044,8 +1079,6 @@ sl::Result HookReflexSleep(const sl::FrameToken& frame)
         static_cast<LONG>(result));
     return result;
 }
-
-ReflexProbeReplay::SavedRequest g_savedReflexRequest;
 
 bool SaveReflexRequest(const sl::ReflexOptions& options, uint32_t serial)
 {
@@ -1110,43 +1143,59 @@ sl::Result HookReflexSetOptions(const sl::ReflexOptions& options)
 }
 
 // Started by the controller for one Force Apply click; nothing waits or polls
-// for it. Repeats the game's own request through the current override policy.
-// slReflexSetOptions is documented as not thread safe: this deliberately calls
-// it beside the game's threads. The module reference prevents an unload during
-// the call, not a concurrent slShutdown.
+// for it. Neither native setter is serialized against the game's threads.
+// The module reference protects the function, not the device or slShutdown.
 DWORD WINAPI ForceApplyReflexThread(LPVOID argument)
 {
-    PFun_slReflexSetOptions* real = g_realReflexSetOptions.load(std::memory_order_acquire);
-    if (!real)
-        return ReflexProbeProtocol::ForceApplyNoRequest;
+    using namespace ReflexProbeProtocol;
+    const uint64_t packed = reinterpret_cast<uintptr_t>(argument);
+    const auto backend = static_cast<ReflexBackend>(packed >> 32);
+    const auto serial = static_cast<uint32_t>(packed);
+
+    PFun_slReflexSetOptions* modern = nullptr;
+    PFunNvapiD3DSetSleepMode* native = nullptr;
+    if (backend == ReflexBackendModernSetOptions)
+        modern = g_realReflexSetOptions.load(std::memory_order_acquire);
+    else if (backend == ReflexBackendNativeNvapiD3D)
+        native = g_realNvapiD3DSetSleepMode.load(std::memory_order_acquire);
+    if (!modern && !native)
+        return ForceApplyNoRequest;
 
     HMODULE module = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-            reinterpret_cast<LPCWSTR>(real), &module))
-        return ReflexProbeProtocol::ForceApplyModuleUnloaded;
+            modern ? reinterpret_cast<LPCWSTR>(modern) : reinterpret_cast<LPCWSTR>(native), &module))
+        return ForceApplyModuleUnloaded;
 
-    // Read the candidate after acquiring the module reference, as close to
-    // submission as possible. The argument is a scalar event serial, not
-    // a pointer to memory in either process.
-    const auto serial = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(argument));
-    ReflexProbeReplay::Request request{};
-    const auto read = g_savedReflexRequest.Read(serial, request);
-    if (read != ReflexProbeReplay::ReadResult::Ready) {
-        FreeLibrary(module);
-        return read == ReflexProbeReplay::ReadResult::Changed
-            ? ReflexProbeProtocol::ForceApplyRequestChanged
-            : ReflexProbeProtocol::ForceApplyNoRequest;
+    // Read the exact accepted game request after acquiring the module
+    // reference, as close to submission as possible. No pointer to a
+    // Controller allocation is passed to the game.
+    ReflexProbeReplay::ReadResult read;
+    if (modern) {
+        ReflexProbeReplay::Request request{};
+        read = g_savedReflexRequest.Read(serial, request);
+        if (read == ReflexProbeReplay::ReadResult::Ready) {
+            sl::ReflexOptions options{};
+            options.mode = static_cast<sl::ReflexMode>(request.mode);
+            options.frameLimitUs = request.frameLimitUs;
+            options.idThread = request.idThread;
+            options.virtualKey = request.virtualKey;
+            options.useMarkersToOptimize = request.useMarkersToOptimize;
+            ForwardReflexOptions(modern, options, ReflexEventForceApply);
+        }
+    } else {
+        ReflexProbeReplay::NvapiRequest request{};
+        read = g_savedReflexRequest.ReadNvapi(serial, request);
+        if (read == ReflexProbeReplay::ReadResult::Ready) {
+            const auto options = ReflexProbeReplay::ReconstructNvapiOptions(request);
+            ForwardNvapiSleepMode(native, reinterpret_cast<void*>(static_cast<uintptr_t>(request.device)),
+                &options, sizeof(options), ReflexEventForceApply);
+        }
     }
-    sl::ReflexOptions options{};
-    options.mode = static_cast<sl::ReflexMode>(request.mode);
-    options.frameLimitUs = request.frameLimitUs;
-    options.idThread = request.idThread;
-    options.virtualKey = request.virtualKey;
-    options.useMarkersToOptimize = request.useMarkersToOptimize;
-
-    ForwardReflexOptions(real, options, ReflexProbeProtocol::ReflexEventForceApply);
     FreeLibrary(module);
-    return ReflexProbeProtocol::ForceApplySubmitted;
+    if (read == ReflexProbeReplay::ReadResult::Ready)
+        return ForceApplySubmitted;
+    return read == ReflexProbeReplay::ReadResult::Changed
+        ? ForceApplyRequestChanged : ForceApplyNoRequest;
 }
 
 bool HookLegacySetFeatureConstants(uint32_t feature, const void* constants,
@@ -1320,8 +1369,6 @@ sl::Result HookGetFeatureFunction(sl::Feature feature, const char* functionName,
         function = reinterpret_cast<void*>(&HookReflexSetOptions);
         MarkWrapped(ReflexProbeProtocol::WrappedReflexSet);
         InterlockedExchange(&g_modernReflexCaptured, 1);
-        InterlockedExchange64(&g_shared->forceApplyReflexEntry,
-            reinterpret_cast<LONG64>(&ForceApplyReflexThread));
     } else if (IsReflexProbingEnabled() && strcmp(functionName, "slReflexSleep") == 0 &&
                g_shared->countReflexSleepCalls) {
         if (!BindOriginal(g_realReflexSleep, reinterpret_cast<PFun_slReflexSleep*>(function), &HookReflexSleep))
@@ -2120,6 +2167,10 @@ DWORD WINAPI WorkerThread(void*)
 {
     if (!ConnectSharedState())
         return 1;
+
+    if (IsReflexProbingEnabled())
+        InterlockedExchange64(&g_shared->forceApplyReflexEntry,
+            reinterpret_cast<LONG64>(&ForceApplyReflexThread));
 
     if (!IsReflexProbingEnabled() && !IsFgProbingEnabled() &&
         !IsPresentationProbingEnabled())

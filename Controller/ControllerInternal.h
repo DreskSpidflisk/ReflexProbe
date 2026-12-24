@@ -289,10 +289,11 @@ struct AppState {
     LONG currentEffectiveMode = 0;
     uint32_t currentEffectiveUs = 0;
 
-    // Force Apply: the game's last accepted modern Reflex request, compared
+    // Force Apply: the game's last accepted replayable Reflex request, compared
     // with the current policy and the last forwarded state on each poll.
     bool haveReflexRequest = false;
     uint32_t reflexRequestSequence = 0;
+    LONG reflexRequestBackend = ReflexProbeProtocol::ReflexBackendUnknown;
     LONG reflexRequestedMode = 0;
     uint32_t reflexRequestedUs = 0;
     LONG reflexActivation = 0; // mirrors the DLL's Keep Reflex On memory

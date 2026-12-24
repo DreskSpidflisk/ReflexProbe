@@ -130,8 +130,10 @@ const wchar_t* BackendCallName(LONG backend)
 // Distinguishes a call the probe made for Force Apply from a game call.
 const wchar_t* ReflexCallName(const CapturedReflexEvent& event)
 {
-    return event.kind == ReflexProbeProtocol::ReflexEventForceApply
-        ? L"Force Apply slReflexSetOptions" : BackendCallName(event.backend);
+    if (event.kind == ReflexProbeProtocol::ReflexEventForceApply)
+        return event.backend == ReflexProbeProtocol::ReflexBackendNativeNvapiD3D
+            ? L"Force Apply NvAPI_D3D_SetSleepMode" : L"Force Apply slReflexSetOptions";
+    return BackendCallName(event.backend);
 }
 
 const wchar_t* BackendSleepCallName(LONG backend)
@@ -347,6 +349,7 @@ void ResetForceApplyReflex()
     g_app.forceApplyThread = nullptr;
     g_app.haveReflexRequest = false;
     g_app.reflexRequestSequence = 0;
+    g_app.reflexRequestBackend = ReflexProbeProtocol::ReflexBackendUnknown;
     g_app.reflexActivation = 0;
     g_app.reflexPendingSince = 0;
     SetForceApplyReflexEnabled(false);
@@ -362,7 +365,8 @@ bool ReflexChangePending()
         return false;
 
     LONG mode = g_app.reflexRequestedMode;
-    if (mode == 0 && g_app.reflexActivation &&
+    if (g_app.reflexRequestBackend == ReflexProbeProtocol::ReflexBackendModernSetOptions &&
+        mode == 0 && g_app.reflexActivation &&
         (static_cast<uint32_t>(shared->fgPolicyBits) & ReflexProbeProtocol::FgKeepReflexOn))
         mode = g_app.reflexActivation;
     if (mode == 1 && shared->forceBoostWhenOn)
@@ -379,9 +383,11 @@ void StartForceApplyReflex()
 
     SetForceApplyReflexEnabled(false);
     g_app.reflexPendingSince = 0;
+    const uint64_t argument = (static_cast<uint64_t>(g_app.reflexRequestBackend) << 32) |
+        g_app.reflexRequestSequence;
     g_app.forceApplyThread = CreateRemoteThread(g_app.process, nullptr, 0,
         reinterpret_cast<LPTHREAD_START_ROUTINE>(g_app.shared->forceApplyReflexEntry),
-        reinterpret_cast<LPVOID>(static_cast<uintptr_t>(g_app.reflexRequestSequence)), 0, nullptr);
+        reinterpret_cast<LPVOID>(static_cast<uintptr_t>(argument)), 0, nullptr);
     if (!g_app.forceApplyThread) {
         wchar_t line[128]{};
         swprintf_s(line, L"Force Apply: CreateRemoteThread failed (%lu).", GetLastError());
@@ -444,7 +450,10 @@ void RememberReflexRequest(const CapturedReflexEvent& event)
             g_app.reflexActivation = 0;
         return;
     }
-    g_app.haveReflexRequest = modern && event.reflexReplayable != 0;
+    const bool native = event.backend == ReflexProbeProtocol::ReflexBackendNativeNvapiD3D;
+    g_app.haveReflexRequest = (modern || native) && event.reflexReplayable != 0;
+    g_app.reflexRequestBackend = g_app.haveReflexRequest ?
+        event.backend : ReflexProbeProtocol::ReflexBackendUnknown;
     g_app.reflexRequestSequence = g_app.haveReflexRequest ?
         static_cast<uint32_t>(event.sequence) : 0u;
     g_app.reflexRequestedMode = event.requestedMode;
@@ -1722,6 +1731,15 @@ void PollSharedState()
             captured.kind == ReflexProbeProtocol::SrEventSetOptions) {
             if (captured.kind == ReflexProbeProtocol::FgEventSetOptions)
                 UpdateCurrentFgState(captured);
+        }
+        if (captured.kind == ReflexProbeProtocol::ReflexEventReplayUnavailable) {
+            // An accepted unknown NVAPI request invalidates replay eligibility,
+            // but tells us nothing about the last forwarded mode or limit.
+            g_app.haveReflexRequest = false;
+            g_app.reflexRequestSequence = 0;
+            g_app.reflexRequestBackend = ReflexProbeProtocol::ReflexBackendUnknown;
+            processedSerial = serial;
+            continue;
         }
         if (captured.kind == ReflexProbeProtocol::ReflexEventSettings ||
             captured.kind == ReflexProbeProtocol::ReflexEventForceApply)

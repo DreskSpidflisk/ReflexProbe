@@ -20,7 +20,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-24.102-reflex-force-apply-bootstrap";
+constexpr wchar_t kBuildTag[] = L"2026-12-24.103-reflex-force-apply-nvapi";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -56,7 +56,8 @@ enum ReflexEventKind : LONG {
     PresentationEventPresent = 5,
     FgInputEvent = 6,
     SrEventSetOptions = 7,
-    ReflexEventForceApply = 8 // probe-originated slReflexSetOptions, not a game call
+    ReflexEventForceApply = 8, // probe-originated Reflex setter, not a game call
+    ReflexEventReplayUnavailable = 9 // accepted unknown request; no state fields
 };
 
 // Only POD values cross the shared-memory boundary. FG-specific fields are
@@ -257,8 +258,8 @@ struct SharedState {
     volatile LONG presentationTearingOverrideEnabled;
     volatile LONG presentationTearingOverrideOn;
 
-    // Thread entry inside the injected DLL, published once the modern Reflex
-    // setter is wrapped. The controller starts it only for a Force Apply click.
+    // Thread entry inside the injected DLL, published once when Reflex probing
+    // is enabled. Started only for a Force Apply click with a backend + serial.
     alignas(8) volatile LONG64 forceApplyReflexEntry;
     volatile LONG forceApplyReflexSerial; // separate from game setter calls
 
