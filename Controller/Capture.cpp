@@ -843,7 +843,7 @@ void UpdateCurrentFgState(const CapturedReflexEvent& event)
         return;
 
     wchar_t label[320]{};
-    swprintf_s(label, L"DLSS FG: %s | %uX | Menu detection: %s",
+    swprintf_s(label, L"DLSS FG: %s | %uX | Menu Detection: %s",
         FgModeName(fg.forwardedMode), fg.forwardedGeneratedFrames + 1,
         menuDetection ? L"On" : L"Off");
     if (SetWindowTextW(g_app.fgState, label)) {

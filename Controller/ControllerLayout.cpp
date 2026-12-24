@@ -420,7 +420,7 @@ void LayoutRuntimeState(const AppState& ui, int top, int width)
     const int reflexWidth = MeasurePlainLabelWidth(ui.currentState,
         L"Reflex: On + Boost | Limit: 1000000.000 FPS");
     const int fgWidth = MeasurePlainLabelWidth(ui.fgState,
-        L"DLSS FG: Dynamic | 6X | Menu detection: Off");
+        L"DLSS FG: Dynamic | 6X | Menu Detection: Off");
     const int presentWidth = MeasurePlainLabelWidth(ui.presentState,
         L"Present: SyncInterval 4 | Allow Tearing: Off");
     const int syntheticWidth = MeasurePlainLabelWidth(ui.syntheticState,
