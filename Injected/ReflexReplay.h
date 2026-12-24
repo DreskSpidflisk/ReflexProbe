@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 namespace ReflexProbeReplay {
 
@@ -42,10 +43,16 @@ static_assert(offsetof(NvapiSleepModeV1, useMinQueueTime) == 13);
 static_assert(offsetof(NvapiSleepModeV1, reserved) == 14);
 constexpr uint32_t kNvapiSleepModeVersion1 = (1u << 16) | sizeof(NvapiSleepModeV1);
 
+constexpr size_t kNvapiOpaqueWords =
+    (sizeof(NvapiSleepModePrefix::alignment) + sizeof(NvapiSleepModeV1::reserved)) / sizeof(uint32_t);
 struct NvapiRequest {
     uint32_t frameLimitUs = 0;
     uint32_t flags = 0;
     uint64_t device = 0; // borrowed identity, never an owning COM reference
+    // The 2 alignment bytes and 30 reserved bytes are opaque. GoW passes
+    // nonzero reserved bytes with a successful NVAPI result. Retain the
+    // exact bytes instead of assuming NVIDIA will always ignore them.
+    uint32_t opaque[kNvapiOpaqueWords]{};
 };
 
 inline bool CaptureNvapiRequest(const NvapiSleepModeV1& options,
@@ -55,13 +62,16 @@ inline bool CaptureNvapiRequest(const NvapiSleepModeV1& options,
         options.prefix.lowLatencyMode > 1 || options.prefix.lowLatencyBoost > 1 ||
         options.useMarkersToOptimize > 1 || options.useMinQueueTime > 1)
         return false;
-    for (uint8_t byte : options.reserved)
-        if (byte) return false;
-    request = {options.prefix.minimumIntervalUs,
+    request.frameLimitUs = options.prefix.minimumIntervalUs;
+    request.flags =
         static_cast<uint32_t>(options.prefix.lowLatencyMode) |
         (static_cast<uint32_t>(options.prefix.lowLatencyBoost) << 1) |
         (static_cast<uint32_t>(options.useMarkersToOptimize) << 2) |
-        (static_cast<uint32_t>(options.useMinQueueTime) << 3), device};
+        (static_cast<uint32_t>(options.useMinQueueTime) << 3);
+    request.device = device;
+    auto* bytes = reinterpret_cast<unsigned char*>(request.opaque);
+    std::memcpy(bytes, options.prefix.alignment, sizeof(options.prefix.alignment));
+    std::memcpy(bytes + sizeof(options.prefix.alignment), options.reserved, sizeof(options.reserved));
     return true;
 }
 
@@ -74,6 +84,9 @@ inline NvapiSleepModeV1 ReconstructNvapiOptions(const NvapiRequest& request)
     options.prefix.lowLatencyBoost = static_cast<uint8_t>((request.flags >> 1) & 1u);
     options.useMarkersToOptimize = static_cast<uint8_t>((request.flags >> 2) & 1u);
     options.useMinQueueTime = static_cast<uint8_t>((request.flags >> 3) & 1u);
+    const auto* bytes = reinterpret_cast<const unsigned char*>(request.opaque);
+    std::memcpy(options.prefix.alignment, bytes, sizeof(options.prefix.alignment));
+    std::memcpy(options.reserved, bytes + sizeof(options.prefix.alignment), sizeof(options.reserved));
     return options;
 }
 
@@ -90,7 +103,7 @@ inline void ApplyNvapiOverrides(NvapiSleepModePrefix& options,
 enum class ReadResult { Ready, NoRequest, Changed };
 
 // Use the existing native setter event serial as a unique publication tag.
-// Three (Streamline) or four (NVAPI) lock-free atomic words avoid a torn
+// Three (Streamline) or twelve (NVAPI) lock-free atomic words avoid a torn
 // read and a writer lock. Even if game threads interleave stores, the reader accepts
 // only words belonging to the exact same request observed by the Controller.
 // A mixed or superseded candidate is simply not replayed. No retries or
@@ -121,6 +134,8 @@ public:
         interval_.store(Tag(serial, request.frameLimitUs), std::memory_order_relaxed);
         thread_.store(Tag(serial, static_cast<uint32_t>(request.device)), std::memory_order_relaxed);
         deviceHigh_.store(Tag(serial, static_cast<uint32_t>(request.device >> 32)), std::memory_order_relaxed);
+        for (size_t i = 0; i < kNvapiOpaqueWords; ++i)
+            opaque_[i].store(Tag(serial, request.opaque[i]), std::memory_order_relaxed);
         flags_.store(Tag(serial, kNvapiFlag | request.flags), std::memory_order_release);
     }
 
@@ -162,8 +177,15 @@ public:
         const uint64_t interval = interval_.load(std::memory_order_relaxed);
         const uint64_t low = thread_.load(std::memory_order_relaxed);
         const uint64_t high = deviceHigh_.load(std::memory_order_relaxed);
-        if (Serial(interval) != serial || Serial(low) != serial ||
-            Serial(high) != serial || flags_.load(std::memory_order_acquire) != flags)
+        if (Serial(interval) != serial || Serial(low) != serial || Serial(high) != serial)
+            return ReadResult::Changed;
+        for (size_t i = 0; i < kNvapiOpaqueWords; ++i) {
+            const uint64_t word = opaque_[i].load(std::memory_order_relaxed);
+            if (Serial(word) != serial)
+                return ReadResult::Changed;
+            request.opaque[i] = static_cast<uint32_t>(word);
+        }
+        if (flags_.load(std::memory_order_acquire) != flags)
             return ReadResult::Changed;
         request.frameLimitUs = static_cast<uint32_t>(interval);
         request.flags = packed & 0xFu;
@@ -185,6 +207,9 @@ private:
         return static_cast<uint32_t>(word >> 32);
     }
     std::atomic<uint64_t> interval_{0}, thread_{0}, deviceHigh_{0}, flags_{0};
+    std::atomic<uint64_t> opaque_[kNvapiOpaqueWords]{};
+    static_assert(sizeof(NvapiRequest::opaque) ==
+        sizeof(NvapiSleepModePrefix::alignment) + sizeof(NvapiSleepModeV1::reserved));
 };
 
 } // namespace ReflexProbeReplay

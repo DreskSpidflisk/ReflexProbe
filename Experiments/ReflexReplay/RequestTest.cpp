@@ -29,13 +29,17 @@ bool Matches(const Replay::Request& a, const Replay::Request& b)
 
 Replay::NvapiRequest MakeNvapiRequest(uint32_t serial)
 {
-    return {serial ^ 0x12345678u, serial & 0xFu,
+    Replay::NvapiRequest request{serial ^ 0x12345678u, serial & 0xFu,
         (static_cast<uint64_t>(serial ^ 0xFEDCBA98u) << 32) | (serial ^ 0x76543210u)};
+    for (size_t i = 0; i < Replay::kNvapiOpaqueWords; ++i)
+        request.opaque[i] = serial ^ (0x87654321u * static_cast<uint32_t>(i + 1));
+    return request;
 }
 
 bool Matches(const Replay::NvapiRequest& a, const Replay::NvapiRequest& b)
 {
-    return a.frameLimitUs == b.frameLimitUs && a.flags == b.flags && a.device == b.device;
+    return a.frameLimitUs == b.frameLimitUs && a.flags == b.flags && a.device == b.device &&
+        std::memcmp(a.opaque, b.opaque, sizeof(a.opaque)) == 0;
 }
 
 void TestNvapiOptions()
@@ -46,22 +50,31 @@ void TestNvapiOptions()
         const Replay::NvapiRequest original{4166, flags, device};
         auto options = Replay::ReconstructNvapiOptions(original);
         Require(options.prefix.version == 0x1002Cu);
-        options.prefix.alignment[0] = 0xAB; // ABI padding, not a reserved flag
+        options.prefix.alignment[0] = 0xAB;
+        options.prefix.alignment[1] = 0xCD;
+        // GoW observed 0x003FFFC4. Use that nonzero-byte pattern without
+        // claiming to know the game's actual reserved-byte values.
+        for (uint32_t i = 0; i < sizeof(options.reserved); ++i)
+            if (0x003FFFC4u & (1u << i))
+                options.reserved[i] = static_cast<uint8_t>(0x80u + i);
         Replay::NvapiRequest captured{};
         Require(Replay::CaptureNvapiRequest(options, device, captured));
-        Require(Matches(original, captured));
+        Require(captured.frameLimitUs == original.frameLimitUs &&
+            captured.flags == flags && captured.device == device);
+        auto roundTrip = Replay::ReconstructNvapiOptions(captured);
+        Require(std::memcmp(&roundTrip, &options, sizeof(options)) == 0);
         for (bool forceBoost : {false, true}) {
             auto forwarded = Replay::ReconstructNvapiOptions(captured);
             Replay::ApplyNvapiOverrides(forwarded.prefix, forceBoost, 6338);
-            Replay::NvapiRequest effective{};
-            Require(Replay::CaptureNvapiRequest(forwarded, device, effective));
-            const uint32_t expected = forceBoost && (flags & 1u) ? flags | 2u : flags;
-            Require(Matches(effective, {6338, expected, device}));
+            auto expected = options;
+            expected.prefix.minimumIntervalUs = 6338;
+            if (forceBoost && (flags & 1u))
+                expected.prefix.lowLatencyBoost = 1;
+            Require(std::memcmp(&forwarded, &expected, sizeof(expected)) == 0);
             // Removing overrides replays the original, not the last effective request.
             auto restored = Replay::ReconstructNvapiOptions(captured);
             Replay::ApplyNvapiOverrides(restored.prefix, false, original.frameLimitUs);
-            Require(Replay::CaptureNvapiRequest(restored, device, effective));
-            Require(Matches(effective, original));
+            Require(std::memcmp(&restored, &options, sizeof(options)) == 0);
         }
     }
 
@@ -74,7 +87,9 @@ void TestNvapiOptions()
     Require(!Replay::CaptureNvapiRequest(options, device, request));
     options.prefix.version = Replay::kNvapiSleepModeVersion1;
     options.reserved[29] = 1;
-    Require(!Replay::CaptureNvapiRequest(options, device, request));
+    Require(Replay::CaptureNvapiRequest(options, device, request));
+    auto roundTrip = Replay::ReconstructNvapiOptions(request);
+    Require(std::memcmp(&roundTrip, &options, sizeof(options)) == 0);
     options.reserved[29] = 0;
     options.useMinQueueTime = 2;
     Require(!Replay::CaptureNvapiRequest(options, device, request));
@@ -108,24 +123,29 @@ void TestMixedPublication()
     Require(saved.ReadNvapi(3, native) == Replay::ReadResult::NoRequest);
     Require(saved.Read(2, modern) == Replay::ReadResult::Changed);
 
-    // Distinct backends contend for the same candidate. No reader may
-    // accept words from the wrong backend or a different device/serial.
+    // Two NVAPI writers can contend for the opaque fields, and modern
+    // Streamline can supersede either. Every accepted read must correspond
+    // to its serial, including the borrowed device and all opaque bytes.
     constexpr uint32_t first = 4, last = 200004;
     std::thread a([&] {
         for (uint32_t serial = first; serial < last; serial += 2)
             saved.PublishNvapi(serial, MakeNvapiRequest(serial), true);
     });
     std::thread b([&] {
-        for (uint32_t serial = first + 1; serial < last; serial += 2)
-            saved.Publish(serial, MakeRequest(serial), true);
+        for (uint32_t serial = first + 1; serial < last; serial += 2) {
+            if (serial & 2u)
+                saved.PublishNvapi(serial, MakeNvapiRequest(serial), true);
+            else
+                saved.Publish(serial, MakeRequest(serial), true);
+        }
     });
     for (uint32_t serial = first; serial < last; ++serial) {
         if (saved.ReadNvapi(serial, native) == Replay::ReadResult::Ready) {
-            Require((serial & 1u) == 0);
+            Require((serial & 3u) != 1u);
             Require(Matches(native, MakeNvapiRequest(serial)));
         }
         if (saved.Read(serial, modern) == Replay::ReadResult::Ready) {
-            Require((serial & 1u) != 0);
+            Require((serial & 3u) == 1u);
             Require(Matches(modern, MakeRequest(serial)));
         }
     }
