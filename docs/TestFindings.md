@@ -13,6 +13,27 @@ This document records the runtime observations, integration differences, and acq
 
 ## Cross-title results
 
+### Reflex Force Apply validation (December 23–24, 2026)
+
+Development IPC 34 / Remote v7 adds an explicit one-shot replay of supported
+modern Streamline and native NVAPI Reflex setter requests. The following
+are maintainer observations from the development builds before merge, not
+new tests on the released 1.3.0 binaries.
+
+| Title / backend | Observed Force Apply result |
+| --- | --- |
+| Death Stranding 2 / Streamline 2.11.1.0 | True main menu, Reflex only: initial 6338 us (157.778 FPS), then 5833 us (171.438 FPS) with result 0 on the explicit call; observed FPS changed from about 158 to 172 without a new game-originated setter. |
+| God of War (2018) / native NVAPI D3D | .105, driver module 32.0.16.1047: initial 6338 us; Force Apply changed it to 5833 us and then 16944 us (59.018 FPS), both result 0, without waiting for a game menu change. Maintainer confirmed operation and target exit code 0. |
+
+The maintainer subsequently confirmed the closeout checks: removing the
+limit override, independent Force Boost changes, Bootstrap Only logging,
+Remote action and access-dependent availability, and reset across target
+exit/relaunch. Replay is still experimental: a successful Streamline result
+is not proof of driver acceptance, and concurrent calls, device recreation
+and shutdown are not serialized. SL1 is not a Force Apply backend. The
+portable replay test establishes coherent request publication, not driver
+thread safety or a performance benchmark.
+
 ### Synthetic FG Inputs validation (December 11, 2026)
 
 The restored optional module was validated on Death Stranding 2 at .97 (protocol 31) and all four reference titles at .98 (protocol 32). The evidence below is drawn from the recorded [development validation](SyntheticFgIsolation.md#legacy-tags-98) and tester observations, not a new independent benchmark of the merged binaries. The ordinary FG Off override and Synthetic FG are distinct configurations; a previous failure of the former is not contradicted by success of the latter.
@@ -48,6 +69,20 @@ Examples:
 This is an empirically reconstructed operational rule, not a claim about unpublished NVIDIA driver source.
 
 The pattern above comes from an observed Reflex + VSync + G-SYNC configuration, especially at 240 Hz. **VSync On was a necessary condition in the original tests, not an effect implied by G-SYNC or Reflex alone.** This is **not** a claim that Vulkan lacks explicit Reflex limiting: DOOM: The Dark Ages demonstrates working explicit limits on Vulkan. Conversely, No Man's Sky demonstrates that accepted explicit settings do not always govern output.
+
+**December 23 — Death Stranding 2 focus observation:** With the game's original
+4166 us (240.038 FPS) Reflex interval restored and a 240 Hz display, the
+windowed main menu showed approximately 225 FPS when focused with the
+G-SYNC indicator present, and approximately 240 FPS after losing focus with
+the indicator absent. Enabling windowed/fullscreen G-SYNC did not prevent
+that particular focus-dependent transition; the indicator had also appeared
+in the focused window with the fullscreen-only setting. This is an empirical
+observation of the tested presentation/driver configuration, not a general
+rule about every window or G-SYNC mode. Separately, the maintainer has observed
+native FG output cease on loss of focus in tested titles. Keep the game focused
+when verifying generated output (use Remote on another device if needed);
+a successful FG SetOptions result or a displayed configured multiplier is
+not evidence that generated frames are currently being presented.
 
 ### Live DXGI VSync and presentation experiments (October 22–23, 2026)
 
@@ -177,6 +212,8 @@ Entering/leaving menus produced explicit `Off` / `On` SetOptions calls. Fullscre
 
 ### Death Stranding 2 (Steam / D3D12 / Decima)
 
+**December 23, 2026 — Reflex Force Apply (IPC 34):** The true main menu accepted a replay of the game's original Streamline request (4166 us, On + Boost). Changing the override from 6338 to 5833 us and pressing Force Apply changed the observed FPS from about 158 to 172; the explicit setter returned result 0. Removing the override and replaying restored 4166 us. See [cross-title Force Apply validation](#reflex-force-apply-validation-december-2324-2026) and [focus observations](#automatic-below-refresh-behavior).
+
 **December 11 — restored Synthetic FG Inputs (.97/.98, protocols 31/32):** .97 was validated on DS2; the .98 Steam Watch run used Always and FG Input Tracing enabled, with native inputs at 1280×720. Menu intervals reported Active, returning Ready with native operation. Startup unload/reload before native activation did not initiate intervention. The last forced-Off interval reported Suspended as the game began quitting, then FG unloaded. This is recorded validation, not proof of uninterrupted generation in every transition.
 
 **December 10, 2026 — .80 observation and .81 Synthetic FG Inputs validation (protocol 25).** Watch + Inject, local Streamline FG/Reflex 2.11.1.0, viewport 0, direct game IAT modern resolver. GetState reports maximum 6X and dynamic MFG support; native higher multipliers were subjectively stuttery in earlier play, not benchmarked here. Ordinary forced On retains FG in some scenes but not map/inventory and other menus.
@@ -251,6 +288,8 @@ Forwarding **5X** (`numFramesToGenerate=4`) and **6X** (`=5`) returned **`38` (`
 **Scope:** `38` identifies invalid Streamline state; it is not a universal instruction to turn FG off. Indiana Jones's explicitly reported maximum of three generated frames explains why a request for four or five is unsupported in this tested integration, while Dawnwalker's precise limit remains unmeasured. Both games used an NGX feature plugin reporting 2.14.0.0; that common version is diagnostic context, not proof that the plugin version by itself imposes this limit.
 
 ### God of War (2018) (GOG / D3D11 / Proprietary Engine)
+
+**December 23, 2026 — native NVAPI Force Apply:** Initial .103 replay eligibility rejected an otherwise accepted v1/44-byte request because the opaque reserved region was nonzero (reported mask `0x003FFFC4`). .105 (`2026-12-24.105-nvapi-force-apply-preserve-opaque`, IPC 34) preserved the alignment/reserved bytes instead of assuming they were zero. The game requested no explicit limit; the override was changed from 6338 to 5833 and then 16944 us via explicit `NvAPI_D3D_SetSleepMode` replays, both result 0. The maintainer confirmed success and the target exited with code 0. No claim of device-lifetime or driver-thread safety follows from this run.
 
 D3D11 + native NVAPI Reflex, independent of whether DLSS is enabled. Runtime-confirmed Off / On / On + Boost observation, with `NvAPI_D3D_SetSleepMode` called only when the menu setting changes. While Reflex was On, `NvAPI_D3D_Sleep` counts tracked approximately frame cadence; during the captured Reflex-Off interval the sleep count was **0**, yet the forced `minimumIntervalUs` limiter remained effective. This demonstrates that, in this shipped native-NVAPI integration on the tested driver, application-observed per-frame sleep calls are not required for the explicit limiter to remain active while low-latency mode is Off. Force Boost and `minimumIntervalUs` override both work.
 
@@ -604,3 +643,51 @@ ReflexProbe's direct `slDLSSGSetOptions` and optional `slDLSSGGetState` intercep
 Additional tests could investigate 5X/6X support limits, NVIDIA driver-profile interference, and genuine capabilities of legacy Streamline implementations. Native Vulkan `VK_NV_low_latency2` interception and SL1 Sleep counting are not currently implemented.
 
 The test set does not establish the underlying driver pacing mechanism for the Reflex-Off / zero-Sleep / working-limit cases, nor does it identify why No Man's Sky accepted a nonzero interval without following that limit. Those remain open observations rather than resolved explanations.
+
+#### Deferred FG Force Apply (December 24, 2026)
+
+No implementation is planned until a tested title demonstrates that its FG
+setter stops submitting while a live override remains unapplied. Known
+captures with counts show continuous `slDLSSGSetOptions` submission, even
+when requesting Off; the actual next game call already applies the override.
+Do not generalize that finding to untested integrations. DS2, Indiana Jones
+and Resident Evil Requiem were identified as continuous setters in the
+branch review. First establish a real need using ordinary State Changes
+counts and focused gameplay; additional input hooks are not required.
+
+If warranted, the preferred implementation is to reuse existing FG event
+publication rather than duplicate a full request on every setter call:
+
+- Preserve the latest accepted original request and exact SetOptions
+  viewport in the Controller, separately from the last-active Off-override
+  history. The existing scalar event contains most fields; assess whether
+  the actual error callback pointer, `bReserved15` and replay-eligibility
+  metadata can fit in the existing payload. Only known versions 1–5, the
+  expected structure type and no extension chain are initially replayable.
+  A callback pointer is borrowed, not evidence of extended lifetime.
+- On explicit click, publish the saved request in a dedicated shared slot
+  and launch one short-lived thread. Reject a stale/incoherent request or
+  ambiguous viewport; compare with the most recent observed native setter
+  serial. This is not synchronization against a call already in progress.
+  Do not reinterpret a GetState viewport or assume viewport 0 (see
+  [Integration Peculiarities](IntegrationPeculiarities.md)).
+- Reuse the current override policy calculation, including Off history,
+  without updating native activation history from the replay. Do not call
+  Synthetic FG's native `NotifySetOptions` observer from the replay thread;
+  a forced activation may therefore require a subsequent native call for
+  Synthetic FG to begin. Use separate explicit event accounting, and log
+  the result in Bootstrap Only as with Reflex.
+- Only offer the action when a meaningful change remains pending and no
+  native setter has arrived during the settling interval (initial proposal:
+  250 ms). A continuously rejected override must not keep the button lit.
+  The Controller owns readiness and Remote authorization; defer Remote
+  transport/UI changes until real local behavior is established.
+- Do not add locks, retries, Present interception, recurring workers or
+  mandatory GetState/Sleep wrappers. Minimize extra game-thread work by
+  reusing captured data and existing event publication. FG replay would
+  carry unresolved thread-safety, resource-lifetime and Present-interaction
+  risks, even when the setter returns success. Measure actual output while
+  focused rather than treating a successful setter as proof of generation.
+
+This is a deferred design sketch, not a specification of implemented behavior
+or a claim of measured zero overhead.
