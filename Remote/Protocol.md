@@ -1,4 +1,4 @@
-# ReflexProbe Remote protocol v6
+# ReflexProbe Remote protocol v7 (development)
 
 This is an independent versioned protocol, not the controller/DLL IPC
 protocol. Configuration edits are accepted only from approved read-write
@@ -35,7 +35,7 @@ The fixed 12-byte header is:
 | Offset | Size | Field |
 | --- | ---: | --- |
 | 0 | 4 | ASCII magic RPR1 |
-| 4 | 2 | Protocol version (6) |
+| 4 | 2 | Protocol version (7) |
 | 6 | 2 | Message type (see table below) |
 | 8 | 4 | Payload length in bytes, 1–4096 |
 
@@ -56,11 +56,14 @@ truncated frames, malformed UTF-8 and malformed snapshot fields.
 There is no client hello: the server sends the initial approved snapshot
 and the client checks its version before issuing any requests. The server
 checks the version of every inbound frame.
-Versions 1 through 6 are incompatible; rebuild both ends together.
+Versions 1 through 7 are incompatible; rebuild both ends together.
 The released v1.2.0 binaries use protocol v4. Version 6 appends one checkbox
 to the v5 snapshot checkbox array and adds independent FG status messages.
 Existing setting IDs are unchanged; FG Input Status is field ID 30.
-The Controller/DLL IPC independently advances from 32 to 33.
+The Controller/DLL IPC advanced from 32 to 33 for that release.
+Version 7 adds one Reflex Force Apply availability byte before access,
+and a fixed action as field ID 31. The development branch uses IPC 34;
+adding Remote Force Apply does not change the Controller/DLL IPC layout.
 
 ## Snapshot payload
 
@@ -105,12 +108,16 @@ Fields follow each other without padding, in the exact order below.
    and names are defined in Common/WrappedFunctions.h; bit positions match
    the existing controller/DLL inventory. Unknown bits remain visible as
    unnamed entries. No request is needed to display the inventory.
-9. u8 assigned connection access (1 Read-only, 2 Read-write). Other
+9. u8 Reflex Force Apply availability (0 disabled, 1 enabled). Other
+   values are invalid. This is the native Controller button state, not
+   peer authorization; read-only peers must not invoke the action.
+10. u8 assigned connection access (1 Read-only, 2 Read-write). Other
    values are invalid; pending peers do not receive snapshots. The
    permission is authoritative server state, not a client request.
    Changing only access produces a new snapshot for that peer.
    Version 3 added exactly one payload byte to v2. Versions 4 and 5 retain
    the entire v3 snapshot payload unchanged; v6 adds the status checkbox.
+   v7 inserts the Force Apply byte immediately before this final access byte.
 
 Availability reason codes: 0 = available, 1 = unavailable (configuration
 prerequisite), 2 = locked (acquisition lifecycle), 3–127 reserved for future
@@ -135,8 +142,9 @@ included in the configuration snapshot. This is not a native C++ structure or a 
 The shared schema in Common/RemoteSettings.h encodes one explicit edit
 at a time. Field IDs are the stable Common/ControlDescriptions.h IDs,
 not positions in the client layout. The hotkey field and radio
-continuations are not requestable. No target or acquisition actions,
-arbitrary strings, or general command messages are defined.
+continuations are not requestable. Reflex Force Apply is the sole fixed
+action that can invoke an API in the current target. Target selection,
+acquisition, arbitrary strings and general command messages remain excluded.
 
 A type 2 payload begins with a nonzero u32 request ID and a u8 field
 ID. A scalar value follows as a u32 (payload length 9):
@@ -149,6 +157,7 @@ ID. A scalar value follows as a u32 (payload length 9):
 - FG Off mode: 0 = After Success, 1 = Always.
 - Sync interval: 0–4.
 - Capture mode: 0 = State Changes, 1 = Raw Debug, 2 = Bootstrap Only.
+- Reflex Force Apply (field 31): 1 = press; all other values invalid.
 
 For FPS (field 29), the remaining payload is 1–63 ASCII bytes, a
 nonnegative decimal spelling (optional leading + and decimal exponent).
@@ -160,6 +169,16 @@ Type 3 has a fixed five-byte payload: the same u32 request ID, then
 a u8 outcome: 0 Accepted, 1 Unchanged, 2 Denied, 3 Unavailable,
 4 Locked, 5 InvalidValue, 6 Failed. The result reports a controller
 decision, never a guarantee of effective game-side state.
+
+For Reflex Force Apply, Accepted means the Controller created the existing
+one-shot target thread, not that the API or driver accepted the call.
+Failed means thread creation failed; Unchanged means no change remains
+pending; Unavailable means there is no eligible target/request/entry;
+Locked means the thread is already running, the button has not settled,
+or the ordinary local UI edit lock applies. Read-only peers receive Denied.
+The Controller rechecks eligibility at execution, regardless of the
+client's snapshot. API results and subsequent status are reported through
+the existing log and operational labels, not a new network message.
 
 Current peer access and control availability are checked at execution
 time, dynamic values are validated and existing native setting commit

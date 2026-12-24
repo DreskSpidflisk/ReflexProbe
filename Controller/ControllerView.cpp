@@ -154,6 +154,7 @@ ControllerView ReadControllerView()
     ReadText(g_app.syntheticState, view.syntheticLabel);
     ReadText(g_app.wrappedInventory, view.wrappedLabel);
     view.wrappedFunctionBits = static_cast<uint32_t>(g_app.wrappedFunctionBits);
+    view.forceApplyReflexAvailable = g_app.forceApplyReflex && IsWindowEnabled(g_app.forceApplyReflex);
     return view;
 }
 

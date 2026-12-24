@@ -424,7 +424,8 @@ bool SetCaptureMode(CaptureMode mode, bool showError = true);
 // Controller-thread capture operations; keep display controls synchronized.
 bool SetFgDetailedDiagnostics(bool detailed);
 void ResetCurrentEffectiveState();
-void StartForceApplyReflex();
+enum class ForceApplyStartResult { Started, Unchanged, Unavailable, Locked, Failed };
+ForceApplyStartResult StartForceApplyReflex();
 void ResetForceApplyReflex();
 void UpdateWrappedInventoryLabel();
 void UpdateSyntheticStatusLabel();

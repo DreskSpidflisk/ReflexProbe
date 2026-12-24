@@ -32,7 +32,8 @@ constexpr Ui::Field HeadingField(const Ui::Group& group)
 }
 constexpr bool PanelRow(const Ui::Group& group, Ui::Field field)
 {
-    return DisplayField(field) && field != HeadingField(group);
+    return DisplayField(field) && field != HeadingField(group) &&
+        Ui::Kind(field) != Ui::ControlKind::Action;
 }
 constexpr size_t RowCount(size_t panel)
 {

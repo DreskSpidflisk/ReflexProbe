@@ -18,12 +18,14 @@
 ## Remote companion boundary
 
 Remote provides a separate controller-side observation and configuration
-transport with a native FLTK client. Remote protocol v6 is independent of
-controller/DLL IPC v33. The controller remains authoritative: read-write
+transport with a native FLTK client. Development Remote protocol v7 is independent of
+controller/DLL IPC v34. The controller remains authoritative: read-write
 requests use existing local setting commit paths, and the last accepted edit
 wins. Configuration availability, acquisition locks and game-side policy
 application semantics remain unchanged; target selection and acquisition
-remain local.
+remain local. The exception is the fixed Reflex Force Apply action,
+which reuses Controller eligibility and the existing one-shot target
+thread. It is available only to approved read-write peers.
 
 Remote is compiled in by default, explicitly enabled by Start Listening,
 and can be excluded with `ReflexProbeRemote=false`. It reuses the controller's
@@ -34,7 +36,7 @@ Live text is converted once into a bounded shared queue only when a
 peer subscribes; per-peer cursors prevent slow consumers from blocking
 the controller. The client consumes live text in its existing poll,
 with a connection-scoped opt-in and a separate bounded FLTK log buffer.
-Release v1.2.0 uses Remote v4; v6 requires matching
+Release v1.2.0 uses Remote v4 and v1.3.0 uses v6; v7 requires matching
 controller/client builds. See [Remote development](../Remote/Development.md) for resource
 constraints, validation history and outstanding work, and
 [Remote protocol](../Remote/Protocol.md) for the wire contract.

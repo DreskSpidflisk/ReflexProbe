@@ -56,7 +56,9 @@ Remote protocol v4 is incompatible.
 
 See [Remote build and usage](Remote/README.md),
 [engineering constraints and validation](Remote/Development.md), and
-[remote protocol v6](Remote/Protocol.md).
+[remote protocol](Remote/Protocol.md). The experimental Force Apply branch
+uses Remote v7 and Controller/DLL IPC 34; it is not wire-compatible with
+the v1.3.0 release.
 
 ## Why ReflexProbe exists
 
@@ -114,7 +116,7 @@ Hotkeys remain temporarily disabled and hidden. Their existing implementation is
 | **Reflex observation** | Original and forwarded **Off / On / On + Boost** settings through modern Streamline, legacy Streamline 1.x, and native NVAPI D3D. |
 | **Frame-limit override** | Checked by default. Select a refresh-rate preset or **Custom** FPS via `frameLimitUs` or NVAPI `minimumIntervalUs`; custom **0** forces no explicit interval. The configured limit can remain effective even when Reflex Low Latency is Off. |
 | **Force Boost** | Checked by default. Forward ordinary **On** as **On + Boost**; preserve Off and already-Boosted requests. |
-| **Force Apply** | For games that send Reflex settings only when their own menu changes. The button beside **Enable Reflex Probing** becomes available after a 250 ms unapplied change to the frame-limit or Force Boost policy, provided a replayable native request was observed. It repeats that request once with the current overrides from a short-lived thread; no thread exists otherwise. Modern `slReflexSetOptions` version 1 (no extension structures) and native `NvAPI_D3D_SetSleepMode` version 1 (44 bytes, recognized flags; original alignment and reserved bytes preserved verbatim). Streamline 1.x is not supported for Force Apply. If the saved request changed or could not be copied coherently, nothing is sent. Native calls never wait for the replay. Experimental: Streamline documents its setter as not thread safe; NVAPI setter thread safety is unverified. Overlapping calls, device recreation and shutdown are not serialized. The borrowed NVAPI device pointer is not retained with a COM reference. The result is logged even in Bootstrap Only. Streamline success does not prove driver acceptance; verify actual frame rate for both backends. Not shown in the Remote client. |
+| **Force Apply** | For games that send Reflex settings only when their own menu changes. The button beside **Enable Reflex Probing** becomes available after a 250 ms unapplied change to the frame-limit or Force Boost policy, provided a replayable native request was observed. It repeats that request once with the current overrides from a short-lived thread; no thread exists otherwise. Modern `slReflexSetOptions` version 1 (no extension structures) and native `NvAPI_D3D_SetSleepMode` version 1 (44 bytes, recognized flags; original alignment and reserved bytes preserved verbatim). Streamline 1.x is not supported for Force Apply. If the saved request changed or could not be copied coherently, nothing is sent. Native calls never wait for the replay. Experimental: Streamline documents its setter as not thread safe; NVAPI setter thread safety is unverified. Overlapping calls, device recreation and shutdown are not serialized. The borrowed NVAPI device pointer is not retained with a COM reference. The result is logged even in Bootstrap Only. Streamline success does not prove driver acceptance; verify actual frame rate for both backends. Also available in Remote for read-write peers; the Controller supplies the button availability and rechecks it when pressed. |
 | **Reflex Sleep counting** | Optional acquisition-time wrapping of supported Streamline/NVAPI Sleep calls; **not implemented for Streamline 1.x**. |
 | **Reflex status label** | Displays the last successfully forwarded mode and frame limit. Editing an override does not update the label until a settings call succeeds. |
 
@@ -183,8 +185,8 @@ are correlated with explicit frames when possible and frame token acquisition
 is process-wide. No automatic inference of HUD correctness, latency, GPU
 resource validity or generated output is made. Leave the checkbox unchecked
 to avoid diagnostic bookkeeping. See [state contract](docs/FgInputStatus.md).
-Controller, injected DLL and Remote must match the existing IPC 33 / Remote v6
-contracts; this graphical addition does not advance either protocol.
+Controller, injected DLL and Remote must be matching builds. The v1.3.0
+release uses IPC 33 / Remote v6; this experimental branch uses IPC 34 / Remote v7.
 
 ### Experimental DXGI Presentation probing
 

@@ -79,6 +79,7 @@ struct ControllerView {
     wchar_t syntheticLabel[160]{};
     wchar_t wrappedLabel[160]{};
     uint32_t wrappedFunctionBits = 0;
+    bool forceApplyReflexAvailable = false;
 };
 
 // Call only on the controller thread, after the controls are initialized.

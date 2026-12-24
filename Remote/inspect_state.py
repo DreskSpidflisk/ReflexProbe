@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Development-only, read-only RPR v6 client. Python standard library only."""
+"""Development-only, read-only RPR v7 client. Python standard library only."""
 import argparse
 import json
 import socket
@@ -8,7 +8,7 @@ import sys
 import time
 
 PORT = 52191
-VERSION = 6
+VERSION = 7
 HEADER = struct.Struct('<4sHHI')
 MAX_PAYLOAD = 4096
 HEARTBEAT_SECONDS = 20
@@ -135,6 +135,10 @@ def decode_snapshot(payload):
         if '\x00' in state[name]:
             raise ProtocolError('Embedded NUL in text')
     state['wrappedFunctionBits'] = number(4)
+    force_apply = number(1)
+    if force_apply not in (0, 1):
+        raise ProtocolError('Invalid Force Apply availability')
+    state['forceApplyReflexAvailable'] = bool(force_apply)
     access = number(1)
     if access not in (1, 2):
         raise ProtocolError('Invalid access')
@@ -207,10 +211,12 @@ def self_test():
     for value in text:
         encoded = value.encode('utf-8')
         payload += struct.pack('<H', len(encoded)) + encoded
-    payload += struct.pack('<IB', 0x20000001, 1)
+    payload += struct.pack('<IBB', 0x20000001, 1, 1)
     expected = decode_snapshot(payload)
     assert expected['acquisition'] == 'Active'
     assert expected['access'] == 'read-only'
+    assert expected['forceApplyReflexAvailable']
+    assert not decode_snapshot(payload[:-2] + b'\x00' + payload[-1:])['forceApplyReflexAvailable']
     assert decode_snapshot(payload[:-1] + b'\x02')['access'] == 'read-write'
     assert expected['reflexProbing'] == {'checked': True, 'available': True,
                                          'availability': 'available', 'availabilityCode': 0}
@@ -223,7 +229,7 @@ def self_test():
     assert expected['wrappedFunctionBits'] == 0x20000001
     assert expected['refreshChoices'] == [0, 165]
     assert expected['reflexLabel'] == text[1]
-    for bad in (payload[:-1], payload + b'\x00', b'\x03' + payload[1:], payload[:-1] + b'\x00', payload[:-1] + b'\x03'):
+    for bad in (payload[:-2] + b'\x02' + payload[-1:], payload[:-1], payload + b'\x00', b'\x03' + payload[1:], payload[:-1] + b'\x00', payload[:-1] + b'\x03'):
         try:
             decode_snapshot(bad)
         except ProtocolError:
@@ -249,6 +255,8 @@ def self_test():
                 HEADER.pack(b'RPR1', 2, 1, len(payload)),
                 HEADER.pack(b'RPR1', 3, 1, len(payload)),
                 HEADER.pack(b'RPR1', 4, 1, len(payload)),
+                HEADER.pack(b'RPR1', 5, 1, len(payload)),
+                HEADER.pack(b'RPR1', 6, 1, len(payload)),
                 HEADER.pack(b'RPR1', VERSION, 1, MAX_PAYLOAD + 1)):
         try:
             read_frame(Fragmented(bad))
@@ -309,7 +317,7 @@ def self_test():
             pass
         else:
             raise AssertionError('Unexpected FG status accepted')
-    print('RPR v6 decoder self-test passed.')
+    print('RPR v7 decoder self-test passed.')
 
 
 def main():

@@ -59,7 +59,10 @@ inline SettingView ViewSetting(const Snapshot& snapshot, Ui::Field field,
     // Keep all values blank/unchecked until the first snapshot arrives.
     if (!haveSnapshot || !Ui::IsDisplayedField(field)) return view;
     const auto index = Ui::Index(field);
-    if (const auto* pair = Ui::FindRadio(field)) {
+    if (field == Ui::Field::ForceApplyReflex) {
+        view.availability = snapshot.forceApplyReflexAvailable
+            ? Wire::Availability::Available : Wire::Availability::Unavailable;
+    } else if (const auto* pair = Ui::FindRadio(field)) {
         const auto& off = snapshot.checks[Ui::Index(pair->off)];
         const auto& on = snapshot.checks[Ui::Index(pair->on)];
         view.availability = Wire::CombineAvailability(off.availability, on.availability);
@@ -87,7 +90,8 @@ inline SettingView ViewSetting(const Snapshot& snapshot, Ui::Field field,
 }
 inline std::string SettingCaption(Ui::Field field, const SettingView& view, bool haveSnapshot)
 {
-    return Presentation::RowName(field) + (haveSnapshot ? Wire::AvailabilitySuffix(view.availability) : "");
+    return Presentation::RowName(field) +
+        (haveSnapshot && Ui::Kind(field) != Ui::ControlKind::Action ? Wire::AvailabilitySuffix(view.availability) : "");
 }
 inline bool CanEditSetting(const Snapshot& snapshot, const SettingView& view,
     bool connected, bool pending)

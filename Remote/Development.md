@@ -1,6 +1,14 @@
 # ReflexProbe Remote — engineering checkpoint
 
-**Current development checkpoint: v6 FG input state (source review only); v5 log transport and UI maintainer accepted**
+**Current development checkpoint: v7 Reflex Force Apply (experimental branch)**
+
+Remote reuses the Controller's readiness and existing start path. One
+snapshot byte and fixed action field 31 extend the existing transport;
+there is no extra game-side hook, timer or worker. Only approved read-write
+peers may request the action. The Reflex heading hosts the button, with
+font-measured minimum width and initial screen-fitted height as minimum.
+The four portable C++ tests and Python inspector self-test pass; MSVC,
+native FLTK layout and live peer/target testing remain to be performed.
 
 The December 18 transport branch preserves the v4 configuration schema and
 adds heartbeat, bounded mixed-frame transport and explicitly subscribed

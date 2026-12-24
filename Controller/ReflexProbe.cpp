@@ -72,6 +72,7 @@ constexpr int kSettingControlIds[] = {
     IDC_CAPTURE_MODE,
     IDC_OVERRIDE_FPS,
     IDC_FG_INPUT_STATUS,
+    IDC_FORCE_APPLY_REFLEX,
 };
 static_assert(_countof(kSettingControlIds) == Ui::FieldCount);
 
@@ -728,6 +729,16 @@ ReflexProbeRemoteProtocol::SettingOutcome ApplyRemoteSetting(
     if (!g_app.window || !IsWindowEnabled(g_app.window) || LocalChoiceOpen())
         return Outcome::Locked;
     const auto field = request.field;
+    if (field == F::ForceApplyReflex) {
+        switch (StartForceApplyReflex()) {
+        case ForceApplyStartResult::Started: return Outcome::Accepted;
+        case ForceApplyStartResult::Unchanged: return Outcome::Unchanged;
+        case ForceApplyStartResult::Unavailable: return Outcome::Unavailable;
+        case ForceApplyStartResult::Locked: return Outcome::Locked;
+        case ForceApplyStartResult::Failed: return Outcome::Failed;
+        }
+        return Outcome::Failed;
+    }
     auto available = SettingAvailability(field);
     if (available != Outcome::Accepted) return available;
     HWND control = SettingControl(field);
@@ -2203,8 +2214,6 @@ bool HandleControllerNavigation(HWND window, const MSG& message)
 #endif
     // The native controller is stacked; the client is column-major.
     // Within each group both use exactly the same explicit field order.
-    // Force Apply is only enabled while the probing headings are locked.
-    add(g_app.forceApplyReflex);
     const size_t nativeGroups[] = {0, 3, 1};
     for (size_t index : nativeGroups) {
         const auto& group = Ui::Groups[index];

@@ -42,6 +42,14 @@ int main()
     Require(!W::EncodeSettingRequest({9, F::Fps, 0, std::string_view("1\0", 2)}, frame));
     Require(!W::EncodeSettingRequest({0, F::ReflexLimit, 1, {}}, frame));
     Require(!W::EncodeSettingRequest({1, F::ReflexLimit, 2, {}}, frame));
+    Require(Ui::Index(F::ForceApplyReflex) == 31);
+    Require(W::EncodeSettingRequest({1, F::ForceApplyReflex, 1, {}}, frame));
+    for (uint8_t invalid : {uint8_t(0), uint8_t(2)}) {
+        auto malformed = frame; malformed.bytes[17] = invalid;
+        Require(!W::DecodeSettingRequest(malformed.bytes.data(), malformed.size, out));
+    }
+    Require(!W::EncodeSettingRequest({1, F::ForceApplyReflex, 0, {}}, frame));
+    Require(!W::EncodeSettingRequest({1, F::ForceApplyReflex, 2, {}}, frame));
     Require(!W::EncodeSettingRequest({1, F::Hotkeys, 1, {}}, frame));
     Require(!W::EncodeSettingRequest({1, F::MenuOn, 1, {}}, frame));
     Require(!W::EncodeSettingRequest({1, F::Multiplier, 1, {}}, frame));

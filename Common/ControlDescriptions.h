@@ -12,7 +12,7 @@ inline constexpr auto ReflexProbing = RPR_CAPTION("Enable Reflex Probing");
 inline constexpr auto ReflexLimit = RPR_CAPTION("Override Reflex Frame Limit");
 inline constexpr auto ForceBoost = RPR_CAPTION("Force Boost When Reflex On");
 inline constexpr auto CountSleep = RPR_CAPTION("Count Reflex Sleep Calls");
-inline constexpr auto ForceApply = RPR_CAPTION("Force Apply"); // native controller only
+inline constexpr auto ForceApply = RPR_CAPTION("Force Apply");
 inline constexpr auto FgProbing = RPR_CAPTION("Enable DLSS Frame Generation Probing");
 inline constexpr auto ForceAuto = RPR_CAPTION("Force Auto to On");
 inline constexpr auto MultiplierOverride = RPR_CAPTION("Override FG Multiplier");
@@ -82,7 +82,8 @@ enum class Field : std::size_t {
     CaptureMode = 28,
     Fps = 29,
     InputStatus = 30,
-    Count = 31
+    ForceApplyReflex = 31,
+    Count = 32
 };
 inline constexpr std::size_t LegacyCheckCount = 24, CheckCount = 25, ChoiceCount = 5;
 inline constexpr std::size_t FieldCount = static_cast<std::size_t>(Field::Count);
@@ -122,6 +123,7 @@ inline constexpr Description Descriptions[] = {
     { CaptureMode, false, false },
     { Fps, false, true },
     { InputStatus, false, false },
+    { ForceApply, false, false },
 };
 constexpr const Description& Describe(Field field) { return Descriptions[Index(field)]; }
 
@@ -144,7 +146,7 @@ constexpr const RadioPair* FindRadio(Field field)
     return nullptr;
 }
 
-enum class ControlKind { Invalid, Hidden, Checkbox, Choice, Numeric, Radio, RadioContinuation };
+enum class ControlKind { Invalid, Hidden, Checkbox, Choice, Numeric, Radio, RadioContinuation, Action };
 
 constexpr ControlKind Kind(Field field)
 {
@@ -153,6 +155,7 @@ constexpr ControlKind Kind(Field field)
     if (const auto* pair = FindRadio(field))
         return field == pair->off ? ControlKind::Radio : ControlKind::RadioContinuation;
     if (field == Field::Fps) return ControlKind::Numeric;
+    if (field == Field::ForceApplyReflex) return ControlKind::Action;
     return Index(field) < LegacyCheckCount || field == Field::InputStatus
         ? ControlKind::Checkbox : ControlKind::Choice;
 }
@@ -185,7 +188,7 @@ constexpr bool ValidControlKinds()
 static_assert(ValidControlKinds(), "Logical controls must match stable field descriptions");
 
 inline constexpr Field ReflexFields[] = {
-    Field::ReflexProbing, Field::ReflexLimit, Field::Refresh, Field::Fps, Field::ForceBoost, Field::CountSleep
+    Field::ReflexProbing, Field::ForceApplyReflex, Field::ReflexLimit, Field::Refresh, Field::Fps, Field::ForceBoost, Field::CountSleep
 };
 
 inline constexpr Field PresentationFields[] = {

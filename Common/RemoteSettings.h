@@ -9,7 +9,8 @@ namespace ReflexProbeRemoteProtocol {
 namespace Ui = ReflexProbeUi;
 
 // A closed, typed configuration schema. No native handles, generic
-// commands, or target acquisition operations are represented here.
+// commands, or target acquisition operations are represented here. The
+// only action is the fixed, Controller-authorized Reflex Force Apply.
 constexpr size_t kMaxFpsText = 63;
 constexpr size_t kSettingPrefix = 5; // u32 request ID, u8 field
 constexpr size_t kMaxSettingFrame = kHeaderBytes + kSettingPrefix + kMaxFpsText;
@@ -65,6 +66,7 @@ constexpr bool ValidScalar(Ui::Field field, uint32_t value)
     if (kind == Ui::ControlKind::Checkbox || kind == Ui::ControlKind::Radio)
         return value <= 1;
     switch (field) {
+    case Ui::Field::ForceApplyReflex: return value == 1;
     case Ui::Field::Refresh: return true; // actual Hz; membership checked by controller
     case Ui::Field::Multiplier: return value >= 2 && value <= 6;
     case Ui::Field::FgOffMode: return value < 2;

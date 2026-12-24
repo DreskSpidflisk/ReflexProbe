@@ -378,10 +378,17 @@ bool ReflexChangePending()
     return mode != g_app.currentEffectiveMode || frameLimitUs != g_app.currentEffectiveUs;
 }
 
-void StartForceApplyReflex()
+ForceApplyStartResult StartForceApplyReflex()
 {
-    if (!g_app.process || !g_app.shared || g_app.forceApplyThread || !ReflexChangePending())
-        return;
+    using R = ForceApplyStartResult;
+    if (!g_app.process || !g_app.shared || !g_app.haveReflexRequest ||
+        !g_app.reflexRequestSequence || !g_app.shared->forceApplyReflexEntry)
+        return R::Unavailable;
+    if (g_app.forceApplyThread) return R::Locked;
+    if (!ReflexChangePending()) return R::Unchanged;
+    // Both the local and remote action honor the same settling delay.
+    if (!g_app.forceApplyReflex || !IsWindowEnabled(g_app.forceApplyReflex))
+        return R::Locked;
 
     SetForceApplyReflexEnabled(false);
     g_app.reflexPendingSince = 0;
@@ -394,7 +401,9 @@ void StartForceApplyReflex()
         wchar_t line[128]{};
         swprintf_s(line, L"Force Apply: CreateRemoteThread failed (%lu).", GetLastError());
         AppendStatusLine(line);
+        return R::Failed;
     }
+    return R::Started;
 }
 
 // Call before draining events: once the thread has exited, its event is

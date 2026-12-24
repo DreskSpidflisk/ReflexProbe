@@ -2,8 +2,9 @@
 
 ReflexProbe Remote (RPR) is the optional native companion to the Windows
 ReflexProbe controller. It implements observation and authorized configuration
-control using independent Remote protocol v6 in v1.3.0.
-Release v1.2.0 uses v4; update Controller, injected DLL and Remote together for v6 / IPC 33.
+control using an independent Remote protocol. Release v1.2.0 uses v4;
+v1.3.0 uses v6 / IPC 33. This experimental branch uses v7 / IPC 34;
+update the Controller, injected DLL and Remote together.
 
 The Windows controller and native Linux FLTK client have been built and
 tested together by the maintainer, including extended gameplay and live
@@ -31,6 +32,9 @@ Current capabilities:
   demote or disconnect each in Remote Management.
 - Edit available settings with read-write permission; changes use existing
   controller commit paths and synchronize to peers.
+- Press Reflex **Force Apply** when the Controller reports it ready
+  (read-write only). This invokes the same experimental one-shot action
+  as the local button, not a persistent setting.
 - View newly emitted controller log text in the client's Log tab, with
   local history, text selection, zoom, Word Wrap, Follow and Clear.
 
@@ -41,7 +45,7 @@ exchange a periodic heartbeat. Live log transport is available to an
 explicitly subscribing client; open the Log tab to opt in. FG Inputs has a
 separate subscription activated when its tab is first opened. Cryptographic
 authentication, encryption and automatic reconnection remain unimplemented. See [development architecture and validation](Development.md)
-and [binary protocol v6](Protocol.md).
+and [binary protocol v7](Protocol.md).
 
 ## Controller build
 
@@ -398,7 +402,7 @@ Exclusive radio pairs use a single Off/On dropdown.
 A missing prerequisite or acquisition lock disables the corresponding
 widget, with `[unavailable]` or `[locked]` on its caption. Unknown
 reasons are non-editable. A read-only or disconnected client cannot edit
-any control. Changes are submitted individually, without an Apply
+any control. Changes are submitted individually, without a general Apply
 button. At most one request is outstanding, with controls temporarily
 disabled until the result arrives. The client displays confirmed state
 rather than assuming an edit succeeded. Rejected changes show brief
@@ -408,6 +412,14 @@ wins, including edits from other peers or the local controller. Native
 modal dialogs or open configuration dropdowns can temporarily reject edits.
 An accepted configuration is not necessarily effective in the game until
 the relevant game-side call occurs.
+
+The Reflex heading's **Force Apply** button mirrors Controller readiness
+and is disabled before connection, for read-only peers, while a transaction
+is pending, or when the Controller cannot replay a pending change.
+It works with supported modern Streamline and native NVAPI requests;
+it does not enable Reflex probing or wrap additional functions.
+Accepted means the thread was started; observe the operational labels
+and log for the outcome. There is no FG Force Apply action yet.
 
 For Custom FPS, typing preserves a local draft; Enter or focus loss
 submits once, and Escape discards it. Incoming snapshots update the
@@ -429,7 +441,9 @@ is reported as "Connection rejected or closed"; no specific rejection
 reason is inferred. Operational telemetry is not highlighted. Drag the horizontal splitter
 to adjust operational height within its limits. Each configuration panel
 scrolls independently when necessary. Window sizing uses font metrics
-and visible row counts, with ordinary text alignment retained.
+and visible row counts, with ordinary text alignment retained. The initial
+screen-fitted height is the minimum; the window can still be made taller.
+The minimum width also accommodates the Reflex heading and action.
 
 ### Live log
 

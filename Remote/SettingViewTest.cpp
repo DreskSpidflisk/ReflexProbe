@@ -66,6 +66,24 @@ int main()
     snapshot.checks[Ui::CheckIndex(F::InputStatus)] = {true, W::Availability::Available};
     view = Rpr::ViewSetting(snapshot, F::InputStatus, {});
     Require(view.selected == 1 && Rpr::CanEditSetting(snapshot, view, true, false));
+    view = Rpr::ViewSetting(snapshot, F::ForceApplyReflex, {});
+    Require(!Rpr::CanEditSetting(snapshot, view, true, false));
+    snapshot.forceApplyReflexAvailable = true;
+    view = Rpr::ViewSetting(snapshot, F::ForceApplyReflex, {});
+    Require(view.text.empty() && view.selected == -1);
+    Require(Rpr::SettingCaption(F::ForceApplyReflex, view, true) == "Force Apply");
+    Require(Rpr::CanEditSetting(snapshot, view, true, false));
+    Require(!Rpr::CanEditSetting(snapshot, view, false, false));
+    Require(!Rpr::CanEditSetting(snapshot, view, true, true));
+    snapshot.access = W::Access::ReadOnly;
+    Require(!Rpr::CanEditSetting(snapshot, view, true, false));
+    snapshot.access = W::Access::ReadWrite;
+    Require(!Rpr::CanEditSetting(snapshot,
+        Rpr::ViewSetting(snapshot, F::ForceApplyReflex, {}, false), true, false));
+    snapshot.forceApplyReflexAvailable = false;
+    view = Rpr::ViewSetting(snapshot, F::ForceApplyReflex, {});
+    Require(!Rpr::CanEditSetting(snapshot, view, true, false));
+    Require(Rpr::SettingCaption(F::ForceApplyReflex, view, true) == "Force Apply");
     // Startup has no authoritative values or availability reasons, even
     // if the snapshot object contains populated fields. Static choices
     // remain known, whereas refresh choices require a received snapshot.

@@ -34,6 +34,11 @@ constexpr int Margin = 12, ColumnGap = 8, ContentTop = 44;
 constexpr int SettingFontSize = 13, OperationalFontSize = 14;
 constexpr int PanelHeader = 22, PanelMinimum = 56;
 constexpr int SettingInset = 6, ChoiceWidth = 142;
+constexpr int ActionGap = 6;
+int ForceApplyWidth() {
+    fl_font(FL_HELVETICA, SettingFontSize);
+    return std::max(90, static_cast<int>(std::ceil(fl_width(Ui::ForceApply.text))) + 20);
+}
 int SettingRowHeight() { return std::max(24, fl_height(FL_HELVETICA, SettingFontSize) + 8); }
 constexpr int SplitterHeight = 6, ConfigurationHeader = 24;
 constexpr int TabHeight = 26, TabInset = 4;
@@ -46,6 +51,7 @@ static_assert(Ui::GroupCount == 4);
 struct InitialSize {
     int width;
     int height;
+    int minimumWidth;
     int operationalHeight;
     int operationalCeiling;
     std::array<int, Ui::GroupCount> panelHeights;
@@ -60,7 +66,7 @@ InitialSize MeasureInitialSize()
     for (const auto& group : Ui::Groups) {
         for (size_t i = 0; i < group.count; ++i) {
             const auto field = group.fields[i];
-            if (!Presentation::DisplayField(field)) continue;
+            if (!Presentation::DisplayField(field) || Ui::Kind(field) == Ui::ControlKind::Action) continue;
             const auto caption = Presentation::RowName(field) + "  [unavailable]";
             fl_font(FL_HELVETICA_BOLD, SettingFontSize);
             const int editorWidth = Ui::Kind(field) == Ui::ControlKind::Checkbox
@@ -80,10 +86,17 @@ InitialSize MeasureInitialSize()
     const int desiredWidth = std::max(880, 2 * (Margin + TabInset) + ColumnGap + 2 * columnWidth);
     const int desiredHeight = ContentTop + operationalHeight + SplitterHeight +
         TabOverhead + ConfigurationHeader + std::max(leftHeight, heights[3]) + Margin;
-    return {std::min(desiredWidth, std::max(MinimumWindowWidth, workWidth - 40)),
+    const int actionWidth = ForceApplyWidth();
+    fl_font(FL_HELVETICA_BOLD, SettingFontSize);
+    const int reflexHeaderWidth = static_cast<int>(std::ceil(fl_width(
+        (Presentation::RowName(Ui::Field::ReflexProbing) + "  [unavailable]").c_str()))) +
+        24 + ActionGap + actionWidth;
+    const int minimumWidth = std::max(MinimumWindowWidth,
+        2 * (Margin + TabInset) + ColumnGap + 2 * reflexHeaderWidth);
+    return {std::max(minimumWidth, std::min(desiredWidth, workWidth - 40)),
         std::min(std::max(MinimumWindowHeight, desiredHeight),
             std::max(MinimumWindowHeight, workHeight - 64)),
-        operationalHeight, operationalCeiling, heights};
+        minimumWidth, operationalHeight, operationalCeiling, heights};
 }
 
 // Inventory menu is read-only. FLTK runs a nested event loop while a
@@ -241,6 +254,7 @@ private:
 };
 using SettingChoice = SettingButton<Fl_Choice>;
 using SettingCheck = SettingButton<Fl_Check_Button, true>;
+using SettingAction = SettingButton<Fl_Button, true>;
 
 // Draft input is not authoritative state. Enter/focus loss submit once;
 // Escape cancels. Programmatic value changes never invoke a callback.
@@ -295,6 +309,7 @@ private:
 struct SettingRow {
     Ui::Field field = Ui::Field::Count;
     SettingCheck* check = nullptr;
+    SettingAction* action = nullptr;
     SettingChoice* choice = nullptr;
     FpsInput* fps = nullptr;
     Fl_Box* caption = nullptr;
@@ -303,6 +318,7 @@ struct SettingRow {
     Fl_Widget* Editor() const
     {
         if (check) return check;
+        if (action) return action;
         if (choice) return choice;
         return fps;
     }
@@ -319,6 +335,8 @@ public:
         const auto headingField = Presentation::HeadingField(group_);
         if (headingField != Ui::Field::Count) {
             heading_ = CreateRow(headingField, X, Y, color()).Editor();
+            if (headingField == Ui::Field::ReflexProbing)
+                action_ = CreateRow(Ui::Field::ForceApplyReflex, X, Y, color()).action;
         } else {
             auto* title = new Fl_Box(X, Y, W, PanelHeader, group.title);
             title->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
@@ -345,7 +363,13 @@ public:
         const int previousY = scroll_->yposition();
         scroll_->scroll_to(0, 0);
         Fl_Widget::resize(X, Y, W, H);
-        heading_->resize(X, Y, W, PanelHeader);
+        if (action_) {
+            const int width = ForceApplyWidth();
+            heading_->resize(X, Y, W - width - ActionGap, PanelHeader);
+            action_->resize(X + W - width, Y + 1, width, PanelHeader - 2);
+        } else {
+            heading_->resize(X, Y, W, PanelHeader);
+        }
         scroll_->resize(X, Y + PanelHeader, W, H - PanelHeader);
         const int rowHeight = SettingRowHeight();
         const int left = X + SettingInset;
@@ -374,12 +398,20 @@ private:
     const Ui::Group& group_;
     SettingRows& rows_;
     Fl_Widget* heading_ = nullptr;
+    SettingAction* action_ = nullptr;
     Fl_Scroll* scroll_ = nullptr;
 
     SettingRow& CreateRow(Ui::Field field, int X, int Y, Fl_Color background)
     {
         auto& row = rows_[Ui::Index(field)];
         row.field = field;
+        if (Ui::Kind(field) == Ui::ControlKind::Action) {
+            row.action = new SettingAction(X, Y, 1, 1);
+            row.action->copy_label(Ui::Describe(field).caption.text);
+            row.action->labelsize(SettingFontSize);
+            row.action->deactivate();
+            return row;
+        }
         if (Ui::Kind(field) == Ui::ControlKind::Checkbox) {
             row.check = new SettingCheck(X, Y, 1, 1);
         } else {
@@ -651,10 +683,11 @@ public:
             row.Editor()->callback(Edit, this);
             if (row.choice) row.choice->OnSettled(RefreshAfterInteraction, this);
             if (row.check) row.check->OnSettled(RefreshAfterInteraction, this);
+            if (row.action) row.action->OnSettled(RefreshAfterInteraction, this);
         }
         window_.end();
         window_.resizable(body_);
-        window_.size_range(MinimumWindowWidth, MinimumWindowHeight);
+        window_.size_range(initial.minimumWidth, initial.height);
         body_->OnPageChange(PageChanged, this);
         button_->callback(Toggle, this);
         host_->when(FL_WHEN_ENTER_KEY_ALWAYS);
@@ -734,13 +767,17 @@ private:
                 row.check->DeferSync();
                 continue;
             }
+            if (row.action && row.action->handling()) {
+                row.action->DeferSync();
+                continue;
+            }
             const auto field = row.field;
             auto items = Rpr::ChoicesFor(snapshot_, field);
             const auto view = Rpr::ViewSetting(snapshot_, field, items, haveSnapshot_);
             const bool editable = Rpr::CanEditSetting(snapshot_, view, live, pending);
             const std::string caption = Rpr::SettingCaption(field, view, haveSnapshot_);
             if (caption != row.Caption()->label()) row.Caption()->copy_label(caption.c_str());
-            const auto font = !stale_ && recent_.Bold(Ui::Index(field)) ? FL_HELVETICA_BOLD : FL_HELVETICA;
+            const auto font = !row.action && !stale_ && recent_.Bold(Ui::Index(field)) ? FL_HELVETICA_BOLD : FL_HELVETICA;
             if (row.Caption()->labelfont() != font) {
                 row.Caption()->labelfont(font);
                 row.Caption()->redraw();
@@ -810,7 +847,8 @@ private:
         }
         uint32_t value = 0;
         std::string fps;
-        if (row.check) value = row.check->value() ? 1u : 0u;
+        if (row.action) value = 1;
+        else if (row.check) value = row.check->value() ? 1u : 0u;
         else if (row.choice) {
             // Read the menu's displayed value, not an index into a newer
             // snapshot that might have arrived inside its popup loop.
@@ -859,7 +897,7 @@ private:
         if (v.acquisition == 1) acquisition += " | Settings locked";
         operational_->UpdateLabels(acquisition, v.wrappedFunctionBits);
         for (const auto& row : rows_) {
-            if (!row.Editor()) continue;
+            if (!row.Editor() || row.action) continue;
             const auto view = Rpr::ViewSetting(v, row.field, Rpr::ChoicesFor(v, row.field));
             recent_.Observe(Ui::Index(row.field), view.text + Wire::AvailabilitySuffix(view.availability), baseline, now);
         }
