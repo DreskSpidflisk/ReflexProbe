@@ -595,13 +595,13 @@ void LogInitialTargetPolicy(bool overrideEnabled, uint32_t overrideUs, bool forc
     }
 
     if (probeReflex && forceBoostWhenOn)
-        AppendStatusLine(L"Initial Force Boost policy: enabled; plain Reflex On requests will be forwarded as On + Boost.");
+        AppendStatusLine(L"Initial Reflex Force Boost policy: enabled; plain Reflex On requests will be forwarded as On + Boost.");
     else if (probeReflex)
-        AppendStatusLine(L"Initial Force Boost policy: disabled; Reflex mode requests pass through unchanged.");
+        AppendStatusLine(L"Initial Reflex Force Boost policy: disabled; Reflex mode requests pass through unchanged.");
 
     if (probeReflex)
         AppendStatusLine(countReflexSleepCalls
-            ? L"Initial Reflex Sleep call counting: enabled; Reflex Sleep will be wrapped for this target."
+            ? L"Initial Reflex Sleep call counting: requested; interception availability depends on the detected backend."
             : L"Initial Reflex Sleep call counting: disabled; Reflex Sleep will remain untouched for this target.");
 
     if (g_app.captureMode == CaptureModeRawDebug)

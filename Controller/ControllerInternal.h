@@ -342,6 +342,9 @@ extern AppState g_app;
 
 PresentationPolicy ReadPresentationPolicyFromUi();
 void LogInitialPresentationPolicy(bool probingEnabled);
+void LogInitialTargetPolicy(bool overrideEnabled, uint32_t overrideUs, bool forceBoostWhenOn,
+                            bool countReflexSleepCalls, bool probeReflex, bool probeDlssFg,
+                            bool probePresentation, const FgPolicy& fgPolicy);
 void CleanupTarget();
 void UpdateAcquisitionControls();
 #ifdef REFLEXPROBE_REMOTE
