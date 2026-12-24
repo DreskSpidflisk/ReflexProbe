@@ -114,6 +114,7 @@ Hotkeys remain temporarily disabled and hidden. Their existing implementation is
 | **Reflex observation** | Original and forwarded **Off / On / On + Boost** settings through modern Streamline, legacy Streamline 1.x, and native NVAPI D3D. |
 | **Frame-limit override** | Checked by default. Select a refresh-rate preset or **Custom** FPS via `frameLimitUs` or NVAPI `minimumIntervalUs`; custom **0** forces no explicit interval. The configured limit can remain effective even when Reflex Low Latency is Off. |
 | **Force Boost** | Checked by default. Forward ordinary **On** as **On + Boost**; preserve Off and already-Boosted requests. |
+| **Force Apply** | For games that send Reflex settings only when their own menu changes. The button beside **Enable Reflex Probing** becomes available when a frame-limit or Force Boost change has not reached the game, and unavailable again once it has, by the button or by the game's own call. It repeats the game's last accepted request once, with the current overrides, from a short-lived thread; no thread exists otherwise. Modern `slReflexSetOptions` only, and experimental: NVIDIA documents that function as not thread safe. Not shown in the Remote client. |
 | **Reflex Sleep counting** | Optional acquisition-time wrapping of supported Streamline/NVAPI Sleep calls; **not implemented for Streamline 1.x**. |
 
 ### DLSS Frame Generation probing
