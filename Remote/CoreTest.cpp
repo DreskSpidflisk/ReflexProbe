@@ -48,6 +48,7 @@ void TestFgPresentation()
     };
     checkWidths();
     Require(view.SetReport(report) && view.Rows().empty());
+    Require(view.Summary() == "FG Input Status Disabled");
     Require(!view.SetReport(report));
     report.activity = Model::Activity::Waiting;
     Require(view.SetReport(report) && view.Rows().empty());

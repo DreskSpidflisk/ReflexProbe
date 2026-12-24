@@ -37,6 +37,10 @@ inline constexpr auto CaptureMode = RPR_CAPTION("Capture Mode:");
 inline constexpr auto Fps = RPR_CAPTION("FPS");
 inline constexpr auto Off = RPR_CAPTION("Off");
 inline constexpr auto On = RPR_CAPTION("On");
+// Shared initial/reset operational labels; Remote receives the Controller's text.
+inline constexpr auto ReflexProbingDisabled = RPR_CAPTION("Reflex: Probing Disabled");
+inline constexpr auto FgProbingDisabled = RPR_CAPTION("DLSS FG: Probing Disabled");
+inline constexpr auto PresentationProbingDisabled = RPR_CAPTION("Present: Probing Disabled");
 inline constexpr auto Custom = RPR_CAPTION("Custom");
 inline constexpr Caption Multipliers[] = { RPR_CAPTION("2X"), RPR_CAPTION("3X"), RPR_CAPTION("4X"), RPR_CAPTION("5X"), RPR_CAPTION("6X") };
 inline constexpr Caption FgOffModes[] = { RPR_CAPTION("After Success"), RPR_CAPTION("Always") };
@@ -193,7 +197,7 @@ inline constexpr Field ControllerFields[] = {
 };
 
 inline constexpr Field FrameGenerationFields[] = {
-    Field::FgProbing, Field::ForceAuto, Field::MenuOverride, Field::MenuOff, Field::MenuOn, Field::RetentionOverride, Field::RetentionOff, Field::RetentionOn, Field::MultiplierOverride, Field::Multiplier, Field::FgOffOverride, Field::FgOffMode, Field::GetState, Field::Diagnostics, Field::Synthetic, Field::InputTrace, Field::InputStatus
+    Field::FgProbing, Field::ForceAuto, Field::MenuOverride, Field::MenuOff, Field::MenuOn, Field::RetentionOverride, Field::RetentionOff, Field::RetentionOn, Field::FgOffOverride, Field::FgOffMode, Field::MultiplierOverride, Field::Multiplier, Field::GetState, Field::Diagnostics, Field::Synthetic, Field::InputTrace, Field::InputStatus
 };
 struct Group { const char* title; const Field* fields; std::size_t count; };
 template <std::size_t N>

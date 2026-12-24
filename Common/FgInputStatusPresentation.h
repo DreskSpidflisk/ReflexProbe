@@ -144,7 +144,7 @@ private:
         rows_.clear();
         summary_.clear();
         switch (report.activity) {
-        case Model::Activity::Disabled: summary_ = "FG Input Status disabled"; break;
+        case Model::Activity::Disabled: summary_ = "FG Input Status Disabled"; break;
         case Model::Activity::Waiting: summary_ = "Waiting for FG inputs"; break;
         case Model::Activity::Observed:
             if (!detailed_ && !report.count) summary_ = "Waiting for viewport inputs";

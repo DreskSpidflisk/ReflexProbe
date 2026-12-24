@@ -1416,86 +1416,8 @@ bool LaunchAndInject()
     wchar_t line[512]{};
     swprintf_s(line, L"Launched %s (PID %lu) and injected ReflexProbe64.dll.", PathFileName(gamePath), process.dwProcessId);
     AppendStatusLine(line);
-    AppendStatusLine(probeReflex
-        ? L"Reflex probing: enabled; supported Reflex functions can be wrapped."
-        : L"Reflex probing: disabled; Reflex functions are passed through untouched.");
-    AppendStatusLine(probeDlssFg
-        ? (fgPolicy.wrapGetState
-            ? L"DLSS FG probing: SetOptions and GetState intercepted."
-            : L"DLSS FG probing: SetOptions intercepted; GetState pointer untouched.")
-        : L"DLSS FG probing: disabled; FG functions are passed through untouched.");
-    AppendStatusLine(probePresentation
-        ? L"Presentation probing: DXGI Present/Present1 interception enabled; overrides independently optional."
-        : L"Presentation probing: disabled.");
-    LogInitialPresentationPolicy(probePresentation);
-    if (probeDlssFg) {
-        if (fgPolicy.observeInputs)
-            AppendStatusLine(L"FG Input Status enabled: scalar observations only, independent of capture mode.");
-        if (fgPolicy.traceInputs)
-            AppendStatusLine(L"Trace FG Inputs: enabled; Raw Debug shows individual calls, State Changes groups metadata.");
-        else if (fgPolicy.syntheticInputs)
-            AppendStatusLine(g_app.captureMode == CaptureModeBootstrapOnly
-                ? L"Trace FG Inputs: disabled; Synthetic FG Inputs status label remains active."
-                : L"Trace FG Inputs: disabled; Synthetic FG operational transitions are logged.");
-        else
-            AppendStatusLine(L"Trace FG Inputs: disabled.");
-        AppendStatusLine(fgPolicy.syntheticInputs
-            ? L"Synthetic FG Inputs: enabled (D3D12 frame-based and legacy-tag continuity; Reflex kept On after native activation; native activation required)."
-            : L"Synthetic FG Inputs: disabled.");
-        AppendStatusLine(fgPolicy.forceOnWhenAuto
-            ? L"Initial FG Auto-to-On override: enabled."
-            : L"Initial FG Auto-to-On override: disabled.");
-        AppendStatusLine(!fgPolicy.overrideOffAfterSuccessfulOn
-            ? L"Initial FG Off override: disabled."
-            : fgPolicy.offOverrideAlways
-                ? L"Initial FG Off override: Always (Off -> On, submitted frames unless separately overridden)."
-                : L"Initial FG Off override: After success (last accepted On/Auto request per viewport).");
-        if (fgPolicy.overrideMultiplier) {
-            wchar_t multiplierLine[128]{};
-            swprintf_s(multiplierLine,
-                L"Initial FG multiplier override: %uX (next game SetOptions).",
-                fgPolicy.multiplierFrames + 1);
-            AppendStatusLine(multiplierLine);
-        } else {
-            AppendStatusLine(L"Initial FG multiplier override: disabled.");
-        }
-        AppendStatusLine(!fgPolicy.overrideMenu
-            ? L"Initial FG menu-detection override: disabled."
-            : (fgPolicy.menuDetectionOn
-                ? L"Initial FG menu-detection override: On."
-                : L"Initial FG menu-detection override: Off."));
-        AppendStatusLine(!fgPolicy.overrideRetention
-            ? L"Initial FG resource-retention override: disabled."
-            : (fgPolicy.retainResourcesWhenOff
-                ? L"Initial FG resource-retention override: On (VRAM retained while FG Off)."
-                : L"Initial FG resource-retention override: Off."));
-    }
-    if (probeReflex && overrideEnabled && overrideUs) {
-        swprintf_s(line, L"Initial Reflex frame-limit override: %u us (%.3f FPS).", overrideUs,
-            1000000.0 / static_cast<double>(overrideUs));
-        AppendStatusLine(line);
-    } else if (probeReflex && overrideEnabled) {
-        AppendStatusLine(L"Initial Reflex frame-limit override: 0 us (no explicit Reflex frame limit).");
-    } else if (probeReflex) {
-        AppendStatusLine(L"Initial Reflex frame-limit override: disabled.");
-    }
-
-    if (probeReflex && forceBoostWhenOn)
-        AppendStatusLine(L"Initial Force Boost policy: enabled; plain Reflex On requests will be forwarded as On + Boost.");
-    else if (probeReflex)
-        AppendStatusLine(L"Initial Force Boost policy: disabled; Reflex mode requests pass through unchanged.");
-
-    if (probeReflex)
-        AppendStatusLine(countReflexSleepCalls
-            ? L"Initial Reflex Sleep call counting: requested; interception availability depends on the detected backend."
-            : L"Initial Reflex Sleep call counting: disabled; Reflex Sleep will remain untouched for this target.");
-
-    if (g_app.captureMode == CaptureModeRawDebug)
-        AppendStatusLine(L"Capture mode: Raw debug; bounded raw retention starts with this target.");
-    else if (g_app.captureMode == CaptureModeBootstrapOnly)
-        AppendStatusLine(L"Capture mode: Bootstrap Only; operational status and initialization diagnostics remain active.");
-    else
-        AppendStatusLine(L"Capture mode: State changes; identical Reflex and per-viewport FG calls are counted.");
+    LogInitialTargetPolicy(overrideEnabled, overrideUs, forceBoostWhenOn,
+        countReflexSleepCalls, probeReflex, probeDlssFg, probePresentation, fgPolicy);
 
     return true;
 }
@@ -1837,13 +1759,13 @@ void CreateControllerControls(HWND window)
     controls.Add(g_app.currentState, L"STATIC", L"Reflex: Unknown | Limit: Unknown",
         WS_VISIBLE);
 
-    controls.Add(g_app.fgState, L"STATIC", L"DLSS FG: Probing disabled",
+    controls.Add(g_app.fgState, L"STATIC", Ui::FgProbingDisabled.wide,
         WS_VISIBLE);
 
     controls.Add(g_app.syntheticState, L"STATIC", L"Synthetic FG Inputs: Disabled",
         WS_VISIBLE);
 
-    controls.Add(g_app.presentState, L"STATIC", L"Present: Probing disabled",
+    controls.Add(g_app.presentState, L"STATIC", Ui::PresentationProbingDisabled.wide,
         WS_VISIBLE);
 
     controls.Decoration(g_app.stateDivider, SS_ETCHEDVERT);

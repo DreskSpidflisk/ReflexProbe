@@ -1,5 +1,6 @@
 #include "ControllerInternal.h"
 #include "DiagnosticPane.h"
+#include "../Common/ControlDescriptions.h"
 
 #include <windowsx.h>
 #include <wchar.h>
@@ -319,13 +320,13 @@ void ResetCurrentEffectiveState()
 
     SetWindowTextIfChanged(g_app.currentState,
         reflexEnabled ? L"Reflex: Unknown | Limit: Unknown"
-            : L"Reflex: Probing disabled");
+            : ReflexProbeUi::ReflexProbingDisabled.wide);
     SetWindowTextIfChanged(g_app.fgState,
         fgEnabled ? L"DLSS FG: Waiting for SetOptions"
-            : L"DLSS FG: Probing disabled");
+            : ReflexProbeUi::FgProbingDisabled.wide);
     SetWindowTextIfChanged(g_app.presentState,
         presentEnabled ? L"Present: Waiting for Present/Present1"
-            : L"Present: Probing disabled");
+            : ReflexProbeUi::PresentationProbingDisabled.wide);
 }
 
 void SetForceApplyReflexEnabled(bool enabled)
@@ -945,8 +946,9 @@ void HandleCapturedFgEvent(const CapturedReflexEvent& event)
 void UpdateCurrentFgState(const CapturedReflexEvent& event)
 {
     // GetState reports query results, not the game's requested FG engagement.
-    // Keep the status label exclusively tied to SetOptions.
-    if (event.kind != ReflexProbeProtocol::FgEventSetOptions || !g_app.fgState)
+    // Like Reflex, report only the last successfully forwarded settings.
+    if (event.kind != ReflexProbeProtocol::FgEventSetOptions || !g_app.fgState ||
+        event.result != 0)
         return;
 
     const ReflexProbeProtocol::FgEventData& fg = event.fg;
@@ -958,7 +960,7 @@ void UpdateCurrentFgState(const CapturedReflexEvent& event)
         return;
 
     wchar_t label[320]{};
-    swprintf_s(label, L"DLSS FG: %s | %uX | Menu detection: %s",
+    swprintf_s(label, L"DLSS FG: %s | %uX | Menu Detection: %s",
         FgModeName(fg.forwardedMode), fg.forwardedGeneratedFrames + 1,
         menuDetection ? L"On" : L"Off");
     if (SetWindowTextW(g_app.fgState, label)) {

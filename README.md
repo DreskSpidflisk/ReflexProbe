@@ -116,6 +116,7 @@ Hotkeys remain temporarily disabled and hidden. Their existing implementation is
 | **Force Boost** | Checked by default. Forward ordinary **On** as **On + Boost**; preserve Off and already-Boosted requests. |
 | **Force Apply** | For games that send Reflex settings only when their own menu changes. The button beside **Enable Reflex Probing** becomes available when a frame-limit or Force Boost change has not reached the game, and unavailable again once it has, by the button or by the game's own call. It repeats the game's last accepted request once, with the current overrides, from a short-lived thread; no thread exists otherwise. Modern `slReflexSetOptions` only, and experimental: NVIDIA documents that function as not thread safe. Not shown in the Remote client. |
 | **Reflex Sleep counting** | Optional acquisition-time wrapping of supported Streamline/NVAPI Sleep calls; **not implemented for Streamline 1.x**. |
+| **Reflex status label** | Displays the last successfully forwarded mode and frame limit. Editing an override does not update the label until a settings call succeeds. |
 
 ### DLSS Frame Generation probing
 
@@ -132,7 +133,7 @@ Hotkeys remain temporarily disabled and hidden. Their existing implementation is
 | **Trace FG Inputs** | Independent opt-in native input metadata and read-only DLSS SR observation; tracing itself does not submit synthetic inputs. |
 | **FG Input Status** | Independent off-by-default acquisition-time diagnostic, available with or without Synthetic FG. Observes scalar game/effective FG input submissions without trace events. The FG Inputs tab in both the Controller and Remote displays the structured state. |
 | **Detailed FG Log** | Compact or full SetOptions presentation in State changes mode; Raw debug is always detailed. GetState comparison excludes transient presentation counts. |
-| **FG status label** | Displays last **forwarded** FG mode, multiplier and menu flag; GetState calls do not change it. |
+| **FG status label** | Displays the last **successfully forwarded** FG mode, multiplier and menu flag; failed SetOptions calls and GetState calls do not change it. |
 | **Wrapped function inventory** | Click the Functions Wrapped button beside Status / API Requests to list distinct API identities successfully wrapped during this target session (including resolvers). Not a count of calls or individual patch sites. |
 
 FG probing starts disabled; its preselected overrides apply only when the probe is enabled. Unknown future options structure versions pass through unchanged. Setter `result=0` indicates the forwarded API request was accepted, **not** that frames were actually generated.
