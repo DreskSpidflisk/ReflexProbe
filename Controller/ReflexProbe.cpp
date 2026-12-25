@@ -605,10 +605,9 @@ void UpdateAcquisitionControls()
         SetSettingAvailability(g_app.fgForceAutoOn, Ui::Field::ForceAuto, fgEnabled, watching);
     if (g_app.fgMultiplierOverride)
         SetSettingAvailability(g_app.fgMultiplierOverride, Ui::Field::MultiplierOverride, fgEnabled, watching);
-    // Synthetic continuity requires both probes and an active FG policy.
-    // Preserve the user's standalone Off override choice when leaving it.
-    if (g_app.fgSyntheticInputs && (!reflexEnabled || !fgEnabled))
-        Button_SetCheck(g_app.fgSyntheticInputs, BST_UNCHECKED);
+    // Keep the Synthetic preference while either prerequisite is disabled.
+    // Its effective selection still requires both probes; restore the user's
+    // standalone Off override choice when leaving it.
     const bool syntheticSelected = reflexEnabled && fgEnabled &&
         g_app.fgSyntheticInputs &&
         Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
@@ -1643,6 +1642,7 @@ void CreateControllerControls(HWND window)
         WS_VISIBLE | BS_AUTOCHECKBOX, IDC_FG_INPUT_STATUS);
     controls.Add(g_app.fgSyntheticInputs, L"BUTTON", Ui::Synthetic.wide,
         WS_VISIBLE | BS_AUTOCHECKBOX, IDC_FG_SYNTHETIC_INPUTS);
+    Button_SetCheck(g_app.fgSyntheticInputs, BST_CHECKED);
 
     controls.Add(g_app.presentationGroup, L"BUTTON", L"",
         WS_VISIBLE | BS_GROUPBOX);
