@@ -79,16 +79,20 @@ change the behavior of Reflex, DLSS FG, DXGI, native input tracing, or hotkeys.
 
 ## Current controller relationships
 
-The Synthetic FG Inputs checkbox was restored in .97, unchecked at startup,
-with the relationships of the historical .91 controller design:
+The Synthetic FG Inputs checkbox was restored in .97, originally unchecked at
+startup, with the relationships of the historical .91 controller design.
+As of .107 (December 25, 2026), it starts checked; DLSS FG probing itself
+still starts disabled:
 
 - Reflex probing and DLSS FG probing are prerequisites; the feature cannot
-  operate when either is absent. Do not silently select either probe.
-- Selecting Synthetic FG explicitly requires the existing FG Off override;
+  operate when either is absent. Do not silently select either probe. Keep the
+  checked/unchecked Synthetic FG preference while either prerequisite is off;
+  effective selection, status, policy and acquisition still require both.
+- Effective selection of Synthetic FG requires the existing FG Off override;
   the controller owns the visible check state and lock. The existing
   After success / Always choice remains independent and editable under its
   normal UI rules. Restore the prior standalone FG Off override selection
-  when Synthetic FG is deselected.
+  when Synthetic FG is deselected or either prerequisite is disabled.
 - Acquisition-time locking follows the existing probe controls. The runtime
   module must independently respect prerequisite availability, rather
   than treating a checked GUI box as proof that dependencies exist.
