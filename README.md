@@ -14,6 +14,8 @@ Do you miss the days of sprawling interfaces rooted in days when Minesweeper was
 
 Maybe ReflexProbe is for you.
 
+---
+
 ReflexProbe is a Windows x64 tool for **observing and overriding NVIDIA Reflex and DLSS Frame Generation requests** made by games. A small Win32 controller and injected DLL report the game's **requested → forwarded** settings and API results, and optionally modify what is submitted to NVIDIA's runtime.
 
 **AI disclosure:** ReflexProbe was developed with substantial AI assistance from ChatGPT and Claude. See [AI Disclosure](AI-DISCLOSURE.md) for details about the development process, human contributions, testing, and responsibility.
