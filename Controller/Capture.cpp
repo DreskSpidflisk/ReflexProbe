@@ -253,7 +253,9 @@ void LogSyntheticTransitions()
 void UpdateSyntheticStatusLabel()
 {
     using namespace ReflexProbeProtocol;
-    const bool enabled = g_app.fgProbing && g_app.fgSyntheticInputs &&
+    const bool enabled = g_app.reflexProbing && g_app.fgProbing &&
+        g_app.fgSyntheticInputs &&
+        Button_GetCheck(g_app.reflexProbing) == BST_CHECKED &&
         Button_GetCheck(g_app.fgProbing) == BST_CHECKED &&
         Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
     LONG status = enabled ? ContinuityWaiting : -1;
