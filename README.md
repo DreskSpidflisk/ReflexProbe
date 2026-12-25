@@ -2,6 +2,18 @@
 
 ![ReflexProbe Controller](docs/images/ReflexProbe.png)
 
+Did you know that any game supporting NVIDIA DLSS Frame Generation also supports NVIDIA Reflex?
+
+Did you know that NVIDIA Reflex actually has a built-in frame limiter, that almost most games use (ignore No Man's Sky), and this author considers the best of all limiters (ignoring Indiana Jones and The Great Circle.)
+
+Are you tired of having your games turn off framegen where their precious menus are displayed but they still render the game scene, costing you that GPU power and budget?
+
+Are you tired of even having a game not supply the actual input data needed to support framegen?
+
+Do you miss the days of sprawling interfaces rooted in days when Minesweeper was cutting edge?
+
+Maybe ReflexProbe is for you.
+
 ReflexProbe is a Windows x64 tool for **observing and overriding NVIDIA Reflex and DLSS Frame Generation requests** made by games. A small Win32 controller and injected DLL report the game's **requested → forwarded** settings and API results, and optionally modify what is submitted to NVIDIA's runtime.
 
 **AI disclosure:** ReflexProbe was developed with substantial AI assistance from ChatGPT and Claude. See [AI Disclosure](AI-DISCLOSURE.md) for details about the development process, human contributions, testing, and responsibility.
