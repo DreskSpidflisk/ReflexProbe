@@ -4,15 +4,15 @@
 
 Did you know that any game supporting NVIDIA DLSS Frame Generation also supports NVIDIA Reflex?
 
-Did you know that NVIDIA Reflex actually has a built-in frame limiter, that most games use (ignore No Man's Sky), and this author considers the best of all limiters (ignoring Indiana Jones and The Great Circle?)
+Did you know that NVIDIA Reflex actually has a built-in frame limiter, that most games use (ignore No Man's Sky), and this author considers the best of all limiters (ignoring Indiana Jones and The Great Circle)?
 
 Are you tired of having your games turn off framegen when their precious menus are displayed but they still render the game scene, costing you that GPU power and budget?
 
 Are you tired of even having a game not supply the actual input data needed to support framegen?
 
-Do you miss when interfaces were  comprised of a sprawl inspired by days when Minesweeper was cutting edge?
+Do you miss when interfaces were comprised of a sprawl inspired by days when Minesweeper was cutting edge UX design?
 
-And finally, do you appreciate when a program attempts to require inverse resources and leave your registry, disks and your personal stuff alone?
+And finally, do you appreciate when a program attempts to require as few resources as possible and leave your registry, disks and your personal stuff alone?
 
 Maybe ReflexProbe is for you.
 
