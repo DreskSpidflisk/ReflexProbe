@@ -1,6 +1,6 @@
 # ReflexProbe
 
-![ReflexProbe Controller](docs/images/ReflexProbe.png)
+![ReflexProbe Controller](docs/images/ReflexProbe.2.png)
 
 Did you know that any game supporting NVIDIA DLSS Frame Generation also supports NVIDIA Reflex?
 
