@@ -66,6 +66,14 @@ int main()
     snapshot.checks[Ui::CheckIndex(F::InputStatus)] = {true, W::Availability::Available};
     view = Rpr::ViewSetting(snapshot, F::InputStatus, {});
     Require(view.selected == 1 && Rpr::CanEditSetting(snapshot, view, true, false));
+    snapshot.checks[Ui::CheckIndex(F::CountSleep)] = {false, W::Availability::Available};
+    snapshot.checks[Ui::CheckIndex(F::SuppressSleep)] = {true, W::Availability::Available};
+    Require(Rpr::ViewSetting(snapshot, F::CountSleep, {}).selected == 0);
+    const auto sleep = Rpr::ViewSetting(snapshot, F::SuppressSleep, {});
+    Require(sleep.selected == 1 && Rpr::CanEditSetting(snapshot, sleep, true, false));
+    snapshot.access = W::Access::ReadOnly;
+    Require(!Rpr::CanEditSetting(snapshot, sleep, true, false));
+    snapshot.access = W::Access::ReadWrite;
     view = Rpr::ViewSetting(snapshot, F::ForceApplyReflex, {});
     Require(!Rpr::CanEditSetting(snapshot, view, true, false));
     snapshot.forceApplyReflexAvailable = true;

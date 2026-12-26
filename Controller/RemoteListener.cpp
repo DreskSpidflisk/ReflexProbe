@@ -89,7 +89,7 @@ bool EncodeSnapshot(const ControllerView& v, Packet& p)
         v.fgRetentionOff, v.fgRetentionOn, v.fgGetState, v.fgInputTrace,
         v.fgSyntheticInputs, v.fgDetailedDiagnostics, v.presentationProbing,
         v.presentationSyncOverride, v.presentationTearingOverride,
-        v.presentationTearingOff, v.presentationTearingOn, v.enableHotkeys, v.fgInputStatus
+        v.presentationTearingOff, v.presentationTearingOn, v.enableHotkeys, v.fgInputStatus, v.suppressReflexSleep
     };
     static_assert(_countof(checks) == ReflexProbeUi::CheckCount);
     for (const auto& check : checks) {

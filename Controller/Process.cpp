@@ -381,7 +381,7 @@ bool InjectDll(HANDLE process, DWORD processId, const wchar_t* dllPath,
 
 bool CreateSharedState(DWORD processId, const wchar_t* targetPath,
                        bool overrideEnabled, uint32_t overrideUs, bool forceBoostWhenOn,
-                       bool countReflexSleepCalls, bool probeReflex, bool probeDlssFg, bool probePresentation,
+                       LONG reflexSleepPolicy, bool probeReflex, bool probeDlssFg, bool probePresentation,
                        const FgPolicy& fgPolicy, wchar_t* error, size_t errorCount)
 {
     wchar_t mappingName[128]{};
@@ -413,7 +413,8 @@ bool CreateSharedState(DWORD processId, const wchar_t* targetPath,
     g_app.shared->overrideEnabled = overrideEnabled ? 1 : 0;
     g_app.shared->overrideUs = static_cast<LONG>(overrideUs);
     g_app.shared->forceBoostWhenOn = forceBoostWhenOn ? 1 : 0;
-    g_app.shared->countReflexSleepCalls = countReflexSleepCalls && probeReflex ? 1 : 0;
+    g_app.shared->reflexSleepPolicy = probeReflex ? reflexSleepPolicy : 0;
+    g_app.shared->wrapReflexSleep = probeReflex && reflexSleepPolicy != 0;
     g_app.shared->probeReflexEnabled = probeReflex ? 1 : 0;
     g_app.shared->probeDlssFgEnabled = probeDlssFg ? 1 : 0;
     g_app.shared->probePresentationEnabled = probePresentation ? 1 : 0;
@@ -526,7 +527,7 @@ bool FindMatchingProcess(const wchar_t* targetPath, ProcessMatch& match)
 }
 
 void LogInitialTargetPolicy(bool overrideEnabled, uint32_t overrideUs, bool forceBoostWhenOn,
-                            bool countReflexSleepCalls, bool probeReflex, bool probeDlssFg, bool probePresentation,
+                            LONG reflexSleepPolicy, bool probeReflex, bool probeDlssFg, bool probePresentation,
                             const FgPolicy& fgPolicy)
 {
     AppendStatusLine(probeReflex
@@ -599,10 +600,17 @@ void LogInitialTargetPolicy(bool overrideEnabled, uint32_t overrideUs, bool forc
     else if (probeReflex)
         AppendStatusLine(L"Initial Reflex Force Boost policy: disabled; Reflex mode requests pass through unchanged.");
 
-    if (probeReflex)
-        AppendStatusLine(countReflexSleepCalls
-            ? L"Initial Reflex Sleep call counting: requested; interception availability depends on the detected backend."
-            : L"Initial Reflex Sleep call counting: disabled; Reflex Sleep will remain untouched for this target.");
+    if (probeReflex) {
+        AppendStatusLine((reflexSleepPolicy & ReflexProbeProtocol::SleepCount)
+            ? L"Initial Reflex Sleep call counting: enabled."
+            : L"Initial Reflex Sleep call counting: disabled.");
+        AppendStatusLine((reflexSleepPolicy & ReflexProbeProtocol::SleepSuppress)
+            ? L"Initial Reflex Sleep call suppression: enabled; wrapped calls will return success without invoking NVIDIA."
+            : L"Initial Reflex Sleep call suppression: disabled.");
+        AppendStatusLine(reflexSleepPolicy
+            ? L"Reflex Sleep wrapping requested; interception availability depends on the detected backend."
+            : L"Reflex Sleep will remain untouched for this target.");
+    }
 
     if (g_app.captureMode == CaptureModeRawDebug)
         AppendStatusLine(L"Capture mode: Raw debug; bounded raw retention starts with this target.");
@@ -628,7 +636,7 @@ bool PrepareCaptureForExternalTarget(wchar_t* error, size_t errorCount)
 
 bool InjectMatchedProcess(const ProcessMatch& match,
                           bool overrideEnabled, uint32_t overrideUs, bool forceBoostWhenOn,
-                          bool countReflexSleepCalls, bool probeReflex, bool probeDlssFg, bool probePresentation,
+                          LONG reflexSleepPolicy, bool probeReflex, bool probeDlssFg, bool probePresentation,
                           const FgPolicy& fgPolicy, LONGLONG detectedQpc, LONGLONG watchStartQpc,
                           const wchar_t* acquisitionName,
                           wchar_t* error, size_t errorCount)
@@ -696,7 +704,7 @@ bool InjectMatchedProcess(const ProcessMatch& match,
     g_app.processId = match.processId;
 
     if (!CreateSharedState(match.processId, match.imagePath,
-            overrideEnabled, overrideUs, forceBoostWhenOn, countReflexSleepCalls,
+            overrideEnabled, overrideUs, forceBoostWhenOn, reflexSleepPolicy,
             probeReflex, probeDlssFg, probePresentation, fgPolicy, error, errorCount)) {
         CleanupTarget();
         return false;
@@ -743,12 +751,12 @@ bool InjectMatchedProcess(const ProcessMatch& match,
     AppendStatusLineAtQpc(line, injectedQpc.QuadPart);
 
     LogInitialTargetPolicy(overrideEnabled, overrideUs, forceBoostWhenOn,
-        countReflexSleepCalls, probeReflex, probeDlssFg, probePresentation, fgPolicy);
+        reflexSleepPolicy, probeReflex, probeDlssFg, probePresentation, fgPolicy);
     return true;
 }
 
 bool ArmProcessWatch(const wchar_t* targetPath, bool overrideEnabled, uint32_t overrideUs,
-                     bool forceBoostWhenOn, bool countReflexSleepCalls,
+                     bool forceBoostWhenOn, LONG reflexSleepPolicy,
                      bool probeReflex, bool probeDlssFg, bool probePresentation, const FgPolicy& fgPolicy,
                      wchar_t* error, size_t errorCount)
 {
@@ -788,7 +796,7 @@ bool ArmProcessWatch(const wchar_t* targetPath, bool overrideEnabled, uint32_t o
     g_app.watchOverrideEnabled = overrideEnabled;
     g_app.watchOverrideUs = overrideUs;
     g_app.watchForceBoostWhenOn = forceBoostWhenOn;
-    g_app.watchCountReflexSleepCalls = countReflexSleepCalls;
+    g_app.watchReflexSleepPolicy = reflexSleepPolicy;
     g_app.watchProbeReflex = probeReflex;
     g_app.watchProbeDlssFg = probeDlssFg;
     g_app.watchProbePresentation = probePresentation;
@@ -825,7 +833,7 @@ void CancelProcessWatch(bool logCancellation)
     g_app.watchOverrideEnabled = false;
     g_app.watchOverrideUs = 0;
     g_app.watchForceBoostWhenOn = false;
-    g_app.watchCountReflexSleepCalls = false;
+    g_app.watchReflexSleepPolicy = 0;
     g_app.watchProbeReflex = true;
     g_app.watchProbeDlssFg = false;
     g_app.watchProbePresentation = false;
@@ -851,7 +859,7 @@ void PollProcessWatch()
     const bool overrideEnabled = g_app.watchOverrideEnabled;
     const uint32_t overrideUs = g_app.watchOverrideUs;
     const bool forceBoostWhenOn = g_app.watchForceBoostWhenOn;
-    const bool countReflexSleepCalls = g_app.watchCountReflexSleepCalls;
+    const LONG reflexSleepPolicy = g_app.watchReflexSleepPolicy;
     const bool probeReflex = g_app.watchProbeReflex;
     const bool probeDlssFg = g_app.watchProbeDlssFg;
     const bool probePresentation = g_app.watchProbePresentation;
@@ -864,7 +872,7 @@ void PollProcessWatch()
 
     wchar_t error[512]{};
     if (!InjectMatchedProcess(match, overrideEnabled, overrideUs, forceBoostWhenOn,
-            countReflexSleepCalls, probeReflex, probeDlssFg, probePresentation, fgPolicy,
+            reflexSleepPolicy, probeReflex, probeDlssFg, probePresentation, fgPolicy,
             detectedQpc.QuadPart, watchStartQpc, L"Watch",
             error, _countof(error))) {
         wchar_t line[768]{};
@@ -878,7 +886,7 @@ void PollProcessWatch()
     g_app.watchOverrideEnabled = false;
     g_app.watchOverrideUs = 0;
     g_app.watchForceBoostWhenOn = false;
-    g_app.watchCountReflexSleepCalls = false;
+    g_app.watchReflexSleepPolicy = 0;
     g_app.watchProbeReflex = true;
     g_app.watchProbeDlssFg = false;
     g_app.watchProbePresentation = false;
@@ -886,7 +894,7 @@ void PollProcessWatch()
 }
 
 bool AttachRunningProcess(const wchar_t* targetPath, bool overrideEnabled, uint32_t overrideUs,
-                          bool forceBoostWhenOn, bool countReflexSleepCalls,
+                          bool forceBoostWhenOn, LONG reflexSleepPolicy,
                           bool probeReflex, bool probeDlssFg, bool probePresentation, const FgPolicy& fgPolicy,
                           wchar_t* error, size_t errorCount)
 {
@@ -916,7 +924,7 @@ bool AttachRunningProcess(const wchar_t* targetPath, bool overrideEnabled, uint3
     QueryPerformanceCounter(&detectedQpc);
 
     return InjectMatchedProcess(match, overrideEnabled, overrideUs, forceBoostWhenOn,
-        countReflexSleepCalls, probeReflex, probeDlssFg, probePresentation, fgPolicy,
+        reflexSleepPolicy, probeReflex, probeDlssFg, probePresentation, fgPolicy,
         detectedQpc.QuadPart, 0, L"Attach", error, errorCount);
 }
 

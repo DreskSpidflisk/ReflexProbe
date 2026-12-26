@@ -3,9 +3,9 @@
 The branch tests manual replay of a game's accepted modern Streamline
 `slDLSSGSetOptions` request with the live FG policy. It does not add native FG
 support to games that never submit the setter. The experimental action is
-available locally and to approved read-write Remote peers. Remote protocol 8
-adds one readiness byte and fixed action field 32; shared-memory IPC remains
-35. Rebuild the EXE, DLL and Remote together; product version is unchanged.
+available locally and to approved read-write Remote peers. Remote protocol 10
+includes FG readiness and fixed action field 33; shared-memory IPC is
+37. Rebuild the EXE, DLL and Remote together; product version is unchanged.
 
 ## Portable policy check
 
@@ -24,8 +24,8 @@ refreshing an existing entry. This does not build or test the Windows DLL.
 ## First Windows test
 
 1. Rebuild both Controller and injected DLL in the usual x64 MSVC solution.
-   Confirm source tag `2026-12-26.109-remote-fg-force-apply` and protocol 35.
-   Build the Remote client from this branch (wire protocol 8).
+   Confirm source tag `2026-12-26.111-fg-force-apply-reflex-sleep` and protocol 37.
+   Build the Remote client from this branch (wire protocol 10).
 2. Use The Witcher 3 with native DLSS FG enabled; start with FG overrides
    disabled and Synthetic FG Inputs unchecked. Do not require GetState, input
    tracing or Presentation Probing. Confirm a successful native SetOptions.

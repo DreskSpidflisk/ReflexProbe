@@ -13,7 +13,7 @@
 namespace ReflexProbeProtocol {
 
 constexpr uint32_t kMagic = 0x31505246; // "FRP1" little-endian.
-constexpr uint32_t kVersion = 35;
+constexpr uint32_t kVersion = 37;
 constexpr uint32_t kEventCapacity = 4096;
 constexpr uint32_t kPathChars = 1024;
 constexpr uint32_t kVersionChars = 64;
@@ -21,7 +21,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-26.109-remote-fg-force-apply";
+constexpr wchar_t kBuildTag[] = L"2026-12-26.111-fg-force-apply-reflex-sleep";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -246,6 +246,8 @@ struct ReflexEvent {
 static_assert(sizeof(ReflexEvent) == 504, "Unexpected x64 transport event layout");
 #endif
 
+enum ReflexSleepPolicy : LONG { SleepCount = 1, SleepSuppress = 2 };
+
 struct SharedState {
     uint32_t magic;
     uint32_t version;
@@ -256,7 +258,8 @@ struct SharedState {
     volatile LONG overrideEnabled;
     volatile LONG overrideUs;
     volatile LONG forceBoostWhenOn;
-    LONG countReflexSleepCalls;
+    volatile LONG reflexSleepPolicy; // live Count/Suppress bits
+    LONG wrapReflexSleep; // immutable acquisition-time decision
     // Feature selection is immutable for the lifetime of the acquired target.
     LONG probeReflexEnabled;
     LONG probeDlssFgEnabled;

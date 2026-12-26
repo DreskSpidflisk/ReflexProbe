@@ -12,6 +12,10 @@ inline constexpr auto ReflexProbing = RPR_CAPTION("Enable Reflex Probing");
 inline constexpr auto ReflexLimit = RPR_CAPTION("Override Reflex Frame Limit");
 inline constexpr auto ForceBoost = RPR_CAPTION("Force Boost When Reflex On");
 inline constexpr auto CountSleep = RPR_CAPTION("Count Reflex Sleep Calls");
+inline constexpr auto SuppressSleep = RPR_CAPTION("Suppress Reflex Sleep Calls");
+inline constexpr auto Count = RPR_CAPTION("Count");
+inline constexpr auto Suppress = RPR_CAPTION("Suppress");
+inline constexpr auto ReflexSleepCalls = RPR_CAPTION("Reflex Sleep Calls");
 inline constexpr auto ForceApply = RPR_CAPTION("Force Apply");
 inline constexpr auto FgProbing = RPR_CAPTION("Enable DLSS Frame Generation Probing");
 inline constexpr auto ForceAuto = RPR_CAPTION("Force Auto to On");
@@ -83,13 +87,14 @@ enum class Field : std::size_t {
     Fps = 29,
     InputStatus = 30,
     ForceApplyReflex = 31,
-    ForceApplyFg = 32,
-    Count = 33
+    SuppressSleep = 32,
+    ForceApplyFg = 33,
+    Count = 34
 };
-inline constexpr std::size_t LegacyCheckCount = 24, CheckCount = 25, ChoiceCount = 5;
+inline constexpr std::size_t LegacyCheckCount = 24, CheckCount = 26, ChoiceCount = 5;
 inline constexpr std::size_t FieldCount = static_cast<std::size_t>(Field::Count);
 constexpr std::size_t Index(Field field) { return static_cast<std::size_t>(field); }
-constexpr std::size_t CheckIndex(Field field) { return field == Field::InputStatus ? LegacyCheckCount : Index(field); }
+constexpr std::size_t CheckIndex(Field field) { return field == Field::InputStatus ? LegacyCheckCount : field == Field::SuppressSleep ? LegacyCheckCount + 1 : Index(field); }
 
 struct Description { Caption caption; bool radio; bool indent; };
 inline constexpr Description Descriptions[] = {
@@ -125,6 +130,7 @@ inline constexpr Description Descriptions[] = {
     { Fps, false, true },
     { InputStatus, false, false },
     { ForceApply, false, false },
+    { SuppressSleep, false, false },
     { ForceApply, false, false },
 };
 constexpr const Description& Describe(Field field) { return Descriptions[Index(field)]; }
@@ -158,7 +164,7 @@ constexpr ControlKind Kind(Field field)
         return field == pair->off ? ControlKind::Radio : ControlKind::RadioContinuation;
     if (field == Field::Fps) return ControlKind::Numeric;
     if (field == Field::ForceApplyReflex || field == Field::ForceApplyFg) return ControlKind::Action;
-    return Index(field) < LegacyCheckCount || field == Field::InputStatus
+    return Index(field) < LegacyCheckCount || field == Field::InputStatus || field == Field::SuppressSleep
         ? ControlKind::Checkbox : ControlKind::Choice;
 }
 
@@ -190,7 +196,7 @@ constexpr bool ValidControlKinds()
 static_assert(ValidControlKinds(), "Logical controls must match stable field descriptions");
 
 inline constexpr Field ReflexFields[] = {
-    Field::ReflexProbing, Field::ForceApplyReflex, Field::ReflexLimit, Field::Refresh, Field::Fps, Field::ForceBoost, Field::CountSleep
+    Field::ReflexProbing, Field::ForceApplyReflex, Field::ReflexLimit, Field::Refresh, Field::Fps, Field::ForceBoost, Field::CountSleep, Field::SuppressSleep
 };
 
 inline constexpr Field PresentationFields[] = {

@@ -1,13 +1,18 @@
 # ReflexProbe Remote — engineering checkpoint
 
-**Current development checkpoint: v8 FG Force Apply (December 26, 2026)**
+**Current development checkpoint: v10 FG Force Apply and Reflex Sleep policies (December 26, 2026)**
 
-The experimental FG branch adds independent FG readiness in the snapshot and
-fixed action field 32 to the existing setting request/result transport.
+The combined experimental branch adds independent FG readiness in the snapshot and
+fixed action field 33 to the existing setting request/result transport.
 Both header buttons share the presentation and authorization paths, including
-the font-measured minimum width. IPC remains 35. All four portable C++ tests
-and the Python v8 inspector self-test pass; Windows GUI and game-side testing
-remain pending.
+the font-measured minimum width. Count Sleep (field 3) and Suppress Sleep
+(field 32) use independent ordinary checkbox requests, with the latter appended
+to the snapshot check array. Both share one outlined row with the common label
+outside. Read-only peers see state; read-write peers may change either when
+the Controller permits. The Controller owns acquisition locks; selecting either
+at acquisition allows live edits of both. No new messages, timers or workers.
+The combined Controller/DLL IPC is 37. Windows GUI and game-side tests for the
+combined branch remain pending.
 
 **Previous checkpoint: v7 Reflex Force Apply (December 24, 2026)**
 

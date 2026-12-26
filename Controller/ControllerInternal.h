@@ -78,6 +78,7 @@ enum ControlId : int {
     IDC_FG_INPUT_LIST,
     IDC_FG_INPUT_DETAILS,
     IDC_FORCE_APPLY_REFLEX,
+    IDC_SUPPRESS_REFLEX_SLEEP,
     IDC_FORCE_APPLY_FG // Controller-only experimental action
 };
 
@@ -236,6 +237,9 @@ struct AppState {
     HWND fpsLabel = nullptr;
     HWND forceBoost = nullptr;
     HWND countReflexSleep = nullptr;
+    HWND suppressReflexSleep = nullptr;
+    HWND reflexSleepFrame = nullptr;
+    HWND reflexSleepLabel = nullptr;
     HWND launch = nullptr;
     HWND watch = nullptr;
     HWND enableHotkeys = nullptr;
@@ -335,7 +339,7 @@ struct AppState {
     bool watchOverrideEnabled = false;
     uint32_t watchOverrideUs = 0;
     bool watchForceBoostWhenOn = false;
-    bool watchCountReflexSleepCalls = false;
+    LONG watchReflexSleepPolicy = 0;
     bool watchProbeReflex = true;
     bool watchProbeDlssFg = false;
     bool watchProbePresentation = false;
@@ -360,6 +364,7 @@ struct AppState {
     CapturedReflexEvent stateEvent{};
     uint64_t stateRepeatCount = 0;
     uint64_t stateSleepCount = 0;
+    uint64_t stateSuppressedSleepCount = 0;
     FgStateRun fgRuns[kFgTrackedStreams]{};
     PresentationStateRun presentationRuns[kPresentationTrackedStreams]{};
     bool presentationTrackingOverflowWarned = false;
@@ -373,7 +378,7 @@ extern AppState g_app;
 PresentationPolicy ReadPresentationPolicyFromUi();
 void LogInitialPresentationPolicy(bool probingEnabled);
 void LogInitialTargetPolicy(bool overrideEnabled, uint32_t overrideUs, bool forceBoostWhenOn,
-                            bool countReflexSleepCalls, bool probeReflex, bool probeDlssFg,
+                            LONG reflexSleepPolicy, bool probeReflex, bool probeDlssFg,
                             bool probePresentation, const FgPolicy& fgPolicy);
 void CleanupTarget();
 void UpdateAcquisitionControls();
@@ -411,17 +416,17 @@ bool InjectDll(HANDLE process, DWORD processId, const wchar_t* dllPath,
                wchar_t* error, size_t errorCount);
 bool CreateSharedState(DWORD processId, const wchar_t* targetPath,
                        bool overrideEnabled, uint32_t overrideUs, bool forceBoostWhenOn,
-                       bool countReflexSleepCalls, bool probeReflex, bool probeDlssFg,
+                       LONG reflexSleepPolicy, bool probeReflex, bool probeDlssFg,
                        bool probePresentation,
                        const FgPolicy& fgPolicy, wchar_t* error, size_t errorCount);
 bool ArmProcessWatch(const wchar_t* targetPath, bool overrideEnabled, uint32_t overrideUs,
-                     bool forceBoostWhenOn, bool countReflexSleepCalls,
+                     bool forceBoostWhenOn, LONG reflexSleepPolicy,
                      bool probeReflex, bool probeDlssFg, bool probePresentation, const FgPolicy& fgPolicy,
                      wchar_t* error, size_t errorCount);
 void CancelProcessWatch(bool logCancellation);
 void PollProcessWatch();
 bool AttachRunningProcess(const wchar_t* targetPath, bool overrideEnabled, uint32_t overrideUs,
-                          bool forceBoostWhenOn, bool countReflexSleepCalls,
+                          bool forceBoostWhenOn, LONG reflexSleepPolicy,
                           bool probeReflex, bool probeDlssFg, bool probePresentation, const FgPolicy& fgPolicy,
                      wchar_t* error, size_t errorCount);
 

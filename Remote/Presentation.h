@@ -39,7 +39,7 @@ constexpr Ui::Field HeadingAction(const Ui::Group& group)
 constexpr bool PanelRow(const Ui::Group& group, Ui::Field field)
 {
     return DisplayField(field) && field != HeadingField(group) &&
-        Ui::Kind(field) != Ui::ControlKind::Action;
+        Ui::Kind(field) != Ui::ControlKind::Action && field != Ui::Field::SuppressSleep;
 }
 constexpr size_t RowCount(size_t panel)
 {

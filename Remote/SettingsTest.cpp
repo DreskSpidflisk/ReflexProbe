@@ -42,7 +42,13 @@ int main()
     Require(!W::EncodeSettingRequest({9, F::Fps, 0, std::string_view("1\0", 2)}, frame));
     Require(!W::EncodeSettingRequest({0, F::ReflexLimit, 1, {}}, frame));
     Require(!W::EncodeSettingRequest({1, F::ReflexLimit, 2, {}}, frame));
-    Require(Ui::Index(F::ForceApplyReflex) == 31 && Ui::Index(F::ForceApplyFg) == 32);
+    Require(Ui::Index(F::ForceApplyReflex) == 31);
+    Require(Ui::Index(F::SuppressSleep) == 32);
+    Require(Ui::Index(F::ForceApplyFg) == 33);
+    Require(Ui::CheckIndex(F::SuppressSleep) == 25);
+    Require(W::EncodeSettingRequest({1, F::SuppressSleep, 0, {}}, frame));
+    Require(W::DecodeSettingRequest(frame.bytes.data(), frame.size, out) && out.field == F::SuppressSleep && out.value == 0);
+    Require(!W::EncodeSettingRequest({1, F::SuppressSleep, 2, {}}, frame));
     for (auto field : {F::ForceApplyReflex, F::ForceApplyFg}) {
         Require(W::EncodeSettingRequest({1, field, 1, {}}, frame));
         Require(frame.bytes[16] == Ui::Index(field));

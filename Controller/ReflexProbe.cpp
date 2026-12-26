@@ -73,6 +73,7 @@ constexpr int kSettingControlIds[] = {
     IDC_OVERRIDE_FPS,
     IDC_FG_INPUT_STATUS,
     IDC_FORCE_APPLY_REFLEX,
+    IDC_SUPPRESS_REFLEX_SLEEP,
     IDC_FORCE_APPLY_FG,
 };
 static_assert(_countof(kSettingControlIds) == Ui::FieldCount);
@@ -558,6 +559,26 @@ void SetSettingAvailability(HWND control, Ui::Field field, bool prerequisites, b
     EnableWindow(control, ReflexProbeRemoteProtocol::IsAvailable(reason));
 }
 
+LONG ReadReflexSleepPolicyFromUi()
+{
+    return (Button_GetCheck(g_app.countReflexSleep) == BST_CHECKED ? ReflexProbeProtocol::SleepCount : 0) |
+        (Button_GetCheck(g_app.suppressReflexSleep) == BST_CHECKED ? ReflexProbeProtocol::SleepSuppress : 0);
+}
+
+void CommitReflexSleepUiChange()
+{
+    if (!g_app.shared || !g_app.shared->wrapReflexSleep) return;
+    const LONG policy = ReadReflexSleepPolicyFromUi();
+    const LONG previous = InterlockedExchange(&g_app.shared->reflexSleepPolicy, policy);
+    if ((previous ^ policy) & ReflexProbeProtocol::SleepCount)
+        AppendStatusLine((policy & ReflexProbeProtocol::SleepCount)
+            ? L"Reflex Sleep call counting: enabled." : L"Reflex Sleep call counting: disabled.");
+    if ((previous ^ policy) & ReflexProbeProtocol::SleepSuppress)
+        AppendStatusLine((policy & ReflexProbeProtocol::SleepSuppress)
+            ? L"Reflex Sleep call suppression: enabled; wrapped calls will return success without invoking NVIDIA."
+            : L"Reflex Sleep call suppression: disabled; wrapped calls will forward to NVIDIA.");
+}
+
 void UpdateAcquisitionControls()
 {
     const bool targetActive = g_app.process != nullptr;
@@ -677,8 +698,17 @@ void UpdateAcquisitionControls()
         SetSettingAvailability(g_app.overrideFps, Ui::Field::Fps, frameOverridePrerequisites && !g_app.overrideRefreshHz, watching);
     if (g_app.forceBoost)
         SetSettingAvailability(g_app.forceBoost, Ui::Field::ForceBoost, reflexEnabled, watching);
+    const bool sleepLocked = watching || (targetActive && (!g_app.shared || !g_app.shared->wrapReflexSleep));
+    const bool legacySleep = targetActive && g_app.shared &&
+        (g_app.shared->backend == ReflexProbeProtocol::ReflexBackendLegacyFeatureConstants ||
+         g_app.shared->backend == ReflexProbeProtocol::ReflexBackendLegacyPluginConstants);
+    const bool sleepAvailable = reflexEnabled && !legacySleep;
     if (g_app.countReflexSleep)
-        SetSettingAvailability(g_app.countReflexSleep, Ui::Field::CountSleep, reflexEnabled, probeSelectionLocked);
+        SetSettingAvailability(g_app.countReflexSleep, Ui::Field::CountSleep, sleepAvailable, sleepLocked);
+    if (g_app.suppressReflexSleep)
+        SetSettingAvailability(g_app.suppressReflexSleep, Ui::Field::SuppressSleep, sleepAvailable, sleepLocked);
+    if (g_app.reflexSleepLabel)
+        EnableWindow(g_app.reflexSleepLabel, sleepAvailable && !sleepLocked);
     if (g_app.clearHistory)
         EnableWindow(g_app.clearHistory, !targetActive && !watching);
     RefreshFgInputPane();
@@ -829,7 +859,8 @@ ReflexProbeRemoteProtocol::SettingOutcome ApplyRemoteSetting(
         return CommitReflexLimitUiChange(false, true, false) ? Outcome::Accepted : Outcome::Failed;
     case F::ForceBoost:
         return ApplyPolicyToShared(false, true, false) ? Outcome::Accepted : Outcome::Failed;
-    case F::CountSleep: case F::GetState: case F::InputTrace: break;
+    case F::CountSleep: case F::SuppressSleep: CommitReflexSleepUiChange(); break;
+    case F::GetState: case F::InputTrace: break;
     case F::InputStatus: RefreshFgInputPane(); break;
     case F::Synthetic:
         UpdateAcquisitionControls(); UpdateSyntheticStatusLabel(); break;
@@ -1301,8 +1332,7 @@ bool LaunchAndInject()
     bool overrideEnabled = false;
     uint32_t overrideUs = 0;
     const bool forceBoostWhenOn = Button_GetCheck(g_app.forceBoost) == BST_CHECKED;
-    const bool countReflexSleepCalls =
-        Button_GetCheck(g_app.countReflexSleep) == BST_CHECKED;
+    const LONG reflexSleepPolicy = ReadReflexSleepPolicyFromUi();
     const bool probeReflex = ReflexProbingSelected();
     const bool probeDlssFg = FgProbingSelected();
     const bool probePresentation = PresentationProbingSelected();
@@ -1367,7 +1397,7 @@ bool LaunchAndInject()
     }
 
     if (!CreateSharedState(process.dwProcessId, gamePath,
-            overrideEnabled, overrideUs, forceBoostWhenOn, countReflexSleepCalls,
+            overrideEnabled, overrideUs, forceBoostWhenOn, reflexSleepPolicy,
             probeReflex, probeDlssFg, probePresentation, fgPolicy, error, _countof(error))) {
         TerminateProcess(process.hProcess, 1);
         CloseHandle(process.hThread);
@@ -1429,7 +1459,7 @@ bool LaunchAndInject()
     swprintf_s(line, L"Launched %s (PID %lu) and injected ReflexProbe64.dll.", PathFileName(gamePath), process.dwProcessId);
     AppendStatusLine(line);
     LogInitialTargetPolicy(overrideEnabled, overrideUs, forceBoostWhenOn,
-        countReflexSleepCalls, probeReflex, probeDlssFg, probePresentation, fgPolicy);
+        reflexSleepPolicy, probeReflex, probeDlssFg, probePresentation, fgPolicy);
 
     return true;
 }
@@ -1437,7 +1467,7 @@ bool LaunchAndInject()
 bool ReadTargetAndPolicyForExternalAcquisition(
     wchar_t* gamePath, size_t gamePathCount,
     bool& overrideEnabled, uint32_t& overrideUs, bool& forceBoostWhenOn,
-    bool& countReflexSleepCalls, bool& probeReflex, bool& probeDlssFg,
+    LONG& reflexSleepPolicy, bool& probeReflex, bool& probeDlssFg,
     bool& probePresentation,
     FgPolicy& fgPolicy, wchar_t* error, size_t errorCount)
 {
@@ -1465,13 +1495,12 @@ bool ReadTargetAndPolicyForExternalAcquisition(
         return false;
     }
     forceBoostWhenOn = Button_GetCheck(g_app.forceBoost) == BST_CHECKED;
-    countReflexSleepCalls =
-        Button_GetCheck(g_app.countReflexSleep) == BST_CHECKED;
+    reflexSleepPolicy = ReadReflexSleepPolicyFromUi();
     if (!probeReflex) {
         overrideEnabled = false;
         overrideUs = 0;
         forceBoostWhenOn = false;
-        countReflexSleepCalls = false;
+        reflexSleepPolicy = 0;
         return true;
     }
     return ParseOverrideFromUi(overrideEnabled, overrideUs, error, errorCount);
@@ -1488,7 +1517,7 @@ bool ToggleWatchAndInject()
     bool overrideEnabled = false;
     uint32_t overrideUs = 0;
     bool forceBoostWhenOn = false;
-    bool countReflexSleepCalls = false;
+    LONG reflexSleepPolicy = 0;
     bool probeReflex = true;
     bool probeDlssFg = false;
     bool probePresentation = false;
@@ -1497,13 +1526,13 @@ bool ToggleWatchAndInject()
 
     if (!ReadTargetAndPolicyForExternalAcquisition(
             gamePath, _countof(gamePath), overrideEnabled, overrideUs, forceBoostWhenOn,
-            countReflexSleepCalls, probeReflex, probeDlssFg, probePresentation, fgPolicy, error, _countof(error))) {
+            reflexSleepPolicy, probeReflex, probeDlssFg, probePresentation, fgPolicy, error, _countof(error))) {
         MessageBoxW(g_app.window, error, L"ReflexProbe", MB_ICONWARNING);
         return false;
     }
 
     if (!ArmProcessWatch(gamePath, overrideEnabled, overrideUs, forceBoostWhenOn,
-            countReflexSleepCalls, probeReflex, probeDlssFg, probePresentation, fgPolicy, error, _countof(error))) {
+            reflexSleepPolicy, probeReflex, probeDlssFg, probePresentation, fgPolicy, error, _countof(error))) {
         MessageBoxW(g_app.window, error, L"ReflexProbe Watch + Inject", MB_ICONERROR);
         return false;
     }
@@ -1517,7 +1546,7 @@ bool AttachToRunningTarget()
     bool overrideEnabled = false;
     uint32_t overrideUs = 0;
     bool forceBoostWhenOn = false;
-    bool countReflexSleepCalls = false;
+    LONG reflexSleepPolicy = 0;
     bool probeReflex = true;
     bool probeDlssFg = false;
     bool probePresentation = false;
@@ -1526,13 +1555,13 @@ bool AttachToRunningTarget()
 
     if (!ReadTargetAndPolicyForExternalAcquisition(
             gamePath, _countof(gamePath), overrideEnabled, overrideUs, forceBoostWhenOn,
-            countReflexSleepCalls, probeReflex, probeDlssFg, probePresentation, fgPolicy, error, _countof(error))) {
+            reflexSleepPolicy, probeReflex, probeDlssFg, probePresentation, fgPolicy, error, _countof(error))) {
         MessageBoxW(g_app.window, error, L"ReflexProbe", MB_ICONWARNING);
         return false;
     }
 
     if (!AttachRunningProcess(gamePath, overrideEnabled, overrideUs, forceBoostWhenOn,
-            countReflexSleepCalls, probeReflex, probeDlssFg, probePresentation, fgPolicy, error, _countof(error))) {
+            reflexSleepPolicy, probeReflex, probeDlssFg, probePresentation, fgPolicy, error, _countof(error))) {
         MessageBoxW(g_app.window, error, L"ReflexProbe Attach", MB_ICONERROR);
         return false;
     }
@@ -1739,14 +1768,18 @@ void CreateControllerControls(HWND window)
     EnableWindow(g_app.overrideFps, FALSE);
 
     controls.Add(g_app.fpsLabel, L"STATIC", Ui::Fps.wide,
-        WS_VISIBLE);
+        WS_VISIBLE | SS_CENTERIMAGE);
 
     controls.Add(g_app.forceBoost, L"BUTTON", Ui::ForceBoost.wide,
         WS_VISIBLE | BS_AUTOCHECKBOX, IDC_FORCE_BOOST);
     Button_SetCheck(g_app.forceBoost, BST_CHECKED);
 
-    controls.Add(g_app.countReflexSleep, L"BUTTON", Ui::CountSleep.wide,
+    controls.Add(g_app.countReflexSleep, L"BUTTON", Ui::Count.wide,
         WS_VISIBLE | BS_AUTOCHECKBOX, IDC_COUNT_REFLEX_SLEEP);
+    controls.Add(g_app.suppressReflexSleep, L"BUTTON", Ui::Suppress.wide,
+        WS_VISIBLE | BS_AUTOCHECKBOX, IDC_SUPPRESS_REFLEX_SLEEP);
+    controls.Add(g_app.reflexSleepLabel, L"STATIC", Ui::ReflexSleepCalls.wide,
+        WS_VISIBLE | SS_CENTERIMAGE);
 
     // Acquisition controls.
     controls.Add(g_app.launch, L"BUTTON", L"Launch + Inject",
@@ -1824,6 +1857,7 @@ void CreateControllerControls(HWND window)
     // they sit behind the radio buttons in sibling Z order. They are
     // disabled, have no control IDs or group/tab-stop styles, and draw
     // only a decorative border without accepting input.
+    controls.Decoration(g_app.reflexSleepFrame, WS_VISIBLE | WS_DISABLED | SS_ETCHEDFRAME);
     controls.Decoration(g_app.fgMenuFrame, WS_VISIBLE | WS_DISABLED | SS_ETCHEDFRAME);
     controls.Decoration(g_app.fgRetentionFrame, WS_VISIBLE | WS_DISABLED | SS_ETCHEDFRAME);
     controls.Decoration(g_app.presentationTearingFrame, WS_VISIBLE | WS_DISABLED | SS_ETCHEDFRAME);
@@ -1938,6 +1972,9 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 StartForceApplyFg();
             return 0;
         case IDC_COUNT_REFLEX_SLEEP:
+        case IDC_SUPPRESS_REFLEX_SLEEP:
+            if (HIWORD(wParam) == BN_CLICKED) CommitReflexSleepUiChange();
+            return 0;
         case IDC_FG_WRAP_GET_STATE:
         case IDC_FG_INPUT_TRACE:
             return 0;

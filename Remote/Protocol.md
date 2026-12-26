@@ -1,4 +1,4 @@
-# ReflexProbe Remote protocol v8 (development)
+# ReflexProbe Remote protocol v10 (development)
 
 This is an independent versioned protocol, not the controller/DLL IPC
 protocol. Configuration edits are accepted only from approved read-write
@@ -56,24 +56,25 @@ truncated frames, malformed UTF-8 and malformed snapshot fields.
 There is no client hello: the server sends the initial approved snapshot
 and the client checks its version before issuing any requests. The server
 checks the version of every inbound frame.
-Versions 1 through 8 are mutually incompatible; rebuild both ends together.
+Versions 1 through 10 are mutually incompatible; rebuild both ends together.
 The released v1.2.0 binaries use protocol v4. Version 6 appends one checkbox
 to the v5 snapshot checkbox array and adds independent FG status messages.
 Existing setting IDs are unchanged; FG Input Status is field ID 30.
 The Controller/DLL IPC advanced from 32 to 33 for that release.
 Version 7 adds one Reflex Force Apply availability byte before access,
-and a fixed action as field ID 31. Reflex Force Apply uses IPC 34.
-Version 8 adds one FG Force Apply availability byte and fixed action field
-ID 32, reusing the existing setting request/result messages. The
-experimental FG branch uses IPC 35; adding Remote FG Force Apply does not
-change that IPC version.
+and a fixed action as field ID 31 (IPC 34). Experimental v8 added FG Force Apply
+readiness and field 32 (IPC 35). Main's v9 added Suppress Sleep as field 32,
+preserving Count Sleep field 3 (IPC 36). Combined development v10 preserves
+main's field 32 and moves the FG Force Apply action to field 33. Both readiness
+bytes and all 26 checkboxes are present. Controller/DLL IPC is now 37.
+These protocol versions are incompatible.
 
 ## Snapshot payload
 
 Fields follow each other without padding, in the exact order below.
 
 1. Acquisition state: u8 (0 Idle, 1 Watching, 2 Active).
-2. Twenty-five checkbox bytes, each containing bit 0 = checked and
+2. Twenty-six checkbox bytes, each containing bit 0 = checked and
    bits 1–7 = availability reason code. Order:
 
        reflexProbing, overrideEnable, forceBoost, countReflexSleep,
@@ -82,7 +83,7 @@ Fields follow each other without padding, in the exact order below.
        fgRetentionOff, fgRetentionOn, fgGetState, fgInputTrace,
        fgSyntheticInputs, fgDetailedDiagnostics, presentationProbing,
        presentationSyncOverride, presentationTearingOverride,
-       presentationTearingOff, presentationTearingOn, enableHotkeys, fgInputStatus
+       presentationTearingOff, presentationTearingOn, enableHotkeys, fgInputStatus, suppressReflexSleep
 
    The hotkey field retains its wire position while the control is
    temporarily disabled and hidden in both applications.
@@ -124,7 +125,8 @@ Fields follow each other without padding, in the exact order below.
    Version 3 added exactly one payload byte to v2. Versions 4 and 5 retain
    the entire v3 snapshot payload unchanged; v6 adds the status checkbox.
    v7 inserts the Reflex Force Apply byte before access; v8 inserts the
-   FG Force Apply byte between Reflex readiness and access.
+   FG Force Apply byte between Reflex readiness and access. v9 appends Suppress
+   Sleep to the checkbox array. v10 combines both additions.
 
 Availability reason codes: 0 = available, 1 = unavailable (configuration
 prerequisite), 2 = locked (acquisition lifecycle), 3–127 reserved for future
@@ -164,8 +166,9 @@ ID. A scalar value follows as a u32 (payload length 9):
 - FG Off mode: 0 = After Success, 1 = Always.
 - Sync interval: 0–4.
 - Capture mode: 0 = State Changes, 1 = Raw Debug, 2 = Bootstrap Only.
+- Reflex Sleep Count (field 3) and Suppress (field 32): independent 0/1 values, live only if wrapping was requested at acquisition. The Controller supplies availability; read-only clients cannot edit.
 - Reflex Force Apply (field 31): 1 = press; all other values invalid.
-- FG Force Apply (field 32): 1 = press; all other values invalid.
+- FG Force Apply (field 33): 1 = press; all other values invalid.
 
 For FPS (field 29), the remaining payload is 1–63 ASCII bytes, a
 nonnegative decimal spelling (optional leading + and decimal exponent).

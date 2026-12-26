@@ -15,6 +15,7 @@ void ResetLiveStateTracking()
     g_app.stateEvent = {};
     g_app.stateRepeatCount = 0;
     g_app.stateSleepCount = 0;
+    g_app.stateSuppressedSleepCount = 0;
     for (size_t i = 0; i < kFgTrackedStreams; ++i)
         g_app.fgRuns[i] = {};
     g_app.fgTrackingOverflowWarned = false;
@@ -789,8 +790,9 @@ void FormatReflexDisplayLine(const CapturedReflexEvent& event, bool newState,
 void FormatSleepDisplayLine(const CapturedReflexEvent& event,
                             wchar_t* line, size_t lineCount)
 {
-    swprintf_s(line, lineCount, L"%s #%ld: result=%ld",
-        BackendSleepCallName(event.backend), event.sequence, event.result);
+    swprintf_s(line, lineCount, L"%s #%ld: %sresult=%ld",
+        BackendSleepCallName(event.backend), event.sequence,
+        event.effectiveMode ? L"suppressed; synthetic " : L"", event.result);
 }
 
 void AppendReflexEvent(const CapturedReflexEvent& event, bool newState)
@@ -1520,9 +1522,16 @@ void AppendSleepCount(uint64_t sleepCount, const CapturedReflexEvent& state,
         return;
 
     wchar_t line[180]{};
-    swprintf_s(line, L"Reflex Sleep: %llu calls since %s #%ld.",
-        static_cast<unsigned long long>(sleepCount),
-        ReflexCallName(state), state.sequence);
+    if (g_app.stateSuppressedSleepCount)
+        swprintf_s(line, L"Reflex Sleep: %llu calls (%llu forwarded, %llu suppressed) since %s #%ld.",
+            static_cast<unsigned long long>(sleepCount),
+            static_cast<unsigned long long>(sleepCount - g_app.stateSuppressedSleepCount),
+            static_cast<unsigned long long>(g_app.stateSuppressedSleepCount),
+            ReflexCallName(state), state.sequence);
+    else
+        swprintf_s(line, L"Reflex Sleep: %llu calls since %s #%ld.",
+            static_cast<unsigned long long>(sleepCount),
+            ReflexCallName(state), state.sequence);
     AppendDisplayLineAtQpc(line, eventQpc);
 }
 
@@ -1610,6 +1619,7 @@ bool SetCaptureMode(CaptureMode mode, bool showError)
     g_app.haveStateEvent = false;
     g_app.stateRepeatCount = 0;
     g_app.stateSleepCount = 0;
+    g_app.stateSuppressedSleepCount = 0;
     for (auto& run : g_app.presentationRuns)
         run = {};
     g_app.presentationTrackingOverflowWarned = false;
@@ -1683,8 +1693,10 @@ void HandleCapturedReflexEvent(const CapturedReflexEvent& event)
     }
 
     if (event.kind == ReflexProbeProtocol::ReflexEventSleep) {
-        if (g_app.haveStateEvent)
+        if (g_app.haveStateEvent) {
             ++g_app.stateSleepCount;
+            if (event.effectiveMode) ++g_app.stateSuppressedSleepCount;
+        }
         return;
     }
 
@@ -1693,6 +1705,7 @@ void HandleCapturedReflexEvent(const CapturedReflexEvent& event)
         g_app.stateEvent = event;
         g_app.stateRepeatCount = 0;
         g_app.stateSleepCount = 0;
+        g_app.stateSuppressedSleepCount = 0;
         AppendReflexEvent(event, true);
     } else if (event.kind != ReflexProbeProtocol::ReflexEventForceApply &&
                SameReflexState(g_app.stateEvent, event)) {
@@ -1704,6 +1717,7 @@ void HandleCapturedReflexEvent(const CapturedReflexEvent& event)
         g_app.stateEvent = event;
         g_app.stateRepeatCount = 0;
         g_app.stateSleepCount = 0;
+        g_app.stateSuppressedSleepCount = 0;
     }
 }
 void RecordRunBoundary(LONGLONG eventQpc)
@@ -1746,11 +1760,11 @@ void PollSharedState()
         const LONG previousHookState = g_app.lastHookState;
         g_app.lastHookState = hookState;
         const bool warnLegacySleep =
-            g_app.shared->countReflexSleepCalls != 0 &&
+            g_app.shared->wrapReflexSleep != 0 &&
             (backend == ReflexProbeProtocol::ReflexBackendLegacyFeatureConstants ||
              backend == ReflexProbeProtocol::ReflexBackendLegacyPluginConstants);
         const wchar_t* legacySleepNote = warnLegacySleep
-            ? L"\r\nNOTE: Reflex Sleep counting unavailable for Streamline 1.x (not intercepted by ReflexProbe)."
+            ? L"\r\nNOTE: Reflex Sleep counting and suppression unavailable for Streamline 1.x (not intercepted by ReflexProbe)."
             : L"";
         wchar_t line[2300]{};
         switch (hookState) {
@@ -1788,6 +1802,7 @@ void PollSharedState()
             break;
         }
         AppendStatusLine(line);
+        UpdateAcquisitionControls(); // refresh backend-dependent Sleep availability
     }
 
     const LONG fgHookBits = InterlockedCompareExchange(&g_app.shared->fgHookBits, 0, 0);
@@ -2011,8 +2026,8 @@ void PollSharedState()
         if (captured.kind == ReflexProbeProtocol::ReflexEventSleep &&
             captured.sequence == 1) {
             wchar_t line[192]{};
-            swprintf_s(line, L"Reflex Sleep interception confirmed: %s (first call observed).",
-                BackendSleepCallName(captured.backend));
+            swprintf_s(line, L"Reflex Sleep interception confirmed: %s (first counted call %s).",
+                BackendSleepCallName(captured.backend), captured.effectiveMode ? L"suppressed" : L"forwarded");
             AppendStatusLineAtQpc(line, captured.qpc);
         }
         // Explicit Force Apply calls remain visible even in Bootstrap Only.

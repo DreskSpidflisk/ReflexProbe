@@ -24,7 +24,7 @@ int main()
     Require(Ui::ValidPresentation() && Ui::GroupCount == 4);
     Require(std::string(Ui::Groups[0].title) == "Reflex" &&
         std::string(Ui::Groups[1].title) == "Presentation (DXGI)");
-    Require(Ui::Groups[0].count == 7 && Ui::Groups[1].count == 6 &&
+    Require(Ui::Groups[0].count == 8 && Ui::Groups[1].count == 6 &&
         Ui::Groups[2].count == 2 && Ui::Groups[3].count == 18);
     Require(Ui::ReflexFields[1] == Ui::Field::ForceApplyReflex &&
         Ui::ReflexFields[2] == Ui::Field::ReflexLimit &&
@@ -83,7 +83,7 @@ int main()
         }
         Require(P::DisplayField(field) == Ui::IsDisplayedField(field));
     }
-    Require(checks == 18 && choices == 5 && numeric == 1 &&
+    Require(checks == 19 && choices == 5 && numeric == 1 &&
         radios == 3 && continuations == 3 && hidden == 1 && actions == 2);
     Require(Ui::Kind(Ui::Field::Hotkeys) == K::Hidden);
     Require(Ui::Kind(Ui::Field::CaptureMode) == K::Choice);

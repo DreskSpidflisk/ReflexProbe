@@ -486,7 +486,7 @@ void PublishSettingsEvent(ReflexProbeProtocol::ReflexBackend backend,
     InterlockedExchange(&event.sequence, serial);
 }
 
-void PublishSleepEvent(ReflexProbeProtocol::ReflexBackend backend, LONG result)
+void PublishSleepEvent(ReflexProbeProtocol::ReflexBackend backend, LONG result, bool suppressed)
 {
     if (!g_shared)
         return;
@@ -506,7 +506,7 @@ void PublishSleepEvent(ReflexProbeProtocol::ReflexBackend backend, LONG result)
     event.callSequence = sleepSequence;
     event.backend = backend;
     event.requestedMode = 0;
-    event.effectiveMode = 0;
+    event.effectiveMode = suppressed ? 1 : 0; // Sleep event: bypassed, not a native result
     event.requestedUs = 0;
     event.effectiveUs = 0;
     event.result = result;
@@ -1100,9 +1100,12 @@ int32_t __cdecl HookNvapiD3DSleep(void* device)
     if (!real)
         return -4; // NVAPI_API_NOT_INITIALIZED
 
-    const int32_t result = real(device);
-    PublishSleepEvent(ReflexProbeProtocol::ReflexBackendNativeNvapiD3D,
-        static_cast<LONG>(result));
+    const LONG policy = g_shared->reflexSleepPolicy;
+    const bool suppressed = (policy & ReflexProbeProtocol::SleepSuppress) != 0;
+    const int32_t result = suppressed ? 0 : real(device);
+    if (policy & ReflexProbeProtocol::SleepCount)
+        PublishSleepEvent(ReflexProbeProtocol::ReflexBackendNativeNvapiD3D,
+            static_cast<LONG>(result), suppressed);
     return result;
 }
 
@@ -1128,7 +1131,7 @@ void* __cdecl HookNvapiQueryInterface(uint32_t interfaceId)
     }
 
     if (interfaceId == kNvapiD3DSleepId && IsReflexProbingEnabled() &&
-        g_shared->countReflexSleepCalls) {
+        g_shared->wrapReflexSleep) {
         if (!BindOriginal(g_realNvapiD3DSleep, reinterpret_cast<PFunNvapiD3DSleep*>(function), &HookNvapiD3DSleep))
             return function;
         MarkWrapped(ReflexProbeProtocol::WrappedNvapiSleep);
@@ -1144,9 +1147,12 @@ sl::Result HookReflexSleep(const sl::FrameToken& frame)
     if (!real)
         return sl::Result::eErrorNotInitialized;
 
-    const sl::Result result = real(frame);
-    PublishSleepEvent(ReflexProbeProtocol::ReflexBackendModernSetOptions,
-        static_cast<LONG>(result));
+    const LONG policy = g_shared->reflexSleepPolicy;
+    const bool suppressed = (policy & ReflexProbeProtocol::SleepSuppress) != 0;
+    const sl::Result result = suppressed ? sl::Result::eOk : real(frame);
+    if (policy & ReflexProbeProtocol::SleepCount)
+        PublishSleepEvent(ReflexProbeProtocol::ReflexBackendModernSetOptions,
+            static_cast<LONG>(result), suppressed);
     return result;
 }
 
@@ -1440,7 +1446,7 @@ sl::Result HookGetFeatureFunction(sl::Feature feature, const char* functionName,
         MarkWrapped(ReflexProbeProtocol::WrappedReflexSet);
         InterlockedExchange(&g_modernReflexCaptured, 1);
     } else if (IsReflexProbingEnabled() && strcmp(functionName, "slReflexSleep") == 0 &&
-               g_shared->countReflexSleepCalls) {
+               g_shared->wrapReflexSleep) {
         if (!BindOriginal(g_realReflexSleep, reinterpret_cast<PFun_slReflexSleep*>(function), &HookReflexSleep))
             return result;
         function = reinterpret_cast<void*>(&HookReflexSleep);
@@ -1481,7 +1487,7 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
     // GetProcAddress can be common even when no NVAPI function is requested.
     const bool nvapiName = IsReflexProbingEnabled() &&
         (strcmp(procName, "nvapi_QueryInterface") == 0 ||
-         (g_shared->countReflexSleepCalls &&
+         (g_shared->wrapReflexSleep &&
           strcmp(procName, "NvAPI_D3D_Sleep") == 0)) &&
         !HasStreamlineReflexBoundary();
     const bool presentationName = IsPresentationProbingEnabled() &&
@@ -1514,7 +1520,7 @@ FARPROC WINAPI HookApplicationGetProcAddress(HMODULE module, LPCSTR procName)
 
     if (IsReflexProbingEnabled() && strcmp(procName, "NvAPI_D3D_Sleep") == 0 &&
         _wcsicmp(moduleName, L"nvapi64.dll") == 0 &&
-        g_shared->countReflexSleepCalls) {
+        g_shared->wrapReflexSleep) {
         if (!BindOriginal(g_realNvapiD3DSleep, reinterpret_cast<PFunNvapiD3DSleep*>(result), &HookNvapiD3DSleep))
             return result;
         MarkWrapped(ReflexProbeProtocol::WrappedNvapiSleep);
@@ -1717,7 +1723,7 @@ bool PatchApplicationNvapiResolver(bool& armedAny)
             const bool sleepMatches =
                 (importedName && strcmp(importedName, "NvAPI_D3D_Sleep") == 0) ||
                 (expectedSleep && current == expectedSleep);
-            if (sleepMatches && g_shared && g_shared->countReflexSleepCalls) {
+            if (sleepMatches && g_shared && g_shared->wrapReflexSleep) {
                 armedAny = true;
                 if (current != reinterpret_cast<void*>(&HookNvapiD3DSleep)) {
                     if (!BindOriginal(g_realNvapiD3DSleep, reinterpret_cast<PFunNvapiD3DSleep*>(current), &HookNvapiD3DSleep))
