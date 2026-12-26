@@ -357,7 +357,7 @@ int LayoutReflexGroup(const AppState& ui, int top, int width)
         kOverrideFpsWidth + fpsLabelWidth + boostWidth + sleepWidth +
         3 * kInlineGap + 2 * kPolicyGap;
 
-    // Wrap the two policy checkboxes if the whole row would not fit.
+    // Wrap the Boost and Sleep policy controls if the whole row would not fit.
     const bool wrapPolicies = startX + rowWidth > kMargin + width - 10;
     const int extraHeight = wrapPolicies ? 28 : 0;
     const int height = kReflexGroupHeight + extraHeight;
@@ -373,14 +373,14 @@ int LayoutReflexGroup(const AppState& ui, int top, int width)
     row.Add(ui.overrideEnable, overrideWidth, kCheckboxHeight, kInlineGap);
     row.Combo(ui.overrideRefreshChoice, kOverrideRefreshWidth, 220, kInlineGap);
     row.Add(ui.overrideFps, kOverrideFpsWidth, 24, kInlineGap, -1);
-    row.Add(ui.fpsLabel, fpsLabelWidth, 20, kPolicyGap, 2);
+    row.Add(ui.fpsLabel, fpsLabelWidth, kCheckboxHeight, kPolicyGap);
 
     // Continue on the same row or restart immediately below it.
     if (wrapPolicies)
         row = ControlRow(startX, top + 22 + extraHeight);
     row.Add(ui.forceBoost, boostWidth, kCheckboxHeight, kPolicyGap);
     row.FramedCheckboxPair(ui.reflexSleepFrame, ui.countReflexSleep, ui.suppressReflexSleep, kInlineGap);
-    row.Add(ui.reflexSleepLabel, MeasurePlainLabelWidth(ui.reflexSleepLabel), 20, 0, 2);
+    row.Add(ui.reflexSleepLabel, MeasurePlainLabelWidth(ui.reflexSleepLabel), kCheckboxHeight);
     return top + height;
 }
 

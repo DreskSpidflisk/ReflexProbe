@@ -1764,7 +1764,7 @@ void CreateControllerControls(HWND window)
     EnableWindow(g_app.overrideFps, FALSE);
 
     controls.Add(g_app.fpsLabel, L"STATIC", Ui::Fps.wide,
-        WS_VISIBLE);
+        WS_VISIBLE | SS_CENTERIMAGE);
 
     controls.Add(g_app.forceBoost, L"BUTTON", Ui::ForceBoost.wide,
         WS_VISIBLE | BS_AUTOCHECKBOX, IDC_FORCE_BOOST);
@@ -1774,7 +1774,8 @@ void CreateControllerControls(HWND window)
         WS_VISIBLE | BS_AUTOCHECKBOX, IDC_COUNT_REFLEX_SLEEP);
     controls.Add(g_app.suppressReflexSleep, L"BUTTON", Ui::Suppress.wide,
         WS_VISIBLE | BS_AUTOCHECKBOX, IDC_SUPPRESS_REFLEX_SLEEP);
-    controls.Add(g_app.reflexSleepLabel, L"STATIC", Ui::ReflexSleepCalls.wide, WS_VISIBLE);
+    controls.Add(g_app.reflexSleepLabel, L"STATIC", Ui::ReflexSleepCalls.wide,
+        WS_VISIBLE | SS_CENTERIMAGE);
 
     // Acquisition controls.
     controls.Add(g_app.launch, L"BUTTON", L"Launch + Inject",
