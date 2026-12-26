@@ -60,6 +60,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="$(ReflexProbeRoot)Common\Protocol.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Common\FgPolicy.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\WrappedFunctions.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\ControlDescriptions.h" />
     <ClInclude Include="$(ReflexProbeRoot)Common\Version.h" />

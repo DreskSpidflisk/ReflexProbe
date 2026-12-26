@@ -77,77 +77,51 @@ HANDLE g_mapping = nullptr;
 ReflexProbeProtocol::SharedState* g_shared = nullptr;
 ReflexProbeReplay::SavedRequest g_savedReflexRequest;
 
-// Remember successful native Auto/On requests, including their original frame
-// count (even zero). In Always mode, a first successful forced Off -> On may
-// establish history, but no later Off request may overwrite it. A full table
-// fails closed for new viewports.
-constexpr size_t kVerifiedFgViewportCapacity = 64;
-struct VerifiedFgRequest {
-    uint32_t viewport = 0;
-    uint32_t requestedMode = 0;
-    uint32_t requestedFrames = 0;
-    bool used = false;
-};
+// Preserve the existing verified FG Off history and its locking. The
+// replay thread receives a Controller-side snapshot, never touches this lock.
+using ReflexProbeProtocol::FgEventData;
+using ReflexProbeProtocol::FgEventSetOptions;
+using ReflexProbeProtocol::FgEventForceApply;
+using ReflexProbeProtocol::FgVerifiedValue;
+using ReflexProbeProtocol::FgVerifiedHistory;
+using ReflexProbeProtocol::FgPolicyValues;
+using ReflexProbeProtocol::FgActiveMode;
+using ReflexProbeProtocol::FgSameValues;
+using ReflexProbeProtocol::ApplyFgPolicy;
+using ReflexProbeProtocol::FgReplayCommand;
+using ReflexProbeProtocol::FgOverrideOff;
+using ReflexProbeProtocol::FgOffAlways;
+using ReflexProbeProtocol::kFgModeOff;
+using ReflexProbeProtocol::kFgModeOn;
+using ReflexProbeProtocol::kFgModeAuto;
+using ReflexProbeProtocol::kFgModeDynamic;
+static_assert(static_cast<uint32_t>(sl::DLSSGMode::eOff) == kFgModeOff);
+static_assert(static_cast<uint32_t>(sl::DLSSGMode::eOn) == kFgModeOn);
+static_assert(static_cast<uint32_t>(sl::DLSSGMode::eAuto) == kFgModeAuto);
 SRWLOCK g_verifiedFgLock = SRWLOCK_INIT;
-VerifiedFgRequest g_verifiedFgRequests[kVerifiedFgViewportCapacity]{};
+FgVerifiedHistory g_verifiedFgRequests{};
 
-bool GetVerifiedFgRequest(uint32_t viewport, uint32_t& mode, uint32_t& frames)
+FgVerifiedValue GetVerifiedFgRequest(uint32_t viewport)
 {
-    bool found = false;
     AcquireSRWLockShared(&g_verifiedFgLock);
-    for (const VerifiedFgRequest& entry : g_verifiedFgRequests) {
-        if (entry.used && entry.viewport == viewport) {
-            mode = entry.requestedMode;
-            frames = entry.requestedFrames;
-            found = true;
-            break;
-        }
-    }
+    const FgVerifiedValue history = g_verifiedFgRequests.Find(viewport);
     ReleaseSRWLockShared(&g_verifiedFgLock);
-    return found;
+    return history;
 }
 
-void RememberVerifiedFgRequest(uint32_t viewport,
-    const ReflexProbeProtocol::FgEventData& data, sl::Result result,
-    bool allowOffBootstrap)
+void RememberVerifiedFgRequest(uint32_t viewport, const FgEventData& data,
+    sl::Result result, bool allowOffBootstrap)
 {
-    if (result != sl::Result::eOk)
+    if (result != sl::Result::eOk || !FgActiveMode(data.forwardedMode))
         return;
-
-    const bool nativeActive =
-        data.mode == static_cast<uint32_t>(sl::DLSSGMode::eAuto) ||
-        data.mode == static_cast<uint32_t>(sl::DLSSGMode::eOn);
-    const bool forwardedActive =
-        data.forwardedMode == static_cast<uint32_t>(sl::DLSSGMode::eAuto) ||
-        data.forwardedMode == static_cast<uint32_t>(sl::DLSSGMode::eOn);
-    const bool firstForcedOn = allowOffBootstrap &&
-        data.mode == static_cast<uint32_t>(sl::DLSSGMode::eOff) &&
-        data.forwardedMode == static_cast<uint32_t>(sl::DLSSGMode::eOn);
-    if (!forwardedActive || (!nativeActive && !firstForcedOn))
+    const bool nativeActive = FgActiveMode(data.mode);
+    const bool firstForcedOn = allowOffBootstrap && data.mode == kFgModeOff &&
+        data.forwardedMode == kFgModeOn;
+    if (!nativeActive && !firstForcedOn)
         return;
 
     AcquireSRWLockExclusive(&g_verifiedFgLock);
-    VerifiedFgRequest* available = nullptr;
-    bool alreadyVerified = false;
-    for (VerifiedFgRequest& entry : g_verifiedFgRequests) {
-        if (entry.used && entry.viewport == viewport) {
-            available = &entry;
-            alreadyVerified = true;
-            break;
-        }
-        if (!entry.used && !available)
-            available = &entry;
-    }
-    // A native Auto/On success refreshes history. A successful forced Off
-    // call bootstraps it only if no record exists, even with concurrent calls.
-    if (available && (nativeActive || !alreadyVerified)) {
-        available->viewport = viewport;
-        available->requestedMode = nativeActive
-            ? data.mode : static_cast<uint32_t>(sl::DLSSGMode::eOn);
-        // Preserve what the game submitted, including zero; never our override.
-        available->requestedFrames = data.generatedFrames;
-        available->used = true;
-    }
+    g_verifiedFgRequests.Remember(viewport, data.mode, data.generatedFrames);
     ReleaseSRWLockExclusive(&g_verifiedFgLock);
 }
 
@@ -548,9 +522,11 @@ void PublishFgEvent(LONG kind, const ReflexProbeProtocol::FgEventData& data, LON
 
     const LONG callSequence = kind == ReflexProbeProtocol::FgEventSetOptions
         ? InterlockedIncrement(&g_shared->fgSetCallSerial)
-        : kind == ReflexProbeProtocol::SrEventSetOptions
-            ? InterlockedIncrement(&g_shared->srSetCallSerial)
-            : InterlockedIncrement(&g_shared->fgGetCallSerial);
+        : kind == ReflexProbeProtocol::FgEventForceApply
+            ? InterlockedIncrement(&g_shared->forceApplyFgSerial)
+            : kind == ReflexProbeProtocol::SrEventSetOptions
+                ? InterlockedIncrement(&g_shared->srSetCallSerial)
+                : InterlockedIncrement(&g_shared->fgGetCallSerial);
     const LONG serial = InterlockedIncrement(&g_shared->eventSerial);
     const uint32_t index = static_cast<uint32_t>(serial - 1) % ReflexProbeProtocol::kEventCapacity;
     ReflexProbeProtocol::ReflexEvent& event = g_shared->events[index];
@@ -736,79 +712,48 @@ void CaptureFgOptions(const sl::DLSSGOptions& options, ReflexProbeProtocol::FgEv
             sizeof(out.targetFrameRateBits));
 }
 
-sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGOptions& options)
+// The ordinary hook has already captured the original request. Only replay
+// eligibility and the two missing versioned values are new per-call metadata.
+void CaptureFgReplayFields(const sl::DLSSGOptions& options, FgEventData& data)
 {
-    PFun_slDLSSGSetOptions* real = g_realFgSetOptions.load(std::memory_order_acquire);
-    if (!real)
-        return sl::Result::eErrorNotInitialized;
+    if (!(options.structType == sl::DLSSGOptions::s_structType) ||
+        options.structVersion < 1 || options.structVersion > 5 || options.next ||
+        data.mode > kFgModeDynamic)
+        return;
+    data.replayable = 1;
+    data.errorCallbackAddress = reinterpret_cast<uintptr_t>(options.onErrorCallback);
+    if (options.structVersion >= 2)
+        data.reserved15 = static_cast<uint32_t>(options.bReserved15);
+}
 
-    ReflexProbeProtocol::FgEventData data{};
-    data.viewport = static_cast<uint32_t>(viewport);
-    CaptureFgOptions(options, data);
+sl::Result ForwardFgOptions(PFun_slDLSSGSetOptions* real,
+    const sl::ViewportHandle& viewport, const sl::DLSSGOptions& options,
+    FgEventData& data, uint32_t policy, FgVerifiedValue history, LONG kind)
+{
+    const FgPolicyValues requested{data.mode, data.generatedFrames, data.flags};
+    const uint32_t version = data.optionsVersion;
+    const FgPolicyValues value = ApplyFgPolicy(version, requested, policy, history);
+    data.forwardedMode = value.mode;
+    data.forwardedFlags = value.flags;
+    data.forwardedGeneratedFrames = value.frames;
+    const bool allowOffBootstrap = version >= 1 && version <= 5 &&
+        (policy & FgOverrideOff) && (policy & FgOffAlways) &&
+        data.mode == kFgModeOff && value.mode == kFgModeOn;
 
-    const uint32_t version = static_cast<uint32_t>(options.structVersion);
-    const bool knownVersion = version >= 1 && version <= 5;
-    using namespace ReflexProbeProtocol;
-    const uint32_t policy = g_shared ? static_cast<uint32_t>(ReadAcquire(&g_shared->fgPolicyBits)) : 0;
-    const bool forceAuto = (policy & FgForceAuto) != 0;
-    const bool forceOffAfterOn = (policy & FgOverrideOff) != 0;
-    const bool forceOffAlways = (policy & FgOffAlways) != 0;
-    const bool overrideMultiplier = (policy & FgOverrideMultiplier) != 0;
-    const bool overrideMenu = (policy & FgOverrideMenu) != 0;
-    const bool menuOn = (policy & FgMenuOn) != 0;
-    const bool overrideRetention = (policy & FgOverrideRetention) != 0;
-    const bool retainResources = (policy & FgRetentionOn) != 0;
-    uint32_t mode = data.mode;
-    uint32_t flags = data.flags;
-    uint32_t frames = data.generatedFrames;
-    if (knownVersion) {
-        if (forceOffAfterOn && options.mode == sl::DLSSGMode::eOff) {
-            uint32_t verifiedMode = 0;
-            uint32_t verifiedFrames = 0;
-            if (GetVerifiedFgRequest(data.viewport, verifiedMode, verifiedFrames)) {
-                // Both policies reuse the same last successful active request.
-                mode = verifiedMode;
-                frames = verifiedFrames;
-            } else if (forceOffAlways) {
-                // No history yet: force On with the game's current frame count,
-                // including zero. The multiplier policy below still takes priority.
-                mode = static_cast<uint32_t>(sl::DLSSGMode::eOn);
-            }
+    const auto finish = [&](sl::Result result) {
+        if (kind == FgEventSetOptions) {
+            RememberVerifiedFgRequest(data.viewport, data, result, allowOffBootstrap);
+            PublishFgEvent(kind, data, static_cast<LONG>(result));
+            FgInputHooks::NotifySetOptions(data, result);
+        } else {
+            // Not a native submission: do not refresh Off history or invoke
+            // Synthetic FG notifications on this arbitrary thread.
+            PublishFgEvent(kind, data, static_cast<LONG>(result));
         }
-        // Apply Auto -> On also when an Off request reused a verified Auto mode.
-        if (forceAuto && mode == static_cast<uint32_t>(sl::DLSSGMode::eAuto))
-            mode = static_cast<uint32_t>(sl::DLSSGMode::eOn);
-        // Only change the numeric count for fixed modes. An Off request is
-        // otherwise kept Off; Dynamic MFG and unknown modes are never changed.
-        if (overrideMultiplier &&
-            (options.mode == sl::DLSSGMode::eOff ||
-             options.mode == sl::DLSSGMode::eOn ||
-             options.mode == sl::DLSSGMode::eAuto)) {
-            const uint32_t selected = (policy >> kFgMultiplierShift) & kFgMultiplierMask;
-            if (selected >= 1 && selected <= 5)
-                frames = static_cast<uint32_t>(selected);
-        }
-        if (overrideMenu)
-            flags = menuOn ? (flags | 0x10u) : (flags & ~0x10u);
-        if (overrideRetention)
-            flags = retainResources ? (flags | 0x08u) : (flags & ~0x08u);
-    }
-    data.forwardedMode = mode;
-    data.forwardedFlags = flags;
-    data.forwardedGeneratedFrames = frames;
-    const bool allowOffBootstrap = knownVersion && forceOffAfterOn &&
-        forceOffAlways && options.mode == sl::DLSSGMode::eOff &&
-        mode == static_cast<uint32_t>(sl::DLSSGMode::eOn);
-
-    if (mode == data.mode && frames == data.generatedFrames &&
-        flags == data.flags) {
-        // The ordinary observational path remains a direct pass-through.
-        const sl::Result result = real(viewport, options);
-        RememberVerifiedFgRequest(data.viewport, data, result, allowOffBootstrap);
-        PublishFgEvent(ReflexProbeProtocol::FgEventSetOptions, data, static_cast<LONG>(result));
-        FgInputHooks::NotifySetOptions(data, result);
         return result;
-    }
+    };
+    if (FgSameValues(value, requested))
+        return finish(real(viewport, options));
 
     // Version-aware local copy. Do not read members appended after the
     // caller's version; unknown future versions always pass through above.
@@ -816,9 +761,9 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
     forwarded.next = options.next;
     forwarded.structType = options.structType;
     forwarded.structVersion = options.structVersion;
-    forwarded.mode = static_cast<sl::DLSSGMode>(mode);
-    forwarded.numFramesToGenerate = frames;
-    forwarded.flags = static_cast<sl::DLSSGFlags>(flags);
+    forwarded.mode = static_cast<sl::DLSSGMode>(value.mode);
+    forwarded.numFramesToGenerate = value.frames;
+    forwarded.flags = static_cast<sl::DLSSGFlags>(value.flags);
     forwarded.dynamicResWidth = options.dynamicResWidth;
     forwarded.dynamicResHeight = options.dynamicResHeight;
     forwarded.numBackBuffers = options.numBackBuffers;
@@ -841,10 +786,100 @@ sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGO
     if (version >= 5)
         forwarded.dynamicTargetFrameRate = options.dynamicTargetFrameRate;
 
-    const sl::Result result = real(viewport, forwarded);
-    RememberVerifiedFgRequest(data.viewport, data, result, allowOffBootstrap);
-    PublishFgEvent(ReflexProbeProtocol::FgEventSetOptions, data, static_cast<LONG>(result));
-    FgInputHooks::NotifySetOptions(data, result);
+    return finish(real(viewport, forwarded));
+}
+
+sl::Result HookFgSetOptions(const sl::ViewportHandle& viewport, const sl::DLSSGOptions& options)
+{
+    PFun_slDLSSGSetOptions* real = g_realFgSetOptions.load(std::memory_order_acquire);
+    if (!real)
+        return sl::Result::eErrorNotInitialized;
+
+    FgEventData data{};
+    data.viewport = static_cast<uint32_t>(viewport);
+    CaptureFgOptions(options, data);
+    CaptureFgReplayFields(options, data);
+
+    const uint32_t policy = g_shared ? static_cast<uint32_t>(ReadAcquire(&g_shared->fgPolicyBits)) : 0;
+    FgVerifiedValue history{};
+    if (data.optionsVersion >= 1 && data.optionsVersion <= 5 &&
+        (policy & FgOverrideOff) && data.mode == kFgModeOff)
+        history = GetVerifiedFgRequest(data.viewport);
+    return ForwardFgOptions(real, viewport, options, data, policy, history, FgEventSetOptions);
+}
+
+// Reconstruct the exact supported version's original options. No borrowed
+// options/extension allocation is retained; only the original callback address.
+sl::DLSSGOptions ReconstructFgOptions(const FgEventData& data)
+{
+    sl::DLSSGOptions options{};
+    options.structVersion = data.optionsVersion;
+    options.mode = static_cast<sl::DLSSGMode>(data.mode);
+    options.numFramesToGenerate = data.generatedFrames;
+    options.flags = static_cast<sl::DLSSGFlags>(data.flags);
+    options.dynamicResWidth = data.dynamicWidth;
+    options.dynamicResHeight = data.dynamicHeight;
+    options.numBackBuffers = data.numBackBuffers;
+    options.mvecDepthWidth = data.motionDepthWidth;
+    options.mvecDepthHeight = data.motionDepthHeight;
+    options.colorWidth = data.colorWidth;
+    options.colorHeight = data.colorHeight;
+    options.colorBufferFormat = data.colorBufferFormat;
+    options.mvecBufferFormat = data.motionBufferFormat;
+    options.depthBufferFormat = data.depthBufferFormat;
+    options.hudLessBufferFormat = data.hudlessBufferFormat;
+    options.uiBufferFormat = data.uiBufferFormat;
+    options.onErrorCallback = reinterpret_cast<decltype(options.onErrorCallback)>(
+        static_cast<uintptr_t>(data.errorCallbackAddress));
+    if (data.optionsVersion >= 2)
+        options.bReserved15 = static_cast<decltype(options.bReserved15)>(data.reserved15);
+    if (data.optionsVersion >= 3)
+        options.queueParallelismMode =
+            static_cast<decltype(options.queueParallelismMode)>(data.parallelism);
+    if (data.optionsVersion >= 4)
+        options.enableUserInterfaceRecomposition =
+            static_cast<decltype(options.enableUserInterfaceRecomposition)>(data.uiRecomposition);
+    if (data.optionsVersion >= 5)
+        memcpy(&options.dynamicTargetFrameRate, &data.targetFrameRateBits,
+            sizeof(options.dynamicTargetFrameRate));
+    return options;
+}
+
+// One manual invocation. The existing game-call counter changes on completion
+// of a game setter; checking it is a stale-request check, NOT serialization.
+// In-flight game calls and Streamline shutdown remain intentionally unguarded.
+DWORD WINAPI ForceApplyFgThread(LPVOID argument)
+{
+    using namespace ReflexProbeProtocol;
+    const LONG expected = static_cast<LONG>(reinterpret_cast<uintptr_t>(argument));
+    if (!g_shared || !expected || !IsFgProbingEnabled())
+        return ForceApplyNoRequest;
+    if (ReadAcquire(&g_shared->fgReplayGameSerial) != expected ||
+        ReadAcquire(&g_shared->fgSetCallSerial) != expected)
+        return ForceApplyRequestChanged;
+    FgReplayCommand command = g_shared->fgReplayCommand;
+    FgEventData& data = command.request;
+    if (!data.replayable || data.optionsVersion < 1 || data.optionsVersion > 5 ||
+        data.mode > kFgModeDynamic)
+        return ForceApplyNoRequest;
+
+    PFun_slDLSSGSetOptions* real = g_realFgSetOptions.load(std::memory_order_acquire);
+    HMODULE module = nullptr;
+    if (!real || !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+            reinterpret_cast<LPCWSTR>(real), &module))
+        return ForceApplyModuleUnloaded;
+
+    DWORD result = ForceApplySubmitted;
+    const sl::DLSSGOptions options = ReconstructFgOptions(data);
+    const sl::ViewportHandle viewport{data.viewport};
+    if (ReadAcquire(&g_shared->fgSetCallSerial) != expected)
+        result = ForceApplyRequestChanged;
+    else if (static_cast<uint32_t>(ReadAcquire(&g_shared->fgPolicyBits)) != command.policy)
+        result = ForceApplyPolicyChanged;
+    else
+        ForwardFgOptions(real, viewport, options, data, command.policy,
+            command.history, FgEventForceApply);
+    FreeLibrary(module);
     return result;
 }
 
@@ -2206,6 +2241,9 @@ DWORD WINAPI WorkerThread(void*)
     if (IsReflexProbingEnabled())
         InterlockedExchange64(&g_shared->forceApplyReflexEntry,
             reinterpret_cast<LONG64>(&ForceApplyReflexThread));
+    if (IsFgProbingEnabled())
+        InterlockedExchange64(&g_shared->forceApplyFgEntry,
+            reinterpret_cast<LONG64>(&ForceApplyFgThread));
 
     if (!IsReflexProbingEnabled() && !IsFgProbingEnabled() &&
         !IsPresentationProbingEnabled())

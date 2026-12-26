@@ -8,11 +8,12 @@
 #include <stdlib.h> // MSVC _countof
 #include "WrappedFunctions.h"
 #include "FgInputStatus.h"
+#include "FgPolicy.h"
 
 namespace ReflexProbeProtocol {
 
 constexpr uint32_t kMagic = 0x31505246; // "FRP1" little-endian.
-constexpr uint32_t kVersion = 34;
+constexpr uint32_t kVersion = 35;
 constexpr uint32_t kEventCapacity = 4096;
 constexpr uint32_t kPathChars = 1024;
 constexpr uint32_t kVersionChars = 64;
@@ -20,7 +21,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-25.107-default-synthetic-fg";
+constexpr wchar_t kBuildTag[] = L"2026-12-26.108-fg-force-apply";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -57,7 +58,8 @@ enum ReflexEventKind : LONG {
     FgInputEvent = 6,
     SrEventSetOptions = 7,
     ReflexEventForceApply = 8, // probe-originated Reflex setter, not a game call
-    ReflexEventReplayUnavailable = 9 // accepted unknown request; no state fields
+    ReflexEventReplayUnavailable = 9, // accepted unknown request; no state fields
+    FgEventForceApply = 10 // probe-originated FG setter; separate ordinal
 };
 
 // Only POD values cross the shared-memory boundary. FG-specific fields are
@@ -97,6 +99,19 @@ struct FgEventData {
     uint32_t maxGeneratedFrames;  // state v2+
     uint32_t vsyncAvailable;      // state v2+
     uint32_t dynamicMfgAvailable; // state v4+
+    // FG SetOptions replay only. Keep these out of ordinary state comparisons
+    // and remote/log presentation. The address is opaque in the Controller.
+    uint32_t replayable;
+    uint64_t errorCallbackAddress;
+    uint32_t reserved15;
+};
+
+// The Controller fills this immutable slot only on a click. It never writes
+// another command while its one-shot FG thread is live.
+struct FgReplayCommand {
+    FgEventData request;
+    FgVerifiedValue history;
+    uint32_t policy;
 };
 
 // DXGI only in this experiment. Identifiers are opaque swap-chain addresses
@@ -231,23 +246,6 @@ struct ReflexEvent {
 static_assert(sizeof(ReflexEvent) == 504, "Unexpected x64 transport event layout");
 #endif
 
-// One atomic snapshot for all live FG settings. Acquisition flags remain separate.
-enum FgPolicyBits : uint32_t {
-    FgForceAuto = 1u << 0,
-    FgOverrideOff = 1u << 1,
-    FgOffAlways = 1u << 2,
-    FgOverrideMultiplier = 1u << 3,
-    FgOverrideMenu = 1u << 4,
-    FgMenuOn = 1u << 5,
-    FgOverrideRetention = 1u << 6,
-    FgRetentionOn = 1u << 7,
-    // Bits 8-10: multiplier. Keep Reflex On: after a successful native
-    // Reflex activation, forward that mode in place of a later Off request.
-    FgKeepReflexOn = 1u << 11
-};
-constexpr uint32_t kFgMultiplierShift = 8;
-constexpr uint32_t kFgMultiplierMask = 7;
-
 struct SharedState {
     uint32_t magic;
     uint32_t version;
@@ -277,6 +275,11 @@ struct SharedState {
     // is enabled. Started only for a Force Apply click with a backend + serial.
     alignas(8) volatile LONG64 forceApplyReflexEntry;
     volatile LONG forceApplyReflexSerial; // separate from game setter calls
+
+    alignas(8) volatile LONG64 forceApplyFgEntry;
+    volatile LONG forceApplyFgSerial;
+    volatile LONG fgReplayGameSerial; // published last; expected latest game setter ordinal
+    FgReplayCommand fgReplayCommand;
 
     volatile LONG wrappedFunctionBits; // monotonic successful installations/substitutions
     // Synthetic FG status, independent of the capture ring. Detail values
@@ -319,10 +322,11 @@ struct SharedState {
 
 // Exit codes of the Force Apply thread.
 enum ForceApplyResult : DWORD {
-    ForceApplySubmitted = 1, // the Reflex result is in the published event
+    ForceApplySubmitted = 1, // the setter result is in the published event
     ForceApplyNoRequest = 2,
     ForceApplyModuleUnloaded = 3,
-    ForceApplyRequestChanged = 4 // candidate superseded or not coherently published
+    ForceApplyRequestChanged = 4, // candidate superseded or not coherently published
+    ForceApplyPolicyChanged = 5
 };
 
 } // namespace ReflexProbeProtocol

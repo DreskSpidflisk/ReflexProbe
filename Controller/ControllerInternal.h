@@ -77,7 +77,8 @@ enum ControlId : int {
     IDC_DIAGNOSTIC_TABS,
     IDC_FG_INPUT_LIST,
     IDC_FG_INPUT_DETAILS,
-    IDC_FORCE_APPLY_REFLEX
+    IDC_FORCE_APPLY_REFLEX,
+    IDC_FORCE_APPLY_FG // Controller-only experimental action
 };
 
 struct FgPolicy {
@@ -206,6 +207,7 @@ struct AppState {
     HWND presentationTearingOff = nullptr;
     HWND presentationTearingOn = nullptr;
     HWND fgProbing = nullptr;
+    HWND forceApplyFg = nullptr;
     HWND fgMultiplierOverride = nullptr;
     HWND fgMultiplierChoice = nullptr;
     HWND fgOverrideOffAfterOn = nullptr;
@@ -302,6 +304,18 @@ struct AppState {
     HANDLE forceApplyThread = nullptr;
     bool loggedNvapiReplayAvailable = false;
     bool loggedNvapiReplayUnavailable = false;
+
+    // FG replay is Controller-owned, independent of capture mode or the
+    // diagnostic ring's retained history. No second per-game-call snapshot.
+    bool haveFgReplayRequest = false;
+    ReflexProbeProtocol::FgEventData fgReplayRequest{};
+    ReflexProbeProtocol::FgVerifiedHistory fgReplayHistory{};
+    bool fgReplayHistoryComplete = true;
+    LONG fgReplayLatestSerial = 0; // last drained game call, including rejections
+    LONG fgQuietSerial = 0;        // most recent sampled live game call ordinal
+    ULONGLONG fgQuietSince = 0;
+    ULONGLONG fgPendingSince = 0;
+    HANDLE forceApplyFgThread = nullptr;
 
     // Cache only the configuration fields displayed by the FG status label.
     // High-frequency identical SetOptions submissions require no Win32 text I/O.
@@ -427,6 +441,8 @@ void ResetCurrentEffectiveState();
 enum class ForceApplyStartResult { Started, Unchanged, Unavailable, Locked, Failed };
 ForceApplyStartResult StartForceApplyReflex();
 void ResetForceApplyReflex();
+ForceApplyStartResult StartForceApplyFg();
+void ResetForceApplyFg();
 void UpdateWrappedInventoryLabel();
 void UpdateSyntheticStatusLabel();
 void PollSharedState();

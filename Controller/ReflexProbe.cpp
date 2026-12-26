@@ -1239,6 +1239,7 @@ void CleanupTarget()
         CancelProcessWatch(false);
 
     ResetForceApplyReflex();
+    ResetForceApplyFg();
     if (g_app.shared) {
         UnmapViewOfFile(g_app.shared);
         g_app.shared = nullptr;
@@ -1636,6 +1637,8 @@ void CreateControllerControls(HWND window)
 
     controls.Add(g_app.fgProbing, L"BUTTON", Ui::FgProbing.wide,
         WS_VISIBLE | WS_TABSTOP | WS_GROUP | BS_AUTOCHECKBOX, IDC_FG_PROBING);
+    controls.Add(g_app.forceApplyFg, L"BUTTON", Ui::ForceApply.wide,
+        WS_VISIBLE | WS_DISABLED | WS_TABSTOP | BS_PUSHBUTTON, IDC_FORCE_APPLY_FG);
     controls.Add(g_app.fgInputTrace, L"BUTTON", Ui::InputTrace.wide,
         WS_VISIBLE | BS_AUTOCHECKBOX, IDC_FG_INPUT_TRACE);
     controls.Add(g_app.fgInputStatus, L"BUTTON", Ui::InputStatus.wide,
@@ -1929,6 +1932,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (HIWORD(wParam) == BN_CLICKED)
                 StartForceApplyReflex();
             return 0;
+        case IDC_FORCE_APPLY_FG:
+            if (HIWORD(wParam) == BN_CLICKED)
+                StartForceApplyFg();
+            return 0;
         case IDC_COUNT_REFLEX_SLEEP:
         case IDC_FG_WRAP_GET_STATE:
         case IDC_FG_INPUT_TRACE:
@@ -2213,12 +2220,16 @@ bool HandleControllerNavigation(HWND window, const MSG& message)
     add(g_app.remoteAction);
 #endif
     // The native controller is stacked; the client is column-major.
-    // Within each group both use exactly the same explicit field order.
+    // Shared fields retain their explicit order. The experimental local FG
+    // action sits after the probing heading in the native tab order only.
     const size_t nativeGroups[] = {0, 3, 1};
     for (size_t index : nativeGroups) {
         const auto& group = Ui::Groups[index];
-        for (size_t i = 0; i < group.count; ++i)
+        for (size_t i = 0; i < group.count; ++i) {
             add(GetDlgItem(window, kSettingControlIds[Ui::Index(group.fields[i])]));
+            if (group.fields[i] == Ui::Field::FgProbing)
+                add(g_app.forceApplyFg);
+        }
     }
     add(g_app.launch);
     add(g_app.watch);

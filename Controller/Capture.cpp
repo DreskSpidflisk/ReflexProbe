@@ -333,15 +333,19 @@ void ResetCurrentEffectiveState()
             : ReflexProbeUi::PresentationProbingDisabled.wide);
 }
 
-void SetForceApplyReflexEnabled(bool enabled)
+void SetForceApplyEnabled(HWND button, bool enabled)
 {
-    HWND button = g_app.forceApplyReflex;
     if (!button || (IsWindowEnabled(button) != FALSE) == enabled)
         return;
     // Do not leave keyboard focus on a disabled control.
     if (!enabled && GetFocus() == button)
         SetFocus(g_app.window);
     EnableWindow(button, enabled);
+}
+
+void SetForceApplyReflexEnabled(bool enabled)
+{
+    SetForceApplyEnabled(g_app.forceApplyReflex, enabled);
 }
 
 void ResetForceApplyReflex()
@@ -451,6 +455,189 @@ void UpdateForceApplyReflex()
     if (!g_app.reflexPendingSince)
         g_app.reflexPendingSince = now;
     SetForceApplyReflexEnabled(now - g_app.reflexPendingSince >= kPendingDelayMs);
+}
+
+// FG has the same one-shot thread lifecycle as Reflex, but uses the
+// already drained FG options events rather than a second injected snapshot.
+void ResetForceApplyFg()
+{
+    if (g_app.forceApplyFgThread)
+        CloseHandle(g_app.forceApplyFgThread);
+    g_app.forceApplyFgThread = nullptr;
+    g_app.haveFgReplayRequest = false;
+    g_app.fgReplayRequest = {};
+    g_app.fgReplayHistory = {};
+    g_app.fgReplayHistoryComplete = true;
+    g_app.fgReplayLatestSerial = 0;
+    g_app.fgQuietSerial = 0;
+    g_app.fgQuietSince = 0;
+    g_app.fgPendingSince = 0;
+    SetForceApplyEnabled(g_app.forceApplyFg, false);
+}
+
+void InvalidateFgReplayHistory()
+{
+    // A lost event may have changed a viewport's verified Off history.
+    // Active-mode replay can recover from a new accepted event; do not guess
+    // the missing history for a later Off override during this acquisition.
+    g_app.haveFgReplayRequest = false;
+    g_app.fgReplayHistoryComplete = false;
+    g_app.fgPendingSince = 0;
+}
+
+void RememberFgReplayRequest(const CapturedReflexEvent& event)
+{
+    using namespace ReflexProbeProtocol;
+    if (event.kind == FgEventForceApply) {
+        // A manual success changes the forwarded state, not the original
+        // game request or its successful-activation history.
+        if (event.result == 0 && g_app.haveFgReplayRequest &&
+            g_app.fgReplayRequest.viewport == event.fg.viewport) {
+            auto& request = g_app.fgReplayRequest;
+            request.forwardedMode = event.fg.forwardedMode;
+            request.forwardedGeneratedFrames = event.fg.forwardedGeneratedFrames;
+            request.forwardedFlags = event.fg.forwardedFlags;
+        }
+        return;
+    }
+    if (event.kind != FgEventSetOptions)
+        return;
+    if (event.sequence <= g_app.fgReplayLatestSerial) {
+        // Concurrent publication can invert the game ordinals.
+        InvalidateFgReplayHistory();
+        return;
+    }
+    if (event.sequence != g_app.fgReplayLatestSerial + 1)
+        InvalidateFgReplayHistory();
+    g_app.fgReplayLatestSerial = event.sequence;
+    if (event.result != 0)
+        return; // keep last accepted original request, not a rejected one
+
+    const FgEventData& fg = event.fg;
+    if (g_app.fgReplayHistoryComplete && FgActiveMode(fg.forwardedMode) &&
+        (FgActiveMode(fg.mode) || (fg.mode == kFgModeOff && fg.forwardedMode == kFgModeOn)))
+        g_app.fgReplayHistory.Remember(fg.viewport, fg.mode, fg.generatedFrames);
+
+    // An accepted incompatible ABI supersedes the previous replay candidate.
+    g_app.haveFgReplayRequest = fg.replayable != 0;
+    if (g_app.haveFgReplayRequest)
+        g_app.fgReplayRequest = fg;
+}
+
+bool FgChangePending(uint32_t& policy, ReflexProbeProtocol::FgVerifiedValue& history)
+{
+    using namespace ReflexProbeProtocol;
+    auto* shared = g_app.shared;
+    if (!shared || !shared->probeDlssFgEnabled || !shared->forceApplyFgEntry ||
+        !g_app.haveFgReplayRequest || !g_app.fgReplayLatestSerial ||
+        ReadAcquire(&shared->fgSetCallSerial) != g_app.fgReplayLatestSerial)
+        return false;
+
+    const auto& fg = g_app.fgReplayRequest;
+    policy = static_cast<uint32_t>(ReadAcquire(&shared->fgPolicyBits));
+    if (fg.mode == kFgModeOff && (policy & FgOverrideOff)) {
+        if (!g_app.fgReplayHistoryComplete)
+            return false;
+        history = g_app.fgReplayHistory.Find(fg.viewport);
+    }
+    const FgPolicyValues requested{fg.mode, fg.generatedFrames, fg.flags};
+    const FgPolicyValues forwarded{fg.forwardedMode, fg.forwardedGeneratedFrames,
+        fg.forwardedFlags};
+    return !FgSameValues(ApplyFgPolicy(fg.optionsVersion, requested, policy, history), forwarded);
+}
+
+constexpr ULONGLONG kFgPendingDelayMs = 250;
+
+ForceApplyStartResult StartForceApplyFg()
+{
+    using namespace ReflexProbeProtocol;
+    using R = ForceApplyStartResult;
+    auto* shared = g_app.shared;
+    if (!g_app.process || !shared || !shared->forceApplyFgEntry || !g_app.haveFgReplayRequest)
+        return R::Unavailable;
+    if (g_app.forceApplyFgThread)
+        return R::Locked;
+    uint32_t policy = 0;
+    FgVerifiedValue history{};
+    if (!FgChangePending(policy, history))
+        return R::Unchanged;
+    const ULONGLONG now = GetTickCount64();
+    if (!g_app.forceApplyFg || !IsWindowEnabled(g_app.forceApplyFg) ||
+        !g_app.fgPendingSince || !g_app.fgQuietSince ||
+        g_app.fgQuietSerial != g_app.fgReplayLatestSerial ||
+        now - g_app.fgQuietSince < kFgPendingDelayMs ||
+        now - g_app.fgPendingSince < kFgPendingDelayMs)
+        return R::Locked;
+
+    SetForceApplyEnabled(g_app.forceApplyFg, false);
+    g_app.fgPendingSince = 0;
+    const LONG serial = g_app.fgReplayLatestSerial;
+    shared->fgReplayCommand = {g_app.fgReplayRequest, history, policy};
+    InterlockedExchange(&shared->fgReplayGameSerial, serial);
+    g_app.forceApplyFgThread = CreateRemoteThread(g_app.process, nullptr, 0,
+        reinterpret_cast<LPTHREAD_START_ROUTINE>(shared->forceApplyFgEntry),
+        reinterpret_cast<LPVOID>(static_cast<uintptr_t>(serial)), 0, nullptr);
+    if (!g_app.forceApplyFgThread) {
+        wchar_t line[128]{};
+        swprintf_s(line, L"FG Force Apply: CreateRemoteThread failed (%lu).", GetLastError());
+        AppendStatusLine(line);
+        return R::Failed;
+    }
+    return R::Started;
+}
+
+void FinishForceApplyFg()
+{
+    if (!g_app.forceApplyFgThread ||
+        WaitForSingleObject(g_app.forceApplyFgThread, 0) != WAIT_OBJECT_0)
+        return;
+    DWORD result = 0;
+    const BOOL haveResult = GetExitCodeThread(g_app.forceApplyFgThread, &result);
+    const DWORD error = haveResult ? ERROR_SUCCESS : GetLastError();
+    CloseHandle(g_app.forceApplyFgThread);
+    g_app.forceApplyFgThread = nullptr;
+    using namespace ReflexProbeProtocol;
+    if (!haveResult) {
+        wchar_t line[128]{};
+        swprintf_s(line, L"FG Force Apply: GetExitCodeThread failed (%lu).", error);
+        AppendStatusLine(line);
+    } else if (result == ForceApplyNoRequest)
+        AppendStatusLine(L"FG Force Apply: no replayable game request; nothing was sent.");
+    else if (result == ForceApplyModuleUnloaded)
+        AppendStatusLine(L"FG Force Apply: FG module no longer available; nothing was sent.");
+    else if (result == ForceApplyRequestChanged)
+        AppendStatusLine(L"FG Force Apply: game submitted new settings; nothing was sent.");
+    else if (result == ForceApplyPolicyChanged)
+        AppendStatusLine(L"FG Force Apply: override policy changed; nothing was sent.");
+    else if (result != ForceApplySubmitted) {
+        wchar_t line[128]{};
+        swprintf_s(line, L"FG Force Apply: unexpected thread exit code 0x%08lX.", result);
+        AppendStatusLine(line);
+    }
+}
+
+void UpdateForceApplyFg()
+{
+    if (!g_app.shared || !g_app.shared->probeDlssFgEnabled)
+        return;
+    const LONG serial = ReadAcquire(&g_app.shared->fgSetCallSerial);
+    const ULONGLONG now = GetTickCount64();
+    if (serial != g_app.fgQuietSerial) {
+        g_app.fgQuietSerial = serial;
+        g_app.fgQuietSince = now;
+    }
+    uint32_t policy = 0;
+    ReflexProbeProtocol::FgVerifiedValue history{};
+    if (g_app.forceApplyFgThread || !FgChangePending(policy, history)) {
+        g_app.fgPendingSince = 0;
+        SetForceApplyEnabled(g_app.forceApplyFg, false);
+        return;
+    }
+    if (!g_app.fgPendingSince)
+        g_app.fgPendingSince = now;
+    SetForceApplyEnabled(g_app.forceApplyFg, g_app.fgQuietSince &&
+        now - g_app.fgQuietSince >= kFgPendingDelayMs &&
+        now - g_app.fgPendingSince >= kFgPendingDelayMs);
 }
 
 // Report the first accepted candidate of each eligibility class. This is
@@ -658,10 +845,11 @@ void FormatFgDisplayLine(const CapturedReflexEvent& event, bool newState,
         }
         return;
     }
-    const wchar_t* prefix = !newState ? L"" :
-        (event.kind == ReflexProbeProtocol::FgEventSetOptions
+    const bool manual = event.kind == ReflexProbeProtocol::FgEventForceApply;
+    const wchar_t* prefix = manual ? L"+ FG Force Apply: " :
+        !newState ? L"" : (event.kind == ReflexProbeProtocol::FgEventSetOptions
             ? L"+ FG SetOptions: " : L"+ FG GetState: ");
-    if (event.kind == ReflexProbeProtocol::FgEventSetOptions) {
+    if (event.kind == ReflexProbeProtocol::FgEventSetOptions || manual) {
         wchar_t requestedMode[64]{};
         wchar_t forwardedMode[64]{};
         wchar_t mode[160]{};
@@ -952,7 +1140,8 @@ bool SameFgState(const CapturedReflexEvent& a, const CapturedReflexEvent& b)
 
     // SetOptions is a requested configuration, so all its input fields are
     // meaningful for change detection. Keep that existing behavior.
-    return memcmp(&a.fg, &b.fg, sizeof(a.fg)) == 0;
+    // Replay-only data does not add new diagnostic state transitions.
+    return memcmp(&a.fg, &b.fg, offsetof(ReflexProbeProtocol::FgEventData, replayable)) == 0;
 }
 
 void HandleCapturedFgEvent(const CapturedReflexEvent& event)
@@ -1028,8 +1217,9 @@ void UpdateCurrentFgState(const CapturedReflexEvent& event)
 {
     // GetState reports query results, not the game's requested FG engagement.
     // Like Reflex, report only the last successfully forwarded settings.
-    if (event.kind != ReflexProbeProtocol::FgEventSetOptions || !g_app.fgState ||
-        event.result != 0)
+    if ((event.kind != ReflexProbeProtocol::FgEventSetOptions &&
+         event.kind != ReflexProbeProtocol::FgEventForceApply) ||
+        !g_app.fgState || event.result != 0)
         return;
 
     const ReflexProbeProtocol::FgEventData& fg = event.fg;
@@ -1257,6 +1447,7 @@ bool AppendCapturedEventToBuffer(TextBuffer& buffer, const CapturedReflexEvent& 
         return AppendTextBufferLineAtQpc(buffer, line, event.qpc);
     }
     if (event.kind == ReflexProbeProtocol::FgEventSetOptions ||
+        event.kind == ReflexProbeProtocol::FgEventForceApply ||
         event.kind == ReflexProbeProtocol::FgEventGetState ||
         event.kind == ReflexProbeProtocol::SrEventSetOptions) {
         wchar_t fgLine[1024]{};
@@ -1472,6 +1663,13 @@ void HandleCapturedReflexEvent(const CapturedReflexEvent& event)
             HandlePresentationEvent(event);
         return;
     }
+    if (event.kind == ReflexProbeProtocol::FgEventForceApply) {
+        if (CurrentCaptureMode() == CaptureModeRawDebug)
+            CaptureRawDebugEvent(event);
+        else
+            AppendFgEvent(event, true, true);
+        return;
+    }
     if (event.kind == ReflexProbeProtocol::FgEventSetOptions ||
         event.kind == ReflexProbeProtocol::FgEventGetState ||
         event.kind == ReflexProbeProtocol::SrEventSetOptions) {
@@ -1673,10 +1871,12 @@ void PollSharedState()
     }
 
     FinishForceApplyReflex();
+    FinishForceApplyFg();
     const LONG currentSerial = InterlockedCompareExchange(&g_app.shared->eventSerial, 0, 0);
     LONG first = g_app.lastEventSerial + 1;
     const LONG available = currentSerial - first + 1;
     if (available > static_cast<LONG>(ReflexProbeProtocol::kEventCapacity)) {
+        InvalidateFgReplayHistory();
         if (!bootstrapOnly) {
             const LONG lost = available - static_cast<LONG>(ReflexProbeProtocol::kEventCapacity);
             LARGE_INTEGER qpc{};
@@ -1744,6 +1944,7 @@ void PollSharedState()
              captured.kind == ReflexProbeProtocol::ReflexEventReplayUnavailable))
             captured.nvapiReplay = event.nvapiReplay;
         if (captured.kind == ReflexProbeProtocol::FgEventSetOptions ||
+            captured.kind == ReflexProbeProtocol::FgEventForceApply ||
             captured.kind == ReflexProbeProtocol::FgEventGetState ||
             captured.kind == ReflexProbeProtocol::SrEventSetOptions) {
             captured.fg = event.fg;
@@ -1788,10 +1989,9 @@ void PollSharedState()
             exitedSkipped = 0;
         }
         if (captured.kind == ReflexProbeProtocol::FgEventSetOptions ||
-            captured.kind == ReflexProbeProtocol::FgEventGetState ||
-            captured.kind == ReflexProbeProtocol::SrEventSetOptions) {
-            if (captured.kind == ReflexProbeProtocol::FgEventSetOptions)
-                UpdateCurrentFgState(captured);
+            captured.kind == ReflexProbeProtocol::FgEventForceApply) {
+            RememberFgReplayRequest(captured);
+            UpdateCurrentFgState(captured);
         }
         ReportNvapiReplayEligibility(captured);
         if (captured.kind == ReflexProbeProtocol::ReflexEventReplayUnavailable) {
@@ -1820,6 +2020,8 @@ void PollSharedState()
         // run or retain raw history just for a manual action.
         if (bootstrapOnly && captured.kind == ReflexProbeProtocol::ReflexEventForceApply)
             AppendReflexEvent(captured, false);
+        if (bootstrapOnly && captured.kind == ReflexProbeProtocol::FgEventForceApply)
+            AppendFgEvent(captured, true, true);
         // Operational labels and first-call discovery above are mode independent.
         // Bootstrap Only consumes events but does not build diagnostic history.
         if (!bootstrapOnly) {
@@ -1855,6 +2057,7 @@ void PollSharedState()
     }
     FreeTextBuffer(rawBatch);
     UpdateForceApplyReflex();
+    UpdateForceApplyFg();
 
     if (targetExited) {
         LARGE_INTEGER qpc{};

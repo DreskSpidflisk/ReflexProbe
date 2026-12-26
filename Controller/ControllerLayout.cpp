@@ -205,6 +205,14 @@ void PlaceGroup(HWND frame, HWND heading, int top, int width, int height)
         MeasureGroupHeadingWidth(heading), kCheckboxHeight);
 }
 
+void PlaceHeadingAction(HWND heading, HWND action, int top)
+{
+    // Both probe headings include trailing padding; start the pushbutton
+    // exactly where the group border would otherwise resume.
+    Place(action, kMargin + kGroupHeadingInset + MeasureGroupHeadingWidth(heading),
+        top + kGroupHeadingOffset, MeasurePlainLabelWidth(action) + 18, kCheckboxHeight);
+}
+
 int StatusZoomWidth(const AppState& ui)
 {
     const int measured = MeasurePlainLabelWidth(ui.statusZoom, L"200%") +
@@ -355,12 +363,7 @@ int LayoutReflexGroup(const AppState& ui, int top, int width)
     const int extraHeight = wrapPolicies ? 28 : 0;
     const int height = kReflexGroupHeight + extraHeight;
     PlaceGroup(ui.reflexGroup, ui.reflexProbing, top, width, height);
-    // The heading already includes its trailing padding; do not expose a
-    // short segment of the group border between it and the action button.
-    Place(ui.forceApplyReflex, kMargin + kGroupHeadingInset +
-        MeasureGroupHeadingWidth(ui.reflexProbing),
-        top + kGroupHeadingOffset,
-        MeasurePlainLabelWidth(ui.forceApplyReflex) + 18, kCheckboxHeight);
+    PlaceHeadingAction(ui.reflexProbing, ui.forceApplyReflex, top);
 
     ControlRow row(startX, top + 22);
     row.Add(ui.overrideEnable, overrideWidth, kCheckboxHeight, kInlineGap);
@@ -379,6 +382,7 @@ int LayoutReflexGroup(const AppState& ui, int top, int width)
 int LayoutFgGroup(const AppState& ui, int top, int width)
 {
     PlaceGroup(ui.fgGroup, ui.fgProbing, top, width, kFgGroupHeight);
+    PlaceHeadingAction(ui.fgProbing, ui.forceApplyFg, top);
     const int startX = kMargin + kGroupContentInset;
 
     // Row 1: Auto, menu detection and resource retention.
