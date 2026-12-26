@@ -15,11 +15,20 @@
 
 - `Injected/SyntheticFg/`: optional Synthetic FG Inputs module, included in the normal DLL build; see [Synthetic FG isolation](SyntheticFgIsolation.md). The standalone D3D12 resource test is independent and not part of the default build.
 
+## Experimental FG Force Apply (IPC 35)
+
+- Reuse the existing per-call FG event, ordinal and timestamp. The only added SetOptions capture is the exact-version/type/no-extension replay eligibility, original error callback address, and version-2 reserved field. These are retained privately in RAM, excluded from state-change comparisons and never forwarded as callback addresses over Remote. The 504-byte x64 ring event does not grow; the command slot extends the shared mapping, so both binaries must be rebuilt.
+- The Controller remembers the latest accepted replayable original request, not an overridden copy or a ring index, and mirrors the existing bounded per-viewport Off history from successful native events. A rejected native request leaves the last accepted candidate; an accepted incompatible request invalidates it. A lost/out-of-order event invalidates history; an accepted new request permits replay again, except Off-policy replay requiring uncertain history. Capture mode, clearing diagnostic runs and log page selection are not replay eligibility controls.
+- A shared SDK-independent policy calculation applies the same existing order to the ordinary wrapper, Controller prediction and the one-shot thread. No extra game-thread lock, RMW counter, worker or presentation hook. The existing verified-history lock and its ordinary game-call update semantics are retained; the manual thread uses the Controller's history snapshot, never that lock. A 250 ms quiet game-setter interval plus 250 ms of a pending change uses the Controller's existing 50 ms poll, not a new timer. Button state changes only when needed.
+- Only on a click, publish an immutable IPC command before creating the short-lived thread. One FG thread at a time; it checks that the latest completed setter ordinal and current policy have not changed before submission, retains the setter module during the call and preserves the original viewport, callback and supported option fields. The counter check detects stale completed requests, not a game setter already in flight. No synchronization with Present, feature unload or shutdown is added; crashes/hangs are possible. No callback or plugin lifetime guarantee beyond the setter module reference is inferred.
+- A manual FG setter event has a separate ordinal from game SetOptions/GetState. It is logged explicitly in all capture modes including Bootstrap Only, and updates the operational label only upon success. It never refreshes native Off history or calls `FgInputHooks::NotifySetOptions`; a manual Off-to-On request does not itself establish Synthetic FG continuity. Use actual generated FPS/visual behavior, not just result=0, to evaluate success.
+- First branch test: local Controller button; Remote v7 remains unchanged and does not expose an FG action. Test instructions and policy equivalence exercise: [Experiments/FgForceApply](../Experiments/FgForceApply/README.md).
+
 ## Remote companion boundary
 
 Remote provides a separate controller-side observation and configuration
 transport with a native FLTK client. Development Remote protocol v7 is independent of
-controller/DLL IPC v34. The controller remains authoritative: read-write
+controller/DLL IPC v35 on the experimental FG Force Apply branch. The controller remains authoritative: read-write
 requests use existing local setting commit paths, and the last accepted edit
 wins. Configuration availability, acquisition locks and game-side policy
 application semantics remain unchanged; target selection and acquisition

@@ -62,8 +62,9 @@ to the v5 snapshot checkbox array and adds independent FG status messages.
 Existing setting IDs are unchanged; FG Input Status is field ID 30.
 The Controller/DLL IPC advanced from 32 to 33 for that release.
 Version 7 adds one Reflex Force Apply availability byte before access,
-and a fixed action as field ID 31. The development branch uses IPC 34;
-adding Remote Force Apply does not change the Controller/DLL IPC layout.
+and a fixed action as field ID 31. Reflex Force Apply uses IPC 34; the experimental
+local FG Force Apply branch uses IPC 35 without any Remote wire changes.
+There is no Remote FG Force Apply action in v7.
 
 ## Snapshot payload
 

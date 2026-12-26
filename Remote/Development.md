@@ -695,4 +695,6 @@ The Controller remains authoritative; a read-only peer cannot invoke
 Force Apply, and Accepted reports thread creation rather than a driver
 result. The portable tests do not independently establish live driver
 behavior or measure game-thread overhead. The fixed action is Reflex-only;
-FG Force Apply is deferred until a title demonstrates a need for it.
+FG Force Apply was deferred at this checkpoint. The experimental IPC 35
+branch tests the local Controller button without changing Remote v7; Remote
+FG action support remains deferred until local runtime validation.

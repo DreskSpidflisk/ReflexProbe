@@ -73,7 +73,7 @@ Remote protocol v4 is incompatible.
 See [Remote build and usage](Remote/README.md),
 [engineering constraints and validation](Remote/Development.md), and
 [remote protocol](Remote/Protocol.md). Current development builds use
-Remote v7 and Controller/DLL IPC 34 for Reflex Force Apply; they are not
+Remote v7 and Controller/DLL IPC 35 on the experimental FG Force Apply branch; they are not
 wire-compatible with the v1.3.0 release.
 
 ## Why ReflexProbe exists
@@ -141,6 +141,7 @@ Hotkeys remain temporarily disabled and hidden. Their existing implementation is
 | Capability | Behavior |
 | --- | --- |
 | **FG SetOptions** | Observe `slDLSSGSetOptions` original/forwarded mode, frame count, multiplier, flags, and result. Independent of Reflex probing. |
+| **Force Apply (experimental branch)** | The local button beside **Enable DLSS Frame Generation Probing** repeats the last accepted replayable game request once on its original viewport, applying the current overrides. Available only after a change remains pending and the game stops submitting settings for 250 ms; games submitting continuously normally need no action. Modern Streamline DLSSGOptions versions 1–5, recognized mode and exact structure type, no extension chain. Preserves the original callback and versioned fields. A newer completed game call or changed policy cancels the action before submission. The result is logged even in Bootstrap Only; successful submission updates the operational label but is not proof of generated output. No new game-side polling or hooks. Experimental: the setter is not thread safe; concurrent game calls, Present, feature unload and shutdown are not serialized. Does not update native Off history or drive Synthetic FG notifications. This branch first exposes the Controller action only; Remote can still change FG policy and observe the result, but its Force Apply action remains Reflex-only. |
 | **Probe GetState** | Optional acquisition-time interception of `slDLSSGGetState` for capability/status and frame-presentation telemetry. Off by default; when off the genuine function pointer is preserved. |
 | **Force Auto to On** | Checked by default; forward an `Auto` request as `On` when FG probing is enabled. |
 | **Override FG Off** | Game-requested **Off → active** override: **After success** (default) or **Always**. The checkbox starts checked; FG probing itself is off by default. [History rules below](#fg-off-override). |
@@ -202,7 +203,7 @@ is process-wide. No automatic inference of HUD correctness, latency, GPU
 resource validity or generated output is made. Leave the checkbox unchecked
 to avoid diagnostic bookkeeping. See [state contract](docs/FgInputStatus.md).
 Controller, injected DLL and Remote must be matching builds. The v1.3.0
-release uses IPC 33 / Remote v6; current development builds use IPC 34 / Remote v7.
+release uses IPC 33 / Remote v6; this experimental branch uses IPC 35 / Remote v7.
 
 ### Experimental DXGI Presentation probing
 

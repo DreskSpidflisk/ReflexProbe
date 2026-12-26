@@ -3,7 +3,7 @@
 ReflexProbe Remote (RPR) is the optional native companion to the Windows
 ReflexProbe controller. It implements observation and authorized configuration
 control using an independent Remote protocol. Release v1.2.0 uses v4;
-v1.3.0 uses v6 / IPC 33. Current development builds use v7 / IPC 34;
+v1.3.0 uses v6 / IPC 33. The experimental local FG Force Apply branch uses v7 / IPC 35;
 update the Controller, injected DLL and Remote together.
 
 The Windows controller and native Linux FLTK client have been built and
@@ -420,7 +420,7 @@ is pending, or when the Controller cannot replay a pending change.
 It works with supported modern Streamline and native NVAPI requests;
 it does not enable Reflex probing or wrap additional functions.
 Accepted means the thread was started; observe the operational labels
-and log for the outcome. There is no FG Force Apply action yet.
+and log for the outcome. The experimental FG Force Apply button is local to the Controller; there is no Remote FG Force Apply action in v7.
 
 For Custom FPS, typing preserves a local draft; Enter or focus loss
 submits once, and Escape discards it. Incoming snapshots update the
