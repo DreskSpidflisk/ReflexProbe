@@ -21,12 +21,38 @@ versions, modes, flags, multipliers and verified-history cases. Checks viewport
 isolation, zero-frame history, bootstrap retention, table exhaustion and
 refreshing an existing entry. This does not build or test the Windows DLL.
 
-## First Windows test
+## December 26 Windows checkpoint
+
+The merged .111 binaries were built and exercised by the maintainer.
+The Witcher 3 Remastered showed continuous native FG and Reflex setters:
+849 repeated FG calls, 19,413 repeated Reflex calls, and near-identical
+cumulative setter ordinals. The ordinary live 5X-to-4X FG override
+succeeded (overlay: 43 rendered / 172 FG-inclusive FPS). This is not
+evidence of a manually injected FG setter; the title did not need the
+button in that scene. God of War native Reflex Force Apply still worked
+on the combined branch. See [Test Findings](../../docs/TestFindings.md#fg-force-apply-branch-validation-december-26-2026).
+
+Also exercised on .111: independent Reflex Sleep suppression, including
+a reversible ~30 FPS collapse without FG and continued Reflex limit
+enforcement with native FG enabled in Cyberpunk. See
+[Sleep suppression findings](../../docs/TestFindings.md#reflex-sleep-suppression-with-and-without-fg-december-26-2026).
+Neither result is proof of game-side FG Force Apply execution.
+
+Retain the experiment and seek a genuine change-only FG setter. A
+controlled native FG test application (GSyncProbe if it has suitable
+FG integration, or a separate minimal harness) could submit SetOptions
+every frame vs. only on initialization/settings changes, with identical
+frame tags, constants and presentation in both modes. Verify native
+generation without ReflexProbe first. Only then test manual changes,
+preferably from Remote while the game retains focus.
+
+## Remaining Windows test
 
 1. Rebuild both Controller and injected DLL in the usual x64 MSVC solution.
    Confirm source tag `2026-12-26.111-fg-force-apply-reflex-sleep` and protocol 37.
    Build the Remote client from this branch (wire protocol 10).
-2. Use The Witcher 3 with native DLSS FG enabled; start with FG overrides
+2. Use a title or harness with native DLSS FG enabled (Witcher 3 remains a
+   continuous-setter control); start with FG overrides
    disabled and Synthetic FG Inputs unchecked. Do not require GetState, input
    tracing or Presentation Probing. Confirm a successful native SetOptions.
 3. Hold the scene steady with the game focused. If using Remote, change the

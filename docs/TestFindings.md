@@ -1,6 +1,6 @@
 # ReflexProbe — Test Findings
 
-> **Current scope (December 11, 2026):** Synthetic FG Inputs is supported in the normal build as of .98 (protocol 32), merged into main at `7f066fb`. The .93 removal and earlier experimental results remain historical. The four reference titles were revalidated on the development branch before merging; the merge itself is not an additional runtime test.
+> **Current scope (December 11, 2026):** Synthetic FG Inputs is supported in the normal build as of .98 (protocol 32), merged into main at `7f066fb`. The .93 removal and earlier experimental results remain historical. The four reference titles were revalidated on the development branch before merging; the merge itself is not an additional runtime test. The December 26 FG Force Apply / Sleep suppression findings below are specific to the combined experimental branch.
 
 
 For a cross-title index of unresolved API observations, see [Integration Peculiarities](IntegrationPeculiarities.md).
@@ -33,6 +33,79 @@ is not proof of driver acceptance, and concurrent calls, device recreation
 and shutdown are not serialized. SL1 is not a Force Apply backend. The
 portable replay test establishes coherent request publication, not driver
 thread safety or a performance benchmark.
+
+### FG Force Apply branch validation (December 26, 2026)
+
+Development branch `fg-apply-now`, source tag
+`2026-12-26.111-fg-force-apply-reflex-sleep` (Controller/DLL IPC 37,
+Remote v10), retains an experimental one-shot FG setter replay. The
+maintainer tested The Witcher 3 Remastered with the merged binaries;
+the screenshot and State Changes log show ordinary live override behavior,
+not a completed manual FG Force Apply:
+
+- FG setter #22019 followed 849 identical calls after #21169; native 5X
+  (four generated frames) was forwarded as 4X (three generated), result 0.
+  The Steam overlay reported 43 rendered FPS and 172 FG-inclusive FPS.
+- Reflex setter #22090 followed 19,413 identical calls after #2676;
+  the game requested zero explicit interval and the new override
+  5833 us (171.438 FPS) was forwarded with result 0.
+- The high repetition counts and nearly identical cumulative setter
+  ordinals support continuous, approximately per-rendered-frame
+  submission of both setters in this session. A quiet State Changes
+  display is not evidence that a setter is idle. Exact per-frame cadence
+  was not measured with Raw Debug in this run.
+
+The finding does not establish that all games submit settings continuously.
+The experimental action is retained for a change-only integration or a
+controlled test harness. Actual manual FG replay in a live game,
+Bootstrap Only manual FG logging, and the end-to-end Remote FG action
+remain to be validated; ordinary override behavior is not a substitute.
+
+### Reflex Sleep suppression with and without FG (December 26, 2026)
+
+Same .111 / IPC 37 development binaries as above (Controller SHA-256
+`45f6cb47cec58f3eb1aff89018a946695026d0e616922a33f3401e6b87720f05`,
+injected DLL SHA-256
+`b24e26b2497a9bdfc2d97d42344e953502c9f0dbdda47ead3f7cf0c0ad3726aa`).
+State Changes capture; Force Boost enabled. Suppress returns success without
+calling the original application-visible Sleep function. These observations
+use the maintainer's live FPS readings and the intercepted setter/Sleep
+logs, not a new PresentMon trace.
+
+| Title / configuration | Suppression observation | Evidence and limits |
+| --- | --- | --- |
+| God of War (2018), D3D11 native NVAPI, gameplay | Progressively slowed toward 30 FPS; forwarding Sleep again restored the configured Reflex cap. | Count was off; the toggle and FPS behavior were observed, but no suppressed-call count is available. No native FG hook or native baseline was observed despite FG probing being selected. |
+| Cyberpunk 2077, D3D12, modern SL 2.14.16.0, native FG + 3X override / Synthetic FG enabled | Cap continued to work with Sleep suppressed and followed live 157.778 / 171.438 FPS changes. | Between 05:06:28 and 05:06:37, 505 Sleep calls were suppressed and **zero** were forwarded; 3X rendered cadence is consistent with the count. |
+| Cyberpunk 2077, actual FG Off, FG probing disabled | Slowed toward 30 FPS each time Sleep was suppressed; recovered to the configured cap when forwarding resumed, including after a live limit change. | First counted Sleep was suppressed; the setter continued accepting explicit limits (result 0). |
+| Cyberpunk 2077, native FG On, FG probing disabled | Cap continued to work during suppression, including when changed from 171.438 to 157.778 FPS. | No FG interception or Synthetic FG involved. State summaries reported 419 and 460 suppressed calls in separate intervals containing both forwarded and suppressed calls. Native multiplier was not recorded in this Reflex-only run. |
+
+In the native FG control, the last requested explicit interval was still
+zero; ReflexProbe changed only the local forwarded Reflex options.
+The contrast between native FG Off and On supports an FG-dependent
+pacing path that can honor the explicit Reflex interval without the
+intercepted application Sleep call. It does **not** identify whether
+the FG plugin, Reflex plugin, driver, another unobserved pacing path, or
+their interaction enforces the limit. It also does not isolate SR or
+Ray Reconstruction, which were not independently varied or recorded
+in these runs. The maintainer also recalled the earlier Vulkan DOOM: The
+Dark Ages observation that Ray Reconstruction interfered with the Reflex
+cap; no new matched RR capture was supplied here, and the reported
+behavior does not establish a shared cause.
+
+The progressive ~30 FPS behavior resembles the earlier
+[A Plague Tale: Requiem Force Boost collapse](#a-plague-tale-requiem-gog--d3d12--proprietary-engine),
+but that was a different intervention using SL1 (Sleep interception not
+implemented). No common cause is established. Earlier Reflex-Off /
+zero-observed-Sleep results are also distinct from suppressing Sleep
+while Reflex remains On + Boost.
+
+Next controlled tests: vary native FG while keeping SR/RR, VSync,
+G-SYNC, the explicit interval and Reflex mode fixed; vary SR/RR
+independently where supported, repeat without Force Boost, and record
+rendered and FG-inclusive output and actual frametimes with focus held
+using Remote. Count Sleep in both phases; separate state changes or
+capture a short Raw Debug interval to establish exact cadence. The 30 FPS
+convergence and the actual location of alternate pacing remain open.
 
 ### Synthetic FG Inputs validation (December 11, 2026)
 
@@ -192,6 +265,15 @@ D3D12, modern Streamline. Repeated Reflex setter calls; all tested modes request
 
 **December 11 — restored Synthetic FG Inputs (.98, protocol 32):** GOG Watch, GetState not wrapped. Native input size 1280×720. The recorded forced-Off intervals went Active and returned Ready with native operation, including approximately 4.5 minutes of continuous forced Off. Live 2X/4X changes worked; the tester reported heavy smearing during fast map scrolling and slightly heavier mouse response at 4X. The game did not request Reflex Off in this run. This is separate from the earlier ordinary override failure.
 
+**December 26 — Reflex Sleep suppression (.111, IPC 37):** Three
+GOG Watch runs compared FG override/Synthetic FG, actual FG Off with FG
+probing disabled, and native FG On with FG probing disabled. See
+[the cross-title suppression results](#reflex-sleep-suppression-with-and-without-fg-december-26-2026).
+Native FG continued honoring the changing explicit Reflex interval despite
+suppressed application Sleep; without FG the tester observed a reversible
+decline toward 30 FPS. This is an FG-dependent observation, not proof of
+which NVIDIA component implements pacing.
+
 ### The Witcher 3 Remastered (GOG / D3D12 / Proprietary Engine)
 
 D3D12, modern Streamline. Reflex probing previously observed repeated Off/On/On + Boost settings with zero explicit interval.
@@ -209,6 +291,13 @@ Entering/leaving menus produced explicit `Off` / `On` SetOptions calls. Fullscre
 **December 11 — restored Synthetic FG Inputs (.98, protocol 32):** GOG Watch, Always. Native input size 1114×626. Paused-menu intervals reported Active and native returns Ready; live 4X/2X changes worked. The tester described menus as smooth in the expected interpolated manner. Escape-menu opening hitch increased with multiplier but also occurred with FG off; it is not established as a Synthetic FG-specific regression. This run does not establish live quality-change support.
 
 **October 23 — VSync with FG:** In-game VSync Off and `SyncInterval=0`, with no explicit Reflex limit and NvCPL VSync Off, produced **over 1,200 FG-inclusive FPS**. This game can also enable in-game VSync while FG is active; the unbounded case is specifically its VSync Off configuration.
+
+**December 26 — FG Force Apply branch (.111, IPC 37):** Both
+Reflex and FG setters continued submitting at a high rate; the ordinary
+live override took effect on a native call (5X to 4X, result 0; overlay
+43 rendered / 172 FG-inclusive FPS). This game did not demonstrate a
+need for a manual FG setter in the tested scene. See
+[branch validation](#fg-force-apply-branch-validation-december-26-2026).
 
 ### Death Stranding 2 (Steam / D3D12 / Decima)
 
@@ -296,6 +385,17 @@ D3D11 + native NVAPI Reflex, independent of whether DLSS is enabled. Runtime-con
 **October 23, 2026 — Native NVAPI Reflex + DXGI coexistence and menu VSync:** In source tag `2026-10-22.44-shared-resolver-filter`, the GOG D3D11 game was **Launch + Inject** acquired despite an initial `LoadLibraryW` owner/module-snapshot warning: DLL handshake recovered, and the injected plugin acquired `NvAPI_D3D_SetSleepMode` through the application's `GetProcAddress` IAT. Three observed native Reflex setters requested `On + Boost → On → On + Boost` with **explicit interval 0** throughout, all `result=0`; Sleep counting was disabled. DXGI detected a **two-buffer FLIP_DISCARD** swap chain (CreateSwapChainForHwnd, flags `0x800`), subsequent ResizeBuffers, and successful Present interception. Toggling the **game's own VSync** changed Present `SyncInterval=1, Flags=0` to `SyncInterval=0, Flags=0x200` at **15:25:08**, then back to `1, 0` at **15:25:12**; the tester observed ~**225 FPS** with VSync On and unrestricted output when Off. No DXGI overrides were enabled. Game exited **code 0**. **The current run did not test a nonzero explicit Reflex frame-limit override**, although older test sessions did establish it worked.
 
 **Triple Buffering setting:** The game's Display menu offers **Triple Buffering On/Off independently of VSync**. Changing it produced no identified new state in ReflexProbe's current DXGI capture and no observed swap-chain buffer-count change; the chain remained reported as two buffers. This does **not** establish that the setting has no effect: the tool does not intercept application-side render-target buffering, `IDXGIDevice1::SetMaximumFrameLatency`, or all engine frame-queue controls. Buffer count, queued frames and engine internal buffering are distinct; God of War's exact implementation and any latency difference are **unmeasured**, not inferred to be an old `Maximum pre-rendered frames` slider.
+
+**December 26 — Reflex Sleep suppression and Force Apply (.111, IPC 37):**
+with Count off and Suppress installed at acquisition, gameplay
+progressively slowed toward 30 FPS when Sleep was suppressed; disabling
+Suppression restored the configured cap. The game still submitted only
+one observed native setter during the shown capture. Force Apply changed
+the initial interval 6338 us to 16944 us (59.018 FPS) and then 4444 us
+(225.023 FPS), both result 0, during forwarding. See
+[the cross-title suppression results](#reflex-sleep-suppression-with-and-without-fg-december-26-2026).
+This is a separate test from earlier Reflex-Off / zero-observed-Sleep
+behavior; no per-call Sleep totals are available for this run.
 
 ### Shadow Warrior 3 (GOG / D3D11 / UE4)
 
@@ -644,50 +744,43 @@ Additional tests could investigate 5X/6X support limits, NVIDIA driver-profile i
 
 The test set does not establish the underlying driver pacing mechanism for the Reflex-Off / zero-Sleep / working-limit cases, nor does it identify why No Man's Sky accepted a nonzero interval without following that limit. Those remain open observations rather than resolved explanations.
 
-#### Deferred FG Force Apply (December 24, 2026)
+#### Experimental FG Force Apply (December 24–26, 2026)
 
-No implementation is planned until a tested title demonstrates that its FG
-setter stops submitting while a live override remains unapplied. Known
-captures with counts show continuous `slDLSSGSetOptions` submission, even
-when requesting Off; the actual next game call already applies the override.
-Do not generalize that finding to untested integrations. DS2, Indiana Jones
-and Resident Evil Requiem were identified as continuous setters in the
-branch review. First establish a real need using ordinary State Changes
-counts and focused gameplay; additional input hooks are not required.
+The original December 24 design deferred implementation until a title
+with change-only FG settings was found. The December 26 development
+branch implements the action anyway, independently of Reflex Force
+Apply, for further experimentation. It is not yet validated by a
+successful manual call in a live game.
 
-If warranted, the preferred implementation is to reuse existing FG event
-publication rather than duplicate a full request on every setter call:
+- Existing FG events supply most original request data; three replay
+  fields preserve eligibility, the original callback address and
+  `bReserved15`. The Controller retains the last accepted replayable
+  original request and a bounded per-viewport native activation history.
+  Known versions 1–5, the exact structure type, recognized mode and no
+  extension chain are required. A borrowed callback address does not
+  extend its lifetime.
+- The existing Controller poll evaluates readiness only; the FG setter
+  must be quiet and a change pending for 250 ms. There is no additional
+  polling timer or recurring game-side worker. A click starts one thread
+  using the original viewport and cancels submission if the saved native
+  setter serial or live policy has changed. It does not serialize an
+  in-flight setter, Present or shutdown.
+- Manual replay shares the live FG override calculation, but does not
+  create native activation history or notify the Synthetic FG native
+  SetOptions observer. Manual events have separate ordinals and remain
+  visible in Bootstrap Only. Local and approved read-write Remote
+  actions share Controller-owned readiness.
+- DS2, Indiana Jones, Resident Evil Requiem, Deadzone and now Witcher 3
+  have continuous setter evidence; a manually applied override has not
+  been necessary in their recorded sessions. Do not generalize to other
+  titles. The action is retained for real-game or controlled harness
+  tests rather than claiming validated universal support.
 
-- Preserve the latest accepted original request and exact SetOptions
-  viewport in the Controller, separately from the last-active Off-override
-  history. The existing scalar event contains most fields; assess whether
-  the actual error callback pointer, `bReserved15` and replay-eligibility
-  metadata can fit in the existing payload. Only known versions 1–5, the
-  expected structure type and no extension chain are initially replayable.
-  A callback pointer is borrowed, not evidence of extended lifetime.
-- On explicit click, publish the saved request in a dedicated shared slot
-  and launch one short-lived thread. Reject a stale/incoherent request or
-  ambiguous viewport; compare with the most recent observed native setter
-  serial. This is not synchronization against a call already in progress.
-  Do not reinterpret a GetState viewport or assume viewport 0 (see
-  [Integration Peculiarities](IntegrationPeculiarities.md)).
-- Reuse the current override policy calculation, including Off history,
-  without updating native activation history from the replay. Do not call
-  Synthetic FG's native `NotifySetOptions` observer from the replay thread;
-  a forced activation may therefore require a subsequent native call for
-  Synthetic FG to begin. Use separate explicit event accounting, and log
-  the result in Bootstrap Only as with Reflex.
-- Only offer the action when a meaningful change remains pending and no
-  native setter has arrived during the settling interval (initial proposal:
-  250 ms). A continuously rejected override must not keep the button lit.
-  The Controller owns readiness and Remote authorization; defer Remote
-  transport/UI changes until real local behavior is established.
-- Do not add locks, retries, Present interception, recurring workers or
-  mandatory GetState/Sleep wrappers. Minimize extra game-thread work by
-  reusing captured data and existing event publication. FG replay would
-  carry unresolved thread-safety, resource-lifetime and Present-interaction
-  risks, even when the setter returns success. Measure actual output while
-  focused rather than treating a successful setter as proof of generation.
-
-This is a deferred design sketch, not a specification of implemented behavior
-or a claim of measured zero overhead.
+A suitable native FG harness should compare submitting the same options
+every rendered frame against submitting only on initialization or a
+settings change, leaving frame tokens, constants, resources and Present
+unchanged. First verify native generation without ReflexProbe, then test
+a genuine manual replay with Remote while the target remains focused.
+See [branch validation plan](../Experiments/FgForceApply/README.md).
+The additional replay metadata and Controller-side history processing
+are not a measured zero-overhead claim.
