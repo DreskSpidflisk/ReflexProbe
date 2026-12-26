@@ -59,8 +59,10 @@ inline SettingView ViewSetting(const Snapshot& snapshot, Ui::Field field,
     // Keep all values blank/unchecked until the first snapshot arrives.
     if (!haveSnapshot || !Ui::IsDisplayedField(field)) return view;
     const auto index = Ui::Index(field);
-    if (field == Ui::Field::ForceApplyReflex) {
-        view.availability = snapshot.forceApplyReflexAvailable
+    if (Ui::Kind(field) == Ui::ControlKind::Action) {
+        const bool available = field == Ui::Field::ForceApplyReflex
+            ? snapshot.forceApplyReflexAvailable : snapshot.forceApplyFgAvailable;
+        view.availability = available
             ? Wire::Availability::Available : Wire::Availability::Unavailable;
     } else if (const auto* pair = Ui::FindRadio(field)) {
         const auto& off = snapshot.checks[Ui::Index(pair->off)];

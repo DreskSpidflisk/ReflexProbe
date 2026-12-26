@@ -3,7 +3,7 @@
 ReflexProbe Remote (RPR) is the optional native companion to the Windows
 ReflexProbe controller. It implements observation and authorized configuration
 control using an independent Remote protocol. Release v1.2.0 uses v4;
-v1.3.0 uses v6 / IPC 33. The experimental local FG Force Apply branch uses v7 / IPC 35;
+v1.3.0 uses v6 / IPC 33. The experimental FG Force Apply branch uses v8 / IPC 35;
 update the Controller, injected DLL and Remote together.
 
 The Windows controller and native Linux FLTK client have been built and
@@ -32,7 +32,7 @@ Current capabilities:
   demote or disconnect each in Remote Management.
 - Edit available settings with read-write permission; changes use existing
   controller commit paths and synchronize to peers.
-- Press Reflex **Force Apply** when the Controller reports it ready
+- Press Reflex or DLSS FG **Force Apply** when the Controller reports it ready
   (read-write only). This invokes the same experimental one-shot action
   as the local button, not a persistent setting.
 - View newly emitted controller log text in the client's Log tab, with
@@ -45,7 +45,7 @@ exchange a periodic heartbeat. Live log transport is available to an
 explicitly subscribing client; open the Log tab to opt in. FG Inputs has a
 separate subscription activated when its tab is first opened. Cryptographic
 authentication, encryption and automatic reconnection remain unimplemented. See [development architecture and validation](Development.md)
-and [binary protocol v7](Protocol.md).
+and [binary protocol v8](Protocol.md).
 
 ## Controller build
 
@@ -352,7 +352,7 @@ no settings file, registry persistence or service is introduced.
 
 If the controller reports Winsock error 10049, verify that the configured
 bind address belongs to the Windows machine, not to the client.
-Remote protocol versions 1 through 6 are incompatible with development v7;
+Remote protocol versions 1 through 7 are incompatible with development v8;
 use matching builds. The v1.3.0 release remains on v6.
 
 ### Protocol inspection
@@ -414,13 +414,15 @@ modal dialogs or open configuration dropdowns can temporarily reject edits.
 An accepted configuration is not necessarily effective in the game until
 the relevant game-side call occurs.
 
-The Reflex heading's **Force Apply** button mirrors Controller readiness
-and is disabled before connection, for read-only peers, while a transaction
-is pending, or when the Controller cannot replay a pending change.
-It works with supported modern Streamline and native NVAPI requests;
-it does not enable Reflex probing or wrap additional functions.
-Accepted means the thread was started; observe the operational labels
-and log for the outcome. The experimental FG Force Apply button is local to the Controller; there is no Remote FG Force Apply action in v7.
+The Reflex and DLSS FG headings each have a **Force Apply** button that
+mirrors independent Controller readiness. Both are disabled before
+connection, for read-only peers, while a transaction is pending, or when
+the Controller cannot replay the corresponding pending change.
+Reflex supports modern Streamline and native NVAPI requests; FG supports
+eligible modern Streamline requests. Neither action enables probing or
+wraps additional functions. Accepted means the thread was started;
+observe the operational labels, log and actual game output for the outcome.
+The client does not reconstruct or send any game-side options.
 
 For Custom FPS, typing preserves a local draft; Enter or focus loss
 submits once, and Escape discards it. Incoming snapshots update the

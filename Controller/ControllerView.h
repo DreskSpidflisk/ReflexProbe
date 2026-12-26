@@ -80,6 +80,7 @@ struct ControllerView {
     wchar_t wrappedLabel[160]{};
     uint32_t wrappedFunctionBits = 0;
     bool forceApplyReflexAvailable = false;
+    bool forceApplyFgAvailable = false;
 };
 
 // Call only on the controller thread, after the controls are initialized.

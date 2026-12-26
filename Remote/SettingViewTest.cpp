@@ -84,6 +84,20 @@ int main()
     view = Rpr::ViewSetting(snapshot, F::ForceApplyReflex, {});
     Require(!Rpr::CanEditSetting(snapshot, view, true, false));
     Require(Rpr::SettingCaption(F::ForceApplyReflex, view, true) == "Force Apply");
+    snapshot.forceApplyFgAvailable = true;
+    view = Rpr::ViewSetting(snapshot, F::ForceApplyFg, {});
+    Require(Rpr::CanEditSetting(snapshot, view, true, false));
+    Require(!Rpr::CanEditSetting(snapshot, view, false, false));
+    Require(!Rpr::CanEditSetting(snapshot, view, true, true));
+    Require(!Rpr::CanEditSetting(snapshot, Rpr::ViewSetting(snapshot, F::ForceApplyReflex, {}), true, false));
+    Require(Rpr::SettingCaption(F::ForceApplyFg, view, true) == "Force Apply");
+    snapshot.access = W::Access::ReadOnly;
+    Require(!Rpr::CanEditSetting(snapshot, view, true, false));
+    snapshot.access = W::Access::ReadWrite;
+    Require(!Rpr::CanEditSetting(snapshot,
+        Rpr::ViewSetting(snapshot, F::ForceApplyFg, {}, false), true, false));
+    snapshot.forceApplyFgAvailable = false;
+    Require(!Rpr::CanEditSetting(snapshot, Rpr::ViewSetting(snapshot, F::ForceApplyFg, {}), true, false));
     // Startup has no authoritative values or availability reasons, even
     // if the snapshot object contains populated fields. Static choices
     // remain known, whereas refresh choices require a received snapshot.

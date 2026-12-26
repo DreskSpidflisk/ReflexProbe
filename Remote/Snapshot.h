@@ -22,6 +22,7 @@ struct Snapshot {
     std::array<std::string, 6> texts{};
     uint32_t wrappedFunctionBits = 0;
     bool forceApplyReflexAvailable = false;
+    bool forceApplyFgAvailable = false;
     ReflexProbeRemoteProtocol::Access access = ReflexProbeRemoteProtocol::Access::Pending;
 };
 

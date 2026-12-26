@@ -22,19 +22,19 @@
 - A shared SDK-independent policy calculation applies the same existing order to the ordinary wrapper, Controller prediction and the one-shot thread. No extra game-thread lock, RMW counter, worker or presentation hook. The existing verified-history lock and its ordinary game-call update semantics are retained; the manual thread uses the Controller's history snapshot, never that lock. A 250 ms quiet game-setter interval plus 250 ms of a pending change uses the Controller's existing 50 ms poll, not a new timer. Button state changes only when needed.
 - Only on a click, publish an immutable IPC command before creating the short-lived thread. One FG thread at a time; it checks that the latest completed setter ordinal and current policy have not changed before submission, retains the setter module during the call and preserves the original viewport, callback and supported option fields. The counter check detects stale completed requests, not a game setter already in flight. No synchronization with Present, feature unload or shutdown is added; crashes/hangs are possible. No callback or plugin lifetime guarantee beyond the setter module reference is inferred.
 - A manual FG setter event has a separate ordinal from game SetOptions/GetState. It is logged explicitly in all capture modes including Bootstrap Only, and updates the operational label only upon success. It never refreshes native Off history or calls `FgInputHooks::NotifySetOptions`; a manual Off-to-On request does not itself establish Synthetic FG continuity. Use actual generated FPS/visual behavior, not just result=0, to evaluate success.
-- First branch test: local Controller button; Remote v7 remains unchanged and does not expose an FG action. Test instructions and policy equivalence exercise: [Experiments/FgForceApply](../Experiments/FgForceApply/README.md).
+- Local and Remote buttons use the same Controller action and readiness; Remote v8 adds only an availability byte and fixed field ID. No game-side changes are needed for Remote. Test instructions and policy equivalence exercise: [Experiments/FgForceApply](../Experiments/FgForceApply/README.md).
 
 ## Remote companion boundary
 
 Remote provides a separate controller-side observation and configuration
-transport with a native FLTK client. Development Remote protocol v7 is independent of
+transport with a native FLTK client. Development Remote protocol v8 is independent of
 controller/DLL IPC v35 on the experimental FG Force Apply branch. The controller remains authoritative: read-write
 requests use existing local setting commit paths, and the last accepted edit
 wins. Configuration availability, acquisition locks and game-side policy
 application semantics remain unchanged; target selection and acquisition
-remain local. The exception is the fixed Reflex Force Apply action,
-which reuses Controller eligibility and the existing one-shot target
-thread. It is available only to approved read-write peers.
+remain local. The exceptions are the fixed Reflex and FG Force Apply actions,
+which reuse Controller eligibility and the corresponding one-shot target
+threads. They are available only to approved read-write peers.
 
 Remote is compiled in by default, explicitly enabled by Start Listening,
 and can be excluded with `ReflexProbeRemote=false`. It reuses the controller's
@@ -45,7 +45,7 @@ Live text is converted once into a bounded shared queue only when a
 peer subscribes; per-peer cursors prevent slow consumers from blocking
 the controller. The client consumes live text in its existing poll,
 with a connection-scoped opt-in and a separate bounded FLTK log buffer.
-Release v1.2.0 uses Remote v4 and v1.3.0 uses v6; v7 requires matching
+Release v1.2.0 uses Remote v4 and v1.3.0 uses v6; v8 requires matching
 controller/client builds. See [Remote development](../Remote/Development.md) for resource
 constraints, validation history and outstanding work, and
 [Remote protocol](../Remote/Protocol.md) for the wire contract.

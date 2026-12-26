@@ -83,7 +83,8 @@ enum class Field : std::size_t {
     Fps = 29,
     InputStatus = 30,
     ForceApplyReflex = 31,
-    Count = 32
+    ForceApplyFg = 32,
+    Count = 33
 };
 inline constexpr std::size_t LegacyCheckCount = 24, CheckCount = 25, ChoiceCount = 5;
 inline constexpr std::size_t FieldCount = static_cast<std::size_t>(Field::Count);
@@ -124,6 +125,7 @@ inline constexpr Description Descriptions[] = {
     { Fps, false, true },
     { InputStatus, false, false },
     { ForceApply, false, false },
+    { ForceApply, false, false },
 };
 constexpr const Description& Describe(Field field) { return Descriptions[Index(field)]; }
 
@@ -155,7 +157,7 @@ constexpr ControlKind Kind(Field field)
     if (const auto* pair = FindRadio(field))
         return field == pair->off ? ControlKind::Radio : ControlKind::RadioContinuation;
     if (field == Field::Fps) return ControlKind::Numeric;
-    if (field == Field::ForceApplyReflex) return ControlKind::Action;
+    if (field == Field::ForceApplyReflex || field == Field::ForceApplyFg) return ControlKind::Action;
     return Index(field) < LegacyCheckCount || field == Field::InputStatus
         ? ControlKind::Checkbox : ControlKind::Choice;
 }
@@ -200,7 +202,7 @@ inline constexpr Field ControllerFields[] = {
 };
 
 inline constexpr Field FrameGenerationFields[] = {
-    Field::FgProbing, Field::ForceAuto, Field::MenuOverride, Field::MenuOff, Field::MenuOn, Field::RetentionOverride, Field::RetentionOff, Field::RetentionOn, Field::FgOffOverride, Field::FgOffMode, Field::MultiplierOverride, Field::Multiplier, Field::GetState, Field::Diagnostics, Field::Synthetic, Field::InputTrace, Field::InputStatus
+    Field::FgProbing, Field::ForceApplyFg, Field::ForceAuto, Field::MenuOverride, Field::MenuOff, Field::MenuOn, Field::RetentionOverride, Field::RetentionOff, Field::RetentionOn, Field::FgOffOverride, Field::FgOffMode, Field::MultiplierOverride, Field::Multiplier, Field::GetState, Field::Diagnostics, Field::Synthetic, Field::InputTrace, Field::InputStatus
 };
 struct Group { const char* title; const Field* fields; std::size_t count; };
 template <std::size_t N>

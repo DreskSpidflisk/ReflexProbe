@@ -30,6 +30,12 @@ constexpr Ui::Field HeadingField(const Ui::Group& group)
     default: return F::Count;
     }
 }
+constexpr Ui::Field HeadingAction(const Ui::Group& group)
+{
+    for (size_t i = 0; i < group.count; ++i)
+        if (Ui::Kind(group.fields[i]) == Ui::ControlKind::Action) return group.fields[i];
+    return Ui::Field::Count;
+}
 constexpr bool PanelRow(const Ui::Group& group, Ui::Field field)
 {
     return DisplayField(field) && field != HeadingField(group) &&

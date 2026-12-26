@@ -73,6 +73,7 @@ constexpr int kSettingControlIds[] = {
     IDC_OVERRIDE_FPS,
     IDC_FG_INPUT_STATUS,
     IDC_FORCE_APPLY_REFLEX,
+    IDC_FORCE_APPLY_FG,
 };
 static_assert(_countof(kSettingControlIds) == Ui::FieldCount);
 
@@ -728,8 +729,8 @@ ReflexProbeRemoteProtocol::SettingOutcome ApplyRemoteSetting(
     if (!g_app.window || !IsWindowEnabled(g_app.window) || LocalChoiceOpen())
         return Outcome::Locked;
     const auto field = request.field;
-    if (field == F::ForceApplyReflex) {
-        switch (StartForceApplyReflex()) {
+    if (field == F::ForceApplyReflex || field == F::ForceApplyFg) {
+        switch (field == F::ForceApplyReflex ? StartForceApplyReflex() : StartForceApplyFg()) {
         case ForceApplyStartResult::Started: return Outcome::Accepted;
         case ForceApplyStartResult::Unchanged: return Outcome::Unchanged;
         case ForceApplyStartResult::Unavailable: return Outcome::Unavailable;
@@ -2227,8 +2228,6 @@ bool HandleControllerNavigation(HWND window, const MSG& message)
         const auto& group = Ui::Groups[index];
         for (size_t i = 0; i < group.count; ++i) {
             add(GetDlgItem(window, kSettingControlIds[Ui::Index(group.fields[i])]));
-            if (group.fields[i] == Ui::Field::FgProbing)
-                add(g_app.forceApplyFg);
         }
     }
     add(g_app.launch);

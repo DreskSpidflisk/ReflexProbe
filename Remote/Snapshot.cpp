@@ -83,6 +83,8 @@ bool Decode(const uint8_t* data, size_t size, Snapshot& out)
         if (!r.Text(text)) return false;
     if (!r.Number(4, v.wrappedFunctionBits) || !r.Number(1, n) || n > 1) return false;
     v.forceApplyReflexAvailable = n != 0;
+    if (!r.Number(1, n) || n > 1) return false;
+    v.forceApplyFgAvailable = n != 0;
     if (!r.Number(1, n) || r.left != 0) return false;
     v.access = static_cast<Wire::Access>(n);
     if (!Wire::Approved(v.access)) return false;

@@ -1,6 +1,15 @@
 # ReflexProbe Remote — engineering checkpoint
 
-**Current development checkpoint: v7 Reflex Force Apply (December 24, 2026)**
+**Current development checkpoint: v8 FG Force Apply (December 26, 2026)**
+
+The experimental FG branch adds independent FG readiness in the snapshot and
+fixed action field 32 to the existing setting request/result transport.
+Both header buttons share the presentation and authorization paths, including
+the font-measured minimum width. IPC remains 35. All four portable C++ tests
+and the Python v8 inspector self-test pass; Windows GUI and game-side testing
+remain pending.
+
+**Previous checkpoint: v7 Reflex Force Apply (December 24, 2026)**
 
 Remote reuses the Controller's readiness and existing start path. One
 snapshot byte and fixed action field 31 extend the existing transport;
@@ -694,7 +703,6 @@ between read-only and read-write updates control availability correctly.
 The Controller remains authoritative; a read-only peer cannot invoke
 Force Apply, and Accepted reports thread creation rather than a driver
 result. The portable tests do not independently establish live driver
-behavior or measure game-thread overhead. The fixed action is Reflex-only;
-FG Force Apply was deferred at this checkpoint. The experimental IPC 35
-branch tests the local Controller button without changing Remote v7; Remote
-FG action support remains deferred until local runtime validation.
+behavior or measure game-thread overhead. The fixed action was Reflex-only
+at this checkpoint. FG Force Apply is added experimentally in the IPC 35 /
+Remote v8 branch, using the same Controller authority.

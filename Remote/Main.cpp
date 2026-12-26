@@ -88,11 +88,15 @@ InitialSize MeasureInitialSize()
         TabOverhead + ConfigurationHeader + std::max(leftHeight, heights[3]) + Margin;
     const int actionWidth = ForceApplyWidth();
     fl_font(FL_HELVETICA_BOLD, SettingFontSize);
-    const int reflexHeaderWidth = static_cast<int>(std::ceil(fl_width(
-        (Presentation::RowName(Ui::Field::ReflexProbing) + "  [unavailable]").c_str()))) +
-        24 + ActionGap + actionWidth;
+    int actionHeaderWidth = 0;
+    for (const auto& group : Ui::Groups) {
+        if (Presentation::HeadingAction(group) == Ui::Field::Count) continue;
+        const int headingWidth = static_cast<int>(std::ceil(fl_width(
+            (Presentation::RowName(Presentation::HeadingField(group)) + "  [unavailable]").c_str())));
+        actionHeaderWidth = std::max(actionHeaderWidth, headingWidth + 24 + ActionGap + actionWidth);
+    }
     const int minimumWidth = std::max(MinimumWindowWidth,
-        2 * (Margin + TabInset) + ColumnGap + 2 * reflexHeaderWidth);
+        2 * (Margin + TabInset) + ColumnGap + 2 * actionHeaderWidth);
     return {std::max(minimumWidth, std::min(desiredWidth, workWidth - 40)),
         std::min(std::max(MinimumWindowHeight, desiredHeight),
             std::max(MinimumWindowHeight, workHeight - 64)),
@@ -335,8 +339,9 @@ public:
         const auto headingField = Presentation::HeadingField(group_);
         if (headingField != Ui::Field::Count) {
             heading_ = CreateRow(headingField, X, Y, color()).Editor();
-            if (headingField == Ui::Field::ReflexProbing)
-                action_ = CreateRow(Ui::Field::ForceApplyReflex, X, Y, color()).action;
+            const auto actionField = Presentation::HeadingAction(group_);
+            if (actionField != Ui::Field::Count)
+                action_ = CreateRow(actionField, X, Y, color()).action;
         } else {
             auto* title = new Fl_Box(X, Y, W, PanelHeader, group.title);
             title->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);

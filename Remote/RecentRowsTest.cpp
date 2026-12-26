@@ -25,16 +25,17 @@ int main()
     Require(std::string(Ui::Groups[0].title) == "Reflex" &&
         std::string(Ui::Groups[1].title) == "Presentation (DXGI)");
     Require(Ui::Groups[0].count == 7 && Ui::Groups[1].count == 6 &&
-        Ui::Groups[2].count == 2 && Ui::Groups[3].count == 17);
+        Ui::Groups[2].count == 2 && Ui::Groups[3].count == 18);
     Require(Ui::ReflexFields[1] == Ui::Field::ForceApplyReflex &&
         Ui::ReflexFields[2] == Ui::Field::ReflexLimit &&
         Ui::ReflexFields[3] == Ui::Field::Refresh && Ui::ReflexFields[4] == Ui::Field::Fps);
     Require(Ui::PresentationFields[1] == Ui::Field::SyncOverride &&
         Ui::PresentationFields[2] == Ui::Field::SyncInterval);
-    Require(Ui::FrameGenerationFields[8] == Ui::Field::FgOffOverride &&
-        Ui::FrameGenerationFields[9] == Ui::Field::FgOffMode &&
-        Ui::FrameGenerationFields[10] == Ui::Field::MultiplierOverride &&
-        Ui::FrameGenerationFields[11] == Ui::Field::Multiplier);
+    Require(Ui::FrameGenerationFields[1] == Ui::Field::ForceApplyFg &&
+        Ui::FrameGenerationFields[9] == Ui::Field::FgOffOverride &&
+        Ui::FrameGenerationFields[10] == Ui::Field::FgOffMode &&
+        Ui::FrameGenerationFields[11] == Ui::Field::MultiplierOverride &&
+        Ui::FrameGenerationFields[12] == Ui::Field::Multiplier);
     Require(std::string(Ui::ForceAuto.text) == "Force Auto to On" &&
         std::wstring(Ui::ForceAuto.wide) == L"Force Auto to On");
     namespace P = Rpr::Presentation;
@@ -55,9 +56,15 @@ int main()
         for (size_t i = 0; i < group.count; ++i)
             if (P::PanelRow(group, group.fields[i])) ++displayed;
     }
-    Require(displayed == 27); // ordinary rows and headings; action is separate
+    Require(displayed == 27); // ordinary rows and headings; actions are separate
     Require(P::DisplayField(Ui::Field::ForceApplyReflex) &&
         !P::PanelRow(Ui::Groups[0], Ui::Field::ForceApplyReflex));
+    Require(P::DisplayField(Ui::Field::ForceApplyFg) &&
+        !P::PanelRow(Ui::Groups[3], Ui::Field::ForceApplyFg));
+    Require(P::HeadingAction(Ui::Groups[0]) == Ui::Field::ForceApplyReflex &&
+        P::HeadingAction(Ui::Groups[1]) == Ui::Field::Count &&
+        P::HeadingAction(Ui::Groups[2]) == Ui::Field::Count &&
+        P::HeadingAction(Ui::Groups[3]) == Ui::Field::ForceApplyFg);
     Require(!P::DisplayField(Ui::Field::Hotkeys));
     Require(Ui::ValidControlKinds());
     using K = Ui::ControlKind;
@@ -77,7 +84,7 @@ int main()
         Require(P::DisplayField(field) == Ui::IsDisplayedField(field));
     }
     Require(checks == 18 && choices == 5 && numeric == 1 &&
-        radios == 3 && continuations == 3 && hidden == 1 && actions == 1);
+        radios == 3 && continuations == 3 && hidden == 1 && actions == 2);
     Require(Ui::Kind(Ui::Field::Hotkeys) == K::Hidden);
     Require(Ui::Kind(Ui::Field::CaptureMode) == K::Choice);
     Require(Ui::Kind(Ui::Field::Fps) == K::Numeric);
