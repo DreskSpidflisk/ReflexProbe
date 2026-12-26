@@ -44,6 +44,7 @@ struct ControllerView {
     wchar_t overrideFps[64]{}; // visible edit text, not necessarily committed
     CheckboxView forceBoost;
     CheckboxView countReflexSleep;
+    CheckboxView suppressReflexSleep;
 
     CheckboxView fgProbing;
     CheckboxView fgForceAutoOn;

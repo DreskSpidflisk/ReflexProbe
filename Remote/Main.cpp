@@ -349,7 +349,15 @@ public:
         scroll_->begin();
         for (size_t i = 0; i < group_.count; ++i) {
             const auto field = group_.fields[i];
-            if (Presentation::PanelRow(group_, field))
+            if (field == Ui::Field::CountSleep) {
+                sleepFrame_ = new Fl_Box(X, Y, 1, 1);
+                sleepFrame_->box(FL_ENGRAVED_FRAME);
+                CreateRow(field, X, Y, scroll_->color());
+                CreateRow(Ui::Field::SuppressSleep, X, Y, scroll_->color());
+                sleepLabel_ = new Fl_Box(X, Y, 1, 1, Ui::ReflexSleepCalls.text);
+                sleepLabel_->labelsize(SettingFontSize);
+                sleepLabel_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
+            } else if (Presentation::PanelRow(group_, field))
                 CreateRow(field, X, Y, scroll_->color());
         }
         scroll_->end();
@@ -380,7 +388,17 @@ public:
             const auto field = group_.fields[i];
             if (!Presentation::PanelRow(group_, field)) continue;
             auto& row = rows_[Ui::Index(field)];
-            if (row.check) {
+            if (field == Ui::Field::CountSleep) {
+                fl_font(FL_HELVETICA_BOLD, SettingFontSize);
+                const int countWidth = static_cast<int>(std::ceil(fl_width(Ui::Count.text))) + 22;
+                const int suppressWidth = static_cast<int>(std::ceil(fl_width(Ui::Suppress.text))) + 22;
+                const int boxWidth = countWidth + suppressWidth + 8;
+                sleepFrame_->resize(left, top, boxWidth, rowHeight);
+                row.check->resize(left + 4, top + 2, countWidth, rowHeight - 4);
+                rows_[Ui::Index(Ui::Field::SuppressSleep)].check->resize(
+                    left + 4 + countWidth, top + 2, suppressWidth, rowHeight - 4);
+                sleepLabel_->resize(left + boxWidth + 4, top, std::max(1, width - boxWidth - 4), rowHeight);
+            } else if (row.check) {
                 row.check->resize(left, top, width, rowHeight);
             } else {
                 row.caption->resize(left, top, std::max(1, width - editorWidth - 6), rowHeight);
@@ -400,6 +418,8 @@ private:
     Fl_Widget* heading_ = nullptr;
     SettingAction* action_ = nullptr;
     Fl_Scroll* scroll_ = nullptr;
+    Fl_Box* sleepFrame_ = nullptr;
+    Fl_Box* sleepLabel_ = nullptr;
 
     SettingRow& CreateRow(Ui::Field field, int X, int Y, Fl_Color background)
     {
@@ -428,7 +448,8 @@ private:
         // availability and captions cannot leave old text behind.
         row.Caption()->box(FL_FLAT_BOX);
         row.Caption()->color(background);
-        row.Caption()->copy_label(Presentation::RowName(field).c_str());
+        row.Caption()->copy_label(field == Ui::Field::CountSleep ? Ui::Count.text :
+            field == Ui::Field::SuppressSleep ? Ui::Suppress.text : Presentation::RowName(field).c_str());
         row.Caption()->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
         row.Caption()->labelsize(SettingFontSize);
         row.Editor()->deactivate();
@@ -775,7 +796,8 @@ private:
             auto items = Rpr::ChoicesFor(snapshot_, field);
             const auto view = Rpr::ViewSetting(snapshot_, field, items, haveSnapshot_);
             const bool editable = Rpr::CanEditSetting(snapshot_, view, live, pending);
-            const std::string caption = Rpr::SettingCaption(field, view, haveSnapshot_);
+            const std::string caption = field == Ui::Field::CountSleep ? Ui::Count.text :
+                field == Ui::Field::SuppressSleep ? Ui::Suppress.text : Rpr::SettingCaption(field, view, haveSnapshot_);
             if (caption != row.Caption()->label()) row.Caption()->copy_label(caption.c_str());
             const auto font = !row.action && !stale_ && recent_.Bold(Ui::Index(field)) ? FL_HELVETICA_BOLD : FL_HELVETICA;
             if (row.Caption()->labelfont() != font) {

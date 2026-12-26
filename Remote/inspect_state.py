@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Development-only, read-only RPR v7 client. Python standard library only."""
+"""Development-only, read-only RPR v9 client. Python standard library only."""
 import argparse
 import json
 import socket
@@ -8,7 +8,7 @@ import sys
 import time
 
 PORT = 52191
-VERSION = 7
+VERSION = 9
 HEADER = struct.Struct('<4sHHI')
 MAX_PAYLOAD = 4096
 HEARTBEAT_SECONDS = 20
@@ -26,7 +26,7 @@ CHECKS = (
     'fgRetentionOff', 'fgRetentionOn', 'fgGetState', 'fgInputTrace',
     'fgSyntheticInputs', 'fgDetailedDiagnostics', 'presentationProbing',
     'presentationSyncOverride', 'presentationTearingOverride',
-    'presentationTearingOff', 'presentationTearingOn', 'enableHotkeys', 'fgInputStatus',
+    'presentationTearingOff', 'presentationTearingOn', 'enableHotkeys', 'fgInputStatus', 'suppressReflexSleep',
 )
 CHOICES = (
     'overrideRefreshChoice', 'fgMultiplierChoice', 'fgOffModeChoice',
@@ -317,7 +317,7 @@ def self_test():
             pass
         else:
             raise AssertionError('Unexpected FG status accepted')
-    print('RPR v7 decoder self-test passed.')
+    print('RPR v9 decoder self-test passed.')
 
 
 def main():

@@ -43,6 +43,11 @@ int main()
     Require(!W::EncodeSettingRequest({0, F::ReflexLimit, 1, {}}, frame));
     Require(!W::EncodeSettingRequest({1, F::ReflexLimit, 2, {}}, frame));
     Require(Ui::Index(F::ForceApplyReflex) == 31);
+    Require(Ui::Index(F::SuppressSleep) == 32);
+    Require(Ui::CheckIndex(F::SuppressSleep) == 25);
+    Require(W::EncodeSettingRequest({1, F::SuppressSleep, 0, {}}, frame));
+    Require(W::DecodeSettingRequest(frame.bytes.data(), frame.size, out) && out.field == F::SuppressSleep && out.value == 0);
+    Require(!W::EncodeSettingRequest({1, F::SuppressSleep, 2, {}}, frame));
     Require(W::EncodeSettingRequest({1, F::ForceApplyReflex, 1, {}}, frame));
     for (uint8_t invalid : {uint8_t(0), uint8_t(2)}) {
         auto malformed = frame; malformed.bytes[17] = invalid;

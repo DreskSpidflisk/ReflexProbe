@@ -105,6 +105,7 @@ ControllerView ReadControllerView()
     view.overrideEnable = ReadCheckbox(g_app.overrideEnable, Ui::Field::ReflexLimit);
     view.forceBoost = ReadCheckbox(g_app.forceBoost, Ui::Field::ForceBoost);
     view.countReflexSleep = ReadCheckbox(g_app.countReflexSleep, Ui::Field::CountSleep);
+    view.suppressReflexSleep = ReadCheckbox(g_app.suppressReflexSleep, Ui::Field::SuppressSleep);
     view.fgProbing = ReadCheckbox(g_app.fgProbing, Ui::Field::FgProbing);
     view.fgForceAutoOn = ReadCheckbox(g_app.fgForceAutoOn, Ui::Field::ForceAuto);
     view.fgMultiplierOverride = ReadCheckbox(g_app.fgMultiplierOverride, Ui::Field::MultiplierOverride);

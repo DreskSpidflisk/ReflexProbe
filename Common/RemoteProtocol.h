@@ -6,7 +6,7 @@
 namespace ReflexProbeRemoteProtocol {
 
 // Independent of the controller/DLL shared-memory protocol.
-constexpr uint16_t kVersion = 7;
+constexpr uint16_t kVersion = 9;
 constexpr uint16_t kSnapshot = 1;
 constexpr uint16_t kSettingRequest = 2;
 constexpr uint16_t kSettingResult = 3;

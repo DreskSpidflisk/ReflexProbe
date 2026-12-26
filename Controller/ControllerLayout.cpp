@@ -193,6 +193,11 @@ public:
         x_ += LayoutFramedRadioPair(frame, off, on, x_, y_, kCheckboxHeight) + gapAfter;
     }
 
+    void FramedCheckboxPair(HWND frame, HWND first, HWND second, int gapAfter)
+    {
+        x_ += LayoutFramedRadioPair(frame, first, second, x_, y_, kCheckboxHeight) + gapAfter;
+    }
+
 private:
     int x_;
     int y_;
@@ -345,7 +350,9 @@ int LayoutReflexGroup(const AppState& ui, int top, int width)
     const int overrideWidth = MeasureInlineCheckboxWidth(ui.overrideEnable);
     const int fpsLabelWidth = MeasurePlainLabelWidth(ui.fpsLabel);
     const int boostWidth = MeasureInlineCheckboxWidth(ui.forceBoost);
-    const int sleepWidth = MeasureInlineCheckboxWidth(ui.countReflexSleep);
+    const int sleepWidth = MeasureCompactRadioWidth(ui.countReflexSleep) +
+        MeasureCompactRadioWidth(ui.suppressReflexSleep) + 8 + kInlineGap +
+        MeasurePlainLabelWidth(ui.reflexSleepLabel);
     const int rowWidth = overrideWidth + kOverrideRefreshWidth +
         kOverrideFpsWidth + fpsLabelWidth + boostWidth + sleepWidth +
         3 * kInlineGap + 2 * kPolicyGap;
@@ -372,7 +379,8 @@ int LayoutReflexGroup(const AppState& ui, int top, int width)
     if (wrapPolicies)
         row = ControlRow(startX, top + 22 + extraHeight);
     row.Add(ui.forceBoost, boostWidth, kCheckboxHeight, kPolicyGap);
-    row.Add(ui.countReflexSleep, sleepWidth, kCheckboxHeight);
+    row.FramedCheckboxPair(ui.reflexSleepFrame, ui.countReflexSleep, ui.suppressReflexSleep, kInlineGap);
+    row.Add(ui.reflexSleepLabel, MeasurePlainLabelWidth(ui.reflexSleepLabel), 20, 0, 2);
     return top + height;
 }
 
