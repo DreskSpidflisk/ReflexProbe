@@ -46,10 +46,23 @@ frame tags, constants and presentation in both modes. Verify native
 generation without ReflexProbe first. Only then test manual changes,
 preferably from Remote while the game retains focus.
 
+## Controller resize retest (.112)
+
+The maintainer reported ghosted Remote Management / Listening text and
+button fragments in the status toolbar while resizing .111. The layout
+now suppresses repaint and copying of old client pixels during individual
+moves, then explicitly repaints the completed arrangement. Geometry,
+control creation order and both protocols are unchanged. Verify the
+header and Clear / Word Wrap / Follow toolbar by dragging width and height
+independently, shrinking and expanding repeatedly, maximizing/restoring,
+and switching both diagnostic tabs. Repeat with Remote listening on/off
+and with the wrapped Reflex policy row. Native Windows visual verification
+is still pending.
+
 ## Remaining Windows test
 
 1. Rebuild both Controller and injected DLL in the usual x64 MSVC solution.
-   Confirm source tag `2026-12-26.111-fg-force-apply-reflex-sleep` and protocol 37.
+   Confirm source tag `2026-12-26.112-controller-resize-repaint` and protocol 37.
    Build the Remote client from this branch (wire protocol 10).
 2. Use a title or harness with native DLSS FG enabled (Witcher 3 remains a
    continuous-setter control); start with FG overrides

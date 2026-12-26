@@ -99,10 +99,16 @@ int MeasureCompactRadioWidth(HWND radio)
 
 // All positions are in the main window's client coordinates. These are
 // existing sibling HWNDs; layout never creates or reparents a control.
-void Place(HWND control, int x, int y, int width, int height)
+// Do not paint or copy old client pixels while siblings still occupy their
+// previous rectangles. LayoutControls invalidates the completed arrangement.
+constexpr UINT kLayoutPositionFlags =
+    SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOCOPYBITS;
+
+void Place(HWND control, int x, int y, int width, int height, UINT visibility = 0)
 {
     if (control)
-        MoveWindow(control, x, y, width, height, TRUE);
+        SetWindowPos(control, nullptr, x, y, width, height,
+            kLayoutPositionFlags | visibility);
 }
 
 // Decorative frames are siblings, not radio-button parents. Keep the existing
@@ -460,14 +466,15 @@ void LayoutRuntimeState(const AppState& ui, int top, int width)
         Place(ui.presentState, rightX, firstY, rightWidth, rowHeight);
         Place(ui.syntheticState, rightX, secondY, rightWidth, rowHeight);
         Place(ui.stateDivider, kMargin + leftWidth + dividerGap,
-            firstY, dividerWidth, 2 * rowHeight);
-        ShowWindow(ui.stateDivider, SW_SHOWNA);
+            firstY, dividerWidth, 2 * rowHeight, SWP_SHOWWINDOW);
     } else {
         Place(ui.currentState, kMargin, top, width, rowHeight);
         Place(ui.fgState, kMargin, top + rowHeight, width, rowHeight);
         Place(ui.syntheticState, kMargin, top + 2 * rowHeight, width, rowHeight);
         Place(ui.presentState, kMargin, top + 3 * rowHeight, width, rowHeight);
-        ShowWindow(ui.stateDivider, SW_HIDE);
+        if (ui.stateDivider)
+            SetWindowPos(ui.stateDivider, nullptr, 0, 0, 0, 0,
+                kLayoutPositionFlags | SWP_NOMOVE | SWP_NOSIZE | SWP_HIDEWINDOW);
     }
 }
 
@@ -592,6 +599,13 @@ void LayoutControls(int clientWidth, int clientHeight)
         right - acquisitionButtonX, kDiagnosticTabHeight);
     LayoutCaptureToolbar(g_app, toolbarY, right, toolbar);
     LayoutDiagnosticContent(g_app, logY, usableWidth, clientHeight);
+
+    // A moved control can expose or cover an old sibling rectangle.
+    // Repaint the parent background, native child controls and their borders
+    // only after the entire layout is in place. This is a resize-time
+    // operation, not part of runtime capture or Remote status polling.
+    RedrawWindow(g_app.window, nullptr, nullptr,
+        RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 } // namespace ReflexProbeController
