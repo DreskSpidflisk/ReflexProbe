@@ -18,8 +18,8 @@
 ## Remote companion boundary
 
 Remote provides a separate controller-side observation and configuration
-transport with a native FLTK client. Development Remote protocol v7 is independent of
-controller/DLL IPC v34. The controller remains authoritative: read-write
+transport with a native FLTK client. Development Remote protocol v9 is independent of
+controller/DLL IPC v36. The controller remains authoritative: read-write
 requests use existing local setting commit paths, and the last accepted edit
 wins. Configuration availability, acquisition locks and game-side policy
 application semantics remain unchanged; target selection and acquisition
@@ -36,7 +36,7 @@ Live text is converted once into a bounded shared queue only when a
 peer subscribes; per-peer cursors prevent slow consumers from blocking
 the controller. The client consumes live text in its existing poll,
 with a connection-scoped opt-in and a separate bounded FLTK log buffer.
-Release v1.2.0 uses Remote v4 and v1.3.0 uses v6; v7 requires matching
+Release v1.2.0 uses Remote v4 and v1.3.0 uses v6; v9 requires matching
 controller/client builds. See [Remote development](../Remote/Development.md) for resource
 constraints, validation history and outstanding work, and
 [Remote protocol](../Remote/Protocol.md) for the wire contract.
@@ -50,15 +50,15 @@ constraints, validation history and outstanding work, and
 3. **DXGI Presentation unchecked:** no DXGI factory, swap-chain, Present, Present1 or ResizeBuffers hook; no presentation overrides. Compiled code and visible controls alone do not change a target.
 4. **Presentation only:** shared GetProcAddress machinery may inspect selected game-local DXGI exports, but **must not substitute `slGetFeatureFunction`, the SL1 plugin gateway, Reflex/NVAPI setters, Sleep or FG functions**. Resolver plumbing is shared; feature authorization is not.
 5. **Combined probes:** a Presentation-enabled worker can keep discovering DXGI modules after a Streamline Reflex path is selected. This extended worker lifetime **must not install an additional native NVAPI Reflex interceptor** because DXGI is enabled. FG may independently need later resolver discovery; do not terminate its legitimate search prematurely.
-6. **Acquisition-time decisions:** the three probe selections, Reflex Sleep wrapping, FG GetState wrapping, Trace FG Inputs, FG Input Status and Synthetic FG Inputs are fixed for a target. Trace enables native input observation and read-only SR SetOptions observation. Input Status requests the native input hooks without trace events or SR observation and is independent of Synthetic FG. **Live policies:** permitted Reflex/FG/DXGI override values/enable checkboxes can be changed for subsequent intercepted calls. Unchecked overrides mean the game value is forwarded; selected startup overrides apply only within their enabled probe. Synthetic FG Inputs is supported in the normal build, preselected by default, and requires both Reflex and FG probing. FG probing remains off by default. The stored Synthetic FG checkbox preference survives temporarily disabling either prerequisite without activating the runtime feature. Native tracing remains independent. Effective selection of Synthetic FG locks the existing Off override on and retains the game's previously established Reflex mode; ordinary probe behavior remains independent when the option is off or either prerequisite is absent.
+6. **Acquisition-time decisions:** the three probe selections, Reflex Sleep wrapping, FG GetState wrapping, Trace FG Inputs, FG Input Status and Synthetic FG Inputs are fixed for a target. Trace enables native input observation and read-only SR SetOptions observation. Input Status requests the native input hooks without trace events or SR observation and is independent of Synthetic FG. **Live policies:** Sleep Count/Suppress are independent live bits when wrapping was requested at acquisition (Watch locks both while armed). Wrappers read one aligned policy word per call; suppression skips the original and returns success, counting alone publishes the existing Sleep event with a disposition flag. Without Count there is no per-call event, QPC, or serial increment. No hooks are installed or removed by live edits. Native markers, setters and FG are unchanged. State Changes counts only observed sleeps during enabled counting intervals, with forwarded/suppressed breakdown; Raw Debug identifies synthetic success; Bootstrap Only logs policy changes without runtime history. Suppression is experimental, not a replacement cap. Permitted Reflex/FG/DXGI override values/enable checkboxes can be changed for subsequent intercepted calls. Unchecked overrides mean the game value is forwarded; selected startup overrides apply only within their enabled probe. Synthetic FG Inputs is supported in the normal build, preselected by default, and requires both Reflex and FG probing. FG probing remains off by default. The stored Synthetic FG checkbox preference survives temporarily disabling either prerequisite without activating the runtime feature. Native tracing remains independent. Effective selection of Synthetic FG locks the existing Off override on and retains the game's previously established Reflex mode; ordinary probe behavior remains independent when the option is off or either prerequisite is absent.
 7. **No unrequested side effects:** no capture files, no overlay, no swap-chain recreation, no editing application data, no unrelated API wrapper for an unchecked feature. Use RAM for diagnostic retention.
 
 ## Reflex path ownership
 
 | Backend | Existing hook and compatibility fact |
 | --- | --- |
-| Modern Streamline 2.x+ | `slGetFeatureFunction` from direct IAT or game-module `GetProcAddress`, then `slReflexSetOptions` when Reflex selected and optional `slReflexSleep` when Sleep counting selected. Resolver can be in a game DLL, not just the EXE (Satisfactory). |
-| Legacy Streamline 1.x | Primary plugin gateway: `sl.reflex.dll!slGetPluginFunction("slSetConstants")` through the interposer. Older public `slSetFeatureConstants` Reflex ID 3 is fallback. **SL1 Sleep counting is not implemented.** Requiem uses the plugin path. |
+| Modern Streamline 2.x+ | `slGetFeatureFunction` from direct IAT or game-module `GetProcAddress`, then `slReflexSetOptions` when Reflex selected and optional `slReflexSleep` when Sleep Count or Suppress selected. Resolver can be in a game DLL, not just the EXE (Satisfactory). |
+| Legacy Streamline 1.x | Primary plugin gateway: `sl.reflex.dll!slGetPluginFunction("slSetConstants")` through the interposer. Older public `slSetFeatureConstants` Reflex ID 3 is fallback. **SL1 Sleep counting/suppression is not implemented.** Requiem uses the plugin path. |
 | Native NVAPI D3D | Game-facing `nvapi_QueryInterface` / `NvAPI_D3D_SetSleepMode` function seam, with optional `NvAPI_D3D_Sleep`; no patching code bytes in `nvapi64.dll`. **God of War (2018) and Shadow Warrior 3 are confirmed native NVAPI users.** |
 
 Resolver discovery must allow late module loading: SL1 may load its interposer after injection, and modern Streamline can resolve in another game DLL. Main-EXE-only scanning would break already-confirmed titles. Watch should target the actual x64 executable, not a bootstrap wrapper.

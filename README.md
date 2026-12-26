@@ -22,7 +22,7 @@ ReflexProbe is a Windows x64 tool for **observing and overriding NVIDIA Reflex a
 
 **AI disclosure:** ReflexProbe was developed with substantial AI assistance from ChatGPT and Claude. See [AI Disclosure](AI-DISCLOSURE.md) for details about the development process, human contributions, testing, and responsibility.
 
-**Reflex probing** supports modern Streamline (2.x+), legacy Streamline 1.x, and native NVAPI D3D. It can override an explicit frame limit, force Reflex Boost, and optionally count application-level Reflex Sleep calls.
+**Reflex probing** supports modern Streamline (2.x+), legacy Streamline 1.x, and native NVAPI D3D. It can override an explicit frame limit, force Reflex Boost, and optionally count or suppress application-level Reflex Sleep calls.
 
 **DLSS Frame Generation probing** supports modern Streamline, including Multi Frame Generation (MFG). It can inspect FG configuration and optional state queries, override fixed 2X–6X multipliers and selected flags, and **force FG On when a game requests Off**. The Off override can wait for an established successful active configuration or try immediately. **Accepted calls are not proof of generated output:** Pragmata, Hogwarts Legacy, and Resident Evil Requiem continued FG with the ordinary Off override, but several other games did not.
 
@@ -73,7 +73,7 @@ Remote protocol v4 is incompatible.
 See [Remote build and usage](Remote/README.md),
 [engineering constraints and validation](Remote/Development.md), and
 [remote protocol](Remote/Protocol.md). Current development builds use
-Remote v7 and Controller/DLL IPC 34 for Reflex Force Apply; they are not
+Remote v9 and Controller/DLL IPC 36 for Reflex Sleep policies and Reflex Force Apply; they are not
 wire-compatible with the v1.3.0 release.
 
 ## Why ReflexProbe exists
@@ -133,7 +133,7 @@ Hotkeys remain temporarily disabled and hidden. Their existing implementation is
 | **Frame-limit override** | Checked by default. Select a refresh-rate preset or **Custom** FPS via `frameLimitUs` or NVAPI `minimumIntervalUs`; custom **0** forces no explicit interval. The configured limit can remain effective even when Reflex Low Latency is Off. |
 | **Force Boost** | Checked by default. Forward ordinary **On** as **On + Boost**; preserve Off and already-Boosted requests. |
 | **Force Apply** | For games that send Reflex settings only when their own menu changes. The button beside **Enable Reflex Probing** becomes available after a 250 ms unapplied change to the frame-limit or Force Boost policy, provided a replayable native request was observed. It repeats that request once with the current overrides from a short-lived thread; no thread exists otherwise. Modern `slReflexSetOptions` version 1 (no extension structures) and native `NvAPI_D3D_SetSleepMode` version 1 (44 bytes, recognized flags; original alignment and reserved bytes preserved verbatim). Streamline 1.x is not supported for Force Apply. If the saved request changed or could not be copied coherently, nothing is sent. Native calls never wait for the replay. Experimental: Streamline documents its setter as not thread safe; NVAPI setter thread safety is unverified. Overlapping calls, device recreation and shutdown are not serialized. The borrowed NVAPI device pointer is not retained with a COM reference. The result is logged even in Bootstrap Only. Streamline success does not prove driver acceptance; verify actual frame rate for both backends. Also available in Remote for read-write peers; the Controller supplies the button availability and rechecks it when pressed. |
-| **Reflex Sleep counting** | Optional acquisition-time wrapping of supported Streamline/NVAPI Sleep calls; **not implemented for Streamline 1.x**. |
+| **Reflex Sleep Calls** | Independent **Count** and experimental **Suppress** checkboxes, both off by default. Select either before acquisition to install the existing Sleep wrappers for Streamline 2.x and native NVAPI D3D; both policies can then be toggled locally or by an approved read-write Remote peer. With neither selected at acquisition Sleep is untouched. Suppress returns success without invoking the original Sleep; Count records only counted calls and distinguishes forwarded from suppressed in State Changes and Raw Debug. Bootstrap Only keeps initialization and policy-change messages without runtime capture history. No new threads, locks, or replacement limiter. Suppression may affect pacing, latency, or FG and does not guarantee that existing explicit/automatic caps disappear. **Not implemented for Streamline 1.x.** |
 | **Reflex status label** | Displays the last successfully forwarded mode and frame limit. Editing an override does not update the label until a settings call succeeds. |
 
 ### DLSS Frame Generation probing
@@ -202,7 +202,7 @@ is process-wide. No automatic inference of HUD correctness, latency, GPU
 resource validity or generated output is made. Leave the checkbox unchecked
 to avoid diagnostic bookkeeping. See [state contract](docs/FgInputStatus.md).
 Controller, injected DLL and Remote must be matching builds. The v1.3.0
-release uses IPC 33 / Remote v6; current development builds use IPC 34 / Remote v7.
+release uses IPC 33 / Remote v6; current development builds use IPC 36 / Remote v9.
 
 ### Experimental DXGI Presentation probing
 
@@ -254,8 +254,8 @@ For a release, update the three product-version components in `Common/Version.h`
 ## Usage
 
 1. Start `ReflexProbe.exe`, approve the Windows elevation prompt if shown, and select the **actual x64 game executable**, not a launcher wrapper.
-2. Enable **Reflex probing**, **DLSS Frame Generation probing**, **DXGI Presentation probing**, or any selected combination. Configure the desired overrides and optional Sleep counting / FG GetState interception. Reflex probing, its explicit limit and Force Boost start enabled. FG and DXGI probing start disabled; enabling FG probing activates the selected default policies (Auto to On, Off override **After success**, menu detection Off and resource retention On). FG multiplier and DXGI overrides start unchecked. Synthetic FG Inputs starts checked but remains inactive until both Reflex and FG probing are enabled; it can be unchecked before acquisition.
-3. Use **Launch + Inject** or **Watch + Inject**. Watch is usually best for launcher-driven games or startup-only setters. Probe selection, Sleep counting, FG GetState, Trace FG Inputs, FG Input Status and Synthetic FG Inputs are locked for the acquisition; applicable override policies can change live and affect the next game SetOptions call.
+2. Enable **Reflex probing**, **DLSS Frame Generation probing**, **DXGI Presentation probing**, or any selected combination. Configure the desired overrides and optional Sleep counting/suppression / FG GetState interception. Reflex probing, its explicit limit and Force Boost start enabled. FG and DXGI probing start disabled; enabling FG probing activates the selected default policies (Auto to On, Off override **After success**, menu detection Off and resource retention On). FG multiplier and DXGI overrides start unchecked. Synthetic FG Inputs starts checked but remains inactive until both Reflex and FG probing are enabled; it can be unchecked before acquisition.
+3. Use **Launch + Inject** or **Watch + Inject**. Watch is usually best for launcher-driven games or startup-only setters. Probe selection, whether Sleep wrapping is installed, FG GetState, Trace FG Inputs, FG Input Status and Synthetic FG Inputs are locked for the acquisition; Sleep Count/Suppress are live only if wrapping was requested before acquisition; applicable override policies can change live and affect the next game SetOptions call.
 4. Observe the **requested → forwarded** values and API result codes. **State changes** is the compact default; **Raw debug** records each event in a bounded RAM ring. **Bootstrap Only** skips controller-side runtime diagnostic processing while retaining initialization/discovery messages, mode-change markers and target exit reporting. Probe operation, live policies, status labels and Functions Wrapped remain available. Existing visible history is retained; entering Bootstrap Only finalizes pending State changes summaries, and leaving starts fresh diagnostic intervals (no reconstruction of the gap). Existing raw data is retained until a new Raw Debug capture or Clear. Event transport and the 50 ms polling interval are unchanged. **Clear**, available while idle, resets the visible history, frees raw capture, and reprints startup diagnostics without disk logging.
 
 The Controller requires elevation regardless of which probes are enabled, so it can access elevated game processes. **Launch + Inject** launches the game with the Controller’s elevated security context; **Watch + Inject** does not change the privileges of a game launched separately. Administrator privileges do not bypass protected-process restrictions.
@@ -283,13 +283,13 @@ The **maintained per-game list**, with distributions, rendering APIs, engines, m
 
 Read [Architecture](docs/Architecture.md) before changing discovery or capture: an enabled DXGI probe must not silently expand an already-selected Reflex interception path.
 
-**Modern Streamline:** intercept normal `slGetFeatureFunction` imports and selected `GetProcAddress` IAT lookups in loaded non-system modules, then wrap selected Reflex functions (`slReflexSetOptions`, optional `slReflexSleep`) and/or DLSS FG functions (`slDLSSGSetOptions`, optionally `slDLSSGGetState`). Without FG overrides, SetOptions forwards unchanged. With overrides, it copies only recognized-version caller fields, changes the selected mode/flag bits, forwards the modified structure, and logs both original and forwarded values. With GetState interception disabled, the original function pointer is returned without a wrapper. The scan preserves Streamline's legacy gateway and skips already-hooked resolver slots.
+**Modern Streamline:** intercept normal `slGetFeatureFunction` imports and selected `GetProcAddress` IAT lookups in loaded non-system modules, then wrap selected Reflex functions (`slReflexSetOptions`, optional `slReflexSleep` counting/suppression) and/or DLSS FG functions (`slDLSSGSetOptions`, optionally `slDLSSGGetState`). Without FG overrides, SetOptions forwards unchanged. With overrides, it copies only recognized-version caller fields, changes the selected mode/flag bits, forwards the modified structure, and logs both original and forwarded values. With GetState interception disabled, the original function pointer is returned without a wrapper. The scan preserves Streamline's legacy gateway and skips already-hooked resolver slots.
 
 **Legacy Streamline 1.x:** intercept the `sl.reflex.dll` plugin gateway `slGetPluginFunction("slSetConstants")`, with an older `slSetFeatureConstants` fallback. Its Sleep path is not currently counted.
 
 **DXGI Presentation:** only when selected, intercept eligible game-local DXGI modules and swap chains. Presentation-only runs do not wrap Streamline resolvers. A combined run continues DXGI discovery without selecting a second native NVAPI Reflex path merely because the worker stays active. DXGI discovery is a **separate second pass**, absent when Presentation is unchecked. Its game-local provider filter remains independent of the restored pre-DXGI shared Reflex/FG resolver filter.
 
-**Native NVAPI D3D:** intercept the `nvapi_QueryInterface` / direct `NvAPI_D3D_SetSleepMode` resolution seam; optionally count `NvAPI_D3D_Sleep`. This does not patch code inside `nvapi64.dll`.
+**Native NVAPI D3D:** intercept the `nvapi_QueryInterface` / direct `NvAPI_D3D_SetSleepMode` resolution seam; optionally count or suppress `NvAPI_D3D_Sleep`. This does not patch code inside `nvapi64.dll`.
 
 The project uses API-boundary pointer substitution rather than an active generic detour library. See **[Test findings: Resolver discovery and regression](docs/TestFindings.md#resolver-discovery-and-regression)** for the observed caller-module differences and regressions.
 
@@ -297,7 +297,7 @@ The project uses API-boundary pointer substitution rather than an active generic
 
 ReflexProbe is **x64-only**. It makes no distinction between offline and online games, DRM-free and DRM-protected releases, or targets with and without anti-cheat. Whether injection and API interception work depends on the particular game's integration and protections; DRM and anti-cheat implementations vary, may interfere with these techniques, and may impose restrictions or consequences for using injected software. ReflexProbe is provided **as-is**, without any compatibility guarantee. Users decide where and how to use it.
 
-Native Vulkan `VK_NV_low_latency2` interception and Streamline 1.x Sleep counting are **not yet implemented**. **Attach (in progress)** is not available in the current interface; its existing late-acquisition implementation is retained for future work and cannot recover previously issued calls or already-cached pointers. The visible Win32 log is bounded, and successful Reflex settings interception does not prove an effective presentation cap.
+Native Vulkan `VK_NV_low_latency2` interception and Streamline 1.x Sleep counting/suppression are **not yet implemented**. **Attach (in progress)** is not available in the current interface; its existing late-acquisition implementation is retained for future work and cannot recover previously issued calls or already-cached pointers. The visible Win32 log is bounded, and successful Reflex settings interception does not prove an effective presentation cap.
 
 Modern Streamline FG probing uses the existing module-wide resolver and can be selected without Reflex probing. State changes uses separate Reflex, FG SetOptions and FG GetState histories, keyed by viewport for FG. GetState comparisons use persistent returned fields and omit transient per-call presentation counts; Raw debug retains those values.
 

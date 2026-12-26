@@ -1,6 +1,15 @@
 # ReflexProbe Remote — engineering checkpoint
 
-**Current development checkpoint: v7 Reflex Force Apply (December 24, 2026)**
+**Current development checkpoint: v9 Reflex Sleep policies (December 26, 2026)**
+
+Count Sleep (field 3) and Suppress Sleep (field 32) use independent ordinary
+checkbox requests, with the latter appended to the snapshot check array.
+Both share one outlined row with the common label outside. Read-only peers
+see state; read-write peers may change either when the Controller permits.
+The Controller owns acquisition locks; selecting either at acquisition
+allows live edits of both. No new messages, timers or workers.
+
+**Previous checkpoint: v7 Reflex Force Apply (December 24, 2026)**
 
 Remote reuses the Controller's readiness and existing start path. One
 snapshot byte and fixed action field 31 extend the existing transport;

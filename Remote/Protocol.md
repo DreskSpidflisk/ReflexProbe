@@ -1,4 +1,4 @@
-# ReflexProbe Remote protocol v7 (development)
+# ReflexProbe Remote protocol v9 (development)
 
 This is an independent versioned protocol, not the controller/DLL IPC
 protocol. Configuration edits are accepted only from approved read-write
@@ -62,15 +62,14 @@ to the v5 snapshot checkbox array and adds independent FG status messages.
 Existing setting IDs are unchanged; FG Input Status is field ID 30.
 The Controller/DLL IPC advanced from 32 to 33 for that release.
 Version 7 adds one Reflex Force Apply availability byte before access,
-and a fixed action as field ID 31. The development branch uses IPC 34;
-adding Remote Force Apply does not change the Controller/DLL IPC layout.
+and a fixed action as field ID 31. That feature used IPC 34. Development v9 appends the Suppress Sleep checkbox (field ID 32) and preserves the existing Count Sleep field ID 3. The Controller/DLL IPC advances to 36 for independent acquisition-time wrapping and live policy bits. IPC 35 / Remote v8 were used by the separate FG Force Apply experiment and are not compatible.
 
 ## Snapshot payload
 
 Fields follow each other without padding, in the exact order below.
 
 1. Acquisition state: u8 (0 Idle, 1 Watching, 2 Active).
-2. Twenty-five checkbox bytes, each containing bit 0 = checked and
+2. Twenty-six checkbox bytes, each containing bit 0 = checked and
    bits 1–7 = availability reason code. Order:
 
        reflexProbing, overrideEnable, forceBoost, countReflexSleep,
@@ -79,7 +78,7 @@ Fields follow each other without padding, in the exact order below.
        fgRetentionOff, fgRetentionOn, fgGetState, fgInputTrace,
        fgSyntheticInputs, fgDetailedDiagnostics, presentationProbing,
        presentationSyncOverride, presentationTearingOverride,
-       presentationTearingOff, presentationTearingOn, enableHotkeys, fgInputStatus
+       presentationTearingOff, presentationTearingOn, enableHotkeys, fgInputStatus, suppressReflexSleep
 
    The hotkey field retains its wire position while the control is
    temporarily disabled and hidden in both applications.
@@ -117,7 +116,7 @@ Fields follow each other without padding, in the exact order below.
    Changing only access produces a new snapshot for that peer.
    Version 3 added exactly one payload byte to v2. Versions 4 and 5 retain
    the entire v3 snapshot payload unchanged; v6 adds the status checkbox.
-   v7 inserts the Force Apply byte immediately before this final access byte.
+   v7 inserts the Force Apply byte immediately before this final access byte; v9 appends Suppress Sleep to the checkbox array.
 
 Availability reason codes: 0 = available, 1 = unavailable (configuration
 prerequisite), 2 = locked (acquisition lifecycle), 3–127 reserved for future
@@ -157,6 +156,7 @@ ID. A scalar value follows as a u32 (payload length 9):
 - FG Off mode: 0 = After Success, 1 = Always.
 - Sync interval: 0–4.
 - Capture mode: 0 = State Changes, 1 = Raw Debug, 2 = Bootstrap Only.
+- Reflex Sleep Count (field 3) and Suppress (field 32): independent 0/1 values, live only if wrapping was requested at acquisition. The Controller supplies availability; read-only clients cannot edit.
 - Reflex Force Apply (field 31): 1 = press; all other values invalid.
 
 For FPS (field 29), the remaining payload is 1–63 ASCII bytes, a
