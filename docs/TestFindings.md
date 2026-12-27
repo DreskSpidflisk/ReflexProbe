@@ -1,6 +1,6 @@
 # ReflexProbe — Test Findings
 
-> **Current scope (December 11, 2026):** Synthetic FG Inputs is supported in the normal build as of .98 (protocol 32), merged into main at `7f066fb`. The .93 removal and earlier experimental results remain historical. The four reference titles were revalidated on the development branch before merging; the merge itself is not an additional runtime test. The December 26 FG Force Apply / Sleep suppression findings below are specific to the combined experimental branch.
+> **Current scope (December 11, 2026):** Synthetic FG Inputs is supported in the normal build as of .98 (protocol 32), merged into main at `7f066fb`. The .93 removal and earlier experimental results remain historical. The four reference titles were revalidated on the development branch before merging; the merge itself is not an additional runtime test. The December 26–27 FG Force Apply, FG mode and Sleep suppression findings were collected on development builds before the v1.4.0 merge.
 
 
 For a cross-title index of unresolved API observations, see [Integration Peculiarities](IntegrationPeculiarities.md).
@@ -18,7 +18,7 @@ This document records the runtime observations, integration differences, and acq
 Development IPC 34 / Remote v7 adds an explicit one-shot replay of supported
 modern Streamline and native NVAPI Reflex setter requests. The following
 are maintainer observations from the development builds before merge, not
-new tests on the released 1.3.0 binaries.
+new tests on the v1.4.0 binaries.
 
 | Title / backend | Observed Force Apply result |
 | --- | --- |

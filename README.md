@@ -55,7 +55,7 @@ The Windows x64 MSVC client has also been built and connected to the Windows
 controller with read-write permission; the initial idle snapshot and settings
 were displayed correctly. Starting with v1.2.0, the [release downloads](https://github.com/DreskSpidflisk/ReflexProbe/releases)
 include a separate prebuilt Windows x64 Remote client. The Linux client is
-available from source; no prebuilt Linux client is provided in v1.3.0.
+available from source.
 
 TCP is unencrypted; local approval is not cryptographic authentication.
 Network security is the operator's responsibility; use a trusted network or
@@ -66,15 +66,13 @@ and opt-in live log delivery. The native client's Log tab subscribes to
 new text and retains bounded local history across connections; Clear,
 zoom, Word Wrap and Follow affect only the client. The maintainer reported that the corrected Windows graphical view remained
 responsive during sustained Raw Debug, including while reading older text.
-The v1.3.0 release uses Remote protocol v6 (Controller/DLL IPC 33).
-Update the Controller, injected DLL and Remote together; the v1.2.0
-Remote protocol v4 is incompatible.
+Version 1.4.0 uses Remote protocol v11 and Controller/DLL IPC 38.
+Update the Controller, injected DLL and Remote together; v1.3.0
+(Remote v6 / IPC 33) and older builds are incompatible.
 
 See [Remote build and usage](Remote/README.md),
 [engineering constraints and validation](Remote/Development.md), and
-[remote protocol](Remote/Protocol.md). Current development builds use
-Remote v11 and Controller/DLL IPC 38 on the experimental FG Force Apply branch, including Reflex Sleep policies; they are not
-wire-compatible with the v1.3.0 release.
+[remote protocol](Remote/Protocol.md).
 
 ## Why ReflexProbe exists
 
@@ -141,7 +139,7 @@ Hotkeys remain temporarily disabled and hidden. Their existing implementation is
 | Capability | Behavior |
 | --- | --- |
 | **FG SetOptions** | Observe `slDLSSGSetOptions` original/forwarded mode, frame count, multiplier, flags, and result. Independent of Reflex probing. |
-| **Force Apply (experimental branch)** | The local button beside **Enable DLSS Frame Generation Probing** repeats the last accepted replayable game request once on its original viewport, applying the current overrides. Available only after a change remains pending and the game stops submitting settings for 250 ms; games submitting continuously normally need no action. Modern Streamline DLSSGOptions versions 1–5, recognized mode and exact structure type, no extension chain. Preserves the original callback and versioned fields. A newer completed game call or changed policy cancels the action before submission. The result is logged even in Bootstrap Only; successful submission updates the operational label but is not proof of generated output. No new game-side polling or hooks. Experimental: the setter is not thread safe; concurrent game calls, Present, feature unload and shutdown are not serialized. Does not update native Off history or drive Synthetic FG notifications. Also available in Remote for approved read-write peers, with the same Controller-owned readiness and one-shot action as the local button. |
+| **Force Apply (experimental)** | The local button beside **Enable DLSS Frame Generation Probing** repeats the last accepted replayable game request once on its original viewport, applying the current overrides. Available only after a change remains pending and the game stops submitting settings for 250 ms; games submitting continuously normally need no action. Modern Streamline DLSSGOptions versions 1–5, recognized mode and exact structure type, no extension chain. Preserves the original callback and versioned fields. A newer completed game call or changed policy cancels the action before submission. The result is logged even in Bootstrap Only; successful submission updates the operational label but is not proof of generated output. No new game-side polling or hooks. Experimental: the setter is not thread safe; concurrent game calls, Present, feature unload and shutdown are not serialized. Does not update native Off history or drive Synthetic FG notifications. Also available in Remote for approved read-write peers, with the same Controller-owned readiness and one-shot action as the local button. |
 | **Probe GetState** | Optional acquisition-time interception of `slDLSSGGetState` for capability/status and frame-presentation telemetry. Off by default; when off the genuine function pointer is preserved. |
 | **Force Auto to On** | Checked by default; forward an `Auto` request as `On` when FG probing is enabled. |
 | **Override FG Mode** | **On (After Success)** (default), **On (Always)**, or **Off**. The checkbox starts checked; FG probing itself is off by default. [Mode and history rules below](#fg-off-override). |
@@ -202,8 +200,8 @@ are correlated with explicit frames when possible and frame token acquisition
 is process-wide. No automatic inference of HUD correctness, latency, GPU
 resource validity or generated output is made. Leave the checkbox unchecked
 to avoid diagnostic bookkeeping. See [state contract](docs/FgInputStatus.md).
-Controller, injected DLL and Remote must be matching builds. The v1.3.0
-release uses IPC 33 / Remote v6; this experimental branch uses IPC 38 / Remote v11.
+Controller, injected DLL and Remote must be matching builds. Version 1.4.0
+uses IPC 38 / Remote v11.
 
 ### Experimental DXGI Presentation probing
 
@@ -236,7 +234,7 @@ Open [`Projects/MSVC/ReflexProbe/ReflexProbe.sln`](Projects/MSVC/ReflexProbe/Ref
 and build **Release x64** (or **Debug x64** for development).
 Command-line MSBuild defaults to Release x64 through `Projects/MSVC/Directory.Build.rsp`.
 In Visual Studio, select Release x64 if the IDE has remembered a different active configuration. Both projects treat warning-level-4 compiler warnings as errors. Output is placed in the repository's `bin\x64\Debug\` or `bin\x64\Release\`.
-The separate RPR client solution is documented in the [Remote build guide](Remote/README.md#build-the-windows-x64-client-with-msvc); it is not part of the controller solution. For binary distribution, see the [v1.3.0 release notes](docs/releases/v1.3.0.md) and [local packaging instructions](Projects/MSVC/Release.md).
+The separate RPR client solution is documented in the [Remote build guide](Remote/README.md#build-the-windows-x64-client-with-msvc); it is not part of the controller solution. For binary distribution, see the [v1.4.0 release notes](docs/releases/v1.4.0.md) and [local packaging instructions](Projects/MSVC/Release.md).
 
 For a release, update the three product-version components in `Common/Version.h`. All three Windows binaries (controller, DLL and Remote client) receive native Windows version resources at build time; the Controller and Remote window titles (Windows and Linux for Remote) and the Controller startup banner use the same compiled-in version. Product versioning is independent of the shared-memory and Remote protocols, source tag, build timestamps and binary hashes.
 

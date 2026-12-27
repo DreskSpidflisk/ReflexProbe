@@ -1,6 +1,6 @@
 # ReflexProbe Remote — engineering checkpoint
 
-**Current development checkpoint: v11 FG mode override (December 27, 2026)**
+**v1.4.0 checkpoint: v11 FG mode override (December 27, 2026)**
 
 Field 26 now accepts Off (index 2) in addition to the two On choices.
 The Controller normalizes the selection and publishes availability;
@@ -9,7 +9,8 @@ updates during popup interaction. Effective Synthetic FG excludes Off
 and locks the mode override checkbox. Force Off disables the Auto and
 multiplier controls while preserving their preferences. Controller
 validation rejects stale Off requests while Synthetic is selected.
-No snapshot growth; IPC 38 and Remote v11 require matching builds.
+No snapshot growth; IPC 38 and Remote v11 require matching builds. The
+snapshot decoder accepts all three FG mode choices, including Off.
 
 **Previous checkpoint: v10 FG Force Apply and Reflex Sleep policies (December 26, 2026)**
 
