@@ -63,49 +63,39 @@ remain to be validated; ordinary override behavior is not a substitute.
 
 ### Reflex Sleep suppression with and without FG (December 26, 2026)
 
-Same .111 / IPC 37 development binaries as above (Controller SHA-256
-`45f6cb47cec58f3eb1aff89018a946695026d0e616922a33f3401e6b87720f05`,
-injected DLL SHA-256
-`b24e26b2497a9bdfc2d97d42344e953502c9f0dbdda47ead3f7cf0c0ad3726aa`).
-State Changes capture; Force Boost enabled. Suppress returns success without
-calling the original application-visible Sleep function. These observations
-use the maintainer's live FPS readings and the intercepted setter/Sleep
-logs, not a new PresentMon trace.
+Development .111 and locally modified .112 builds (IPC 37), Force Boost enabled.
+Suppression returns success without forwarding the application's Sleep call.
 
-| Title / configuration | Suppression observation | Evidence and limits |
-| --- | --- | --- |
-| God of War (2018), D3D11 native NVAPI, gameplay | Progressively slowed toward 30 FPS; forwarding Sleep again restored the configured Reflex cap. | Count was off; the toggle and FPS behavior were observed, but no suppressed-call count is available. No native FG hook or native baseline was observed despite FG probing being selected. |
-| Cyberpunk 2077, D3D12, modern SL 2.14.16.0, native FG + 3X override / Synthetic FG enabled | Cap continued to work with Sleep suppressed and followed live 157.778 / 171.438 FPS changes. | Between 05:06:28 and 05:06:37, 505 Sleep calls were suppressed and **zero** were forwarded; 3X rendered cadence is consistent with the count. |
-| Cyberpunk 2077, actual FG Off, FG probing disabled | Slowed toward 30 FPS each time Sleep was suppressed; recovered to the configured cap when forwarding resumed, including after a live limit change. | First counted Sleep was suppressed; the setter continued accepting explicit limits (result 0). |
-| Cyberpunk 2077, native FG On, FG probing disabled | Cap continued to work during suppression, including when changed from 171.438 to 157.778 FPS. | No FG interception or Synthetic FG involved. State summaries reported 419 and 460 suppressed calls in separate intervals containing both forwarded and suppressed calls. Native multiplier was not recorded in this Reflex-only run. |
+| Title / configuration | Result |
+| --- | --- |
+| God of War (2018), native D3D11 NVAPI | FPS gradually declined to ~30; forwarding Sleep restored the cap. |
+| Cyberpunk 2077, D3D12 / SL 2.14.16, launched with FG Off | Same reversible ~30 FPS collapse. |
+| Cyberpunk, native FG On, FG probing disabled | 157.778 / 171.438 FPS caps remained effective; two intervals recorded 419 and 460 suppressed calls. |
+| Cyberpunk, 3X override and Synthetic FG | Cap continued to work; one interval counted 505 suppressed calls and zero forwarded. |
+| Cyberpunk, FG initialized On, experimentally forced Off at runtime | Cap remained effective with Sleep suppressed: 2,545 setter calls over ~16 s (~159 rendered FPS). Native 3X resumed normally. Synthetic FG disabled; resource retention On. Sleep suppression confirmed, exact interval split not logged. |
 
-In the native FG control, the last requested explicit interval was still
-zero; ReflexProbe changed only the local forwarded Reflex options.
-The contrast between native FG Off and On supports an FG-dependent
-pacing path that can honor the explicit Reflex interval without the
-intercepted application Sleep call. It does **not** identify whether
-the FG plugin, Reflex plugin, driver, another unobserved pacing path, or
-their interaction enforces the limit. It also does not isolate SR or
-Ray Reconstruction, which were not independently varied or recorded
-in these runs. The maintainer also recalled the earlier Vulkan DOOM: The
-Dark Ages observation that Ray Reconstruction interfered with the Reflex
-cap; no new matched RR capture was supplied here, and the reported
-behavior does not establish a shared cause.
+FG initialization and live FG Off produce different pacing behavior in Cyberpunk.
+The role of the retained FG infrastructure, SR/RR and the ~30 FPS convergence
+remains open. The similar [SL1 Requiem collapse](#a-plague-tale-requiem-gog--d3d12--proprietary-engine)
+occurred under Force Boost rather than Sleep suppression.
 
-The progressive ~30 FPS behavior resembles the earlier
-[A Plague Tale: Requiem Force Boost collapse](#a-plague-tale-requiem-gog--d3d12--proprietary-engine),
-but that was a different intervention using SL1 (Sleep interception not
-implemented). No common cause is established. Earlier Reflex-Off /
-zero-observed-Sleep results are also distinct from suppressing Sleep
-while Reflex remains On + Boost.
+### Cyberpunk FG mode experiments (December 27, 2026)
 
-Next controlled tests: vary native FG while keeping SR/RR, VSync,
-G-SYNC, the explicit interval and Reflex mode fixed; vary SR/RR
-independently where supported, repeat without Force Boost, and record
-rendered and FG-inclusive output and actual frametimes with focus held
-using Remote. Count Sleep in both phases; separate state changes or
-capture a short Raw Debug interval to establish exact cadence. The 30 FPS
-convergence and the actual location of alternate pacing remain open.
+Local .112-derived builds temporarily repurposed the 6X selection:
+
+- **Zero generated frames (1X):** 3,186 consecutive calls returned
+  `eErrorInvalidParameter` (25); FG continued. Synthetic FG faulted at the
+  first rejection after earlier intervention.
+- **Explicit mode Off:** 5,685 consecutive successful calls; FG stopped,
+  then resumed at 3X without restarting. At a fixed 30 FPS Reflex cap,
+  Raw Debug recorded 30 setters/s with FG Off and 10/s at 3X. The game
+  continued requesting On throughout the raw interval.
+- **Dynamic versus fixed FG:** Synthetic FG remained Waiting in Dynamic
+  mode; selecting native 2X restored Synthetic intervention in the map.
+  Dynamic is outside the current continuity baseline and multiplier policy.
+
+The explicit Off experiment is useful for live testing; 1X is not a valid
+replacement for Off. The temporary source changes are not production controls.
 
 ### Synthetic FG Inputs validation (December 11, 2026)
 
@@ -265,14 +255,7 @@ D3D12, modern Streamline. Repeated Reflex setter calls; all tested modes request
 
 **December 11 — restored Synthetic FG Inputs (.98, protocol 32):** GOG Watch, GetState not wrapped. Native input size 1280×720. The recorded forced-Off intervals went Active and returned Ready with native operation, including approximately 4.5 minutes of continuous forced Off. Live 2X/4X changes worked; the tester reported heavy smearing during fast map scrolling and slightly heavier mouse response at 4X. The game did not request Reflex Off in this run. This is separate from the earlier ordinary override failure.
 
-**December 26 — Reflex Sleep suppression (.111, IPC 37):** Three
-GOG Watch runs compared FG override/Synthetic FG, actual FG Off with FG
-probing disabled, and native FG On with FG probing disabled. See
-[the cross-title suppression results](#reflex-sleep-suppression-with-and-without-fg-december-26-2026).
-Native FG continued honoring the changing explicit Reflex interval despite
-suppressed application Sleep; without FG the tester observed a reversible
-decline toward 30 FPS. This is an FG-dependent observation, not proof of
-which NVIDIA component implements pacing.
+**Sleep suppression and FG mode:** See the [suppression comparison](#reflex-sleep-suppression-with-and-without-fg-december-26-2026) and [live FG mode experiments](#cyberpunk-fg-mode-experiments-december-27-2026).
 
 ### The Witcher 3 Remastered (GOG / D3D12 / Proprietary Engine)
 

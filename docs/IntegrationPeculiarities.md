@@ -97,6 +97,9 @@ whereas Dawnwalker visibly disengaged FG after an unsupported 6X
 override. Do not conflate those probe-forced invalid-state errors with
 the game-originated zero-count invalid-parameter calls.
 
+Cyberpunk independently rejected 1X (result 25) while FG continued, but
+accepted explicit Off and resumed 3X without restarting. See [mode experiments](TestFindings.md#cyberpunk-fg-mode-experiments-december-27-2026).
+
 **Probe policy:** Preserve the original count and actual result, and do
 not silently repair the game's zero-count submission or retry a failed
 call. Only an independently enabled, explicit user override should
@@ -105,28 +108,13 @@ change the forwarded value.
 
 ## Reflex Sleep suppression can slow a game to 30 FPS, or leave its cap intact
 
-**Status:** Reproduced by the maintainer on December 26, 2026, .111 / IPC 37;
-mechanism unresolved.
+God of War and Cyberpunk launched with FG Off gradually slowed to ~30 FPS
+when Sleep was suppressed; forwarding restored the cap. Cyberpunk
+launched with FG On retained the cap even after FG was explicitly forced
+Off at runtime (resource retention On).
 
-God of War (native D3D11 NVAPI) and Cyberpunk 2077 (D3D12, Streamline
-2.14.16.0) progressively approached 30 FPS when the intercepted Sleep
-call was suppressed while Reflex was On + Boost and FG was absent.
-Restoring forwarding recovered the configured Reflex limit.
-In Cyberpunk, native FG On with FG probing disabled instead continued
-honoring changes to the Reflex cap despite confirmed suppression;
-a separate 3X override/Synthetic FG run counted 505 suppressed calls
-with zero forwarded in one interval.
+The earlier SL1 Requiem Force Boost collapse is similar, but its cause is
+unknown. See [test findings](TestFindings.md#reflex-sleep-suppression-with-and-without-fg-december-26-2026).
 
-The comparison implicates an FG-dependent pacing path, not necessarily
-the FG DLL itself. The exact downstream mechanism, the reason for the
-30 FPS behavior, and the role of SR/RR are not established. The similar
-earlier SL1 Requiem collapse under a Force Boost override was a
-different experiment, and the earlier working Reflex-Off caps with
-zero observed Sleeps are not contradicted by this result.
-
-**Probe policy:** Count and Suppress remain independent opt-in policies.
-Suppression returns success without calling the original wrapped Sleep;
-it neither replaces the limiter nor guarantees an uncapped frame rate.
-Record requested/forwarded setter values, Sleep forwarding counts and
-independent FPS observations separately. See [full test results and
-remaining controls](TestFindings.md#reflex-sleep-suppression-with-and-without-fg-december-26-2026).
+**Probe policy:** Count and Suppress remain independent. Suppression does
+not replace the limiter or guarantee an uncapped frame rate.
