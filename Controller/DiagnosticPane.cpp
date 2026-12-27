@@ -190,8 +190,16 @@ bool HandleDiagnosticNotification(LPARAM notification, LRESULT& result)
             draw.nmcd.dwItemSpec < view.Rows().size() &&
             view.Rows()[static_cast<size_t>(draw.nmcd.dwItemSpec)].section &&
             !(draw.nmcd.uItemState & CDIS_SELECTED)) {
-            draw.clrTextBk = GetSysColor(COLOR_BTNFACE);
-            draw.clrText = GetSysColor(COLOR_BTNTEXT);
+            const COLORREF background = GetSysColor(COLOR_BTNFACE);
+            const COLORREF foreground = GetSysColor(COLOR_BTNTEXT);
+            // Emphasize section rows without hardcoding a light-theme color.
+            const auto shade = [](BYTE bg, BYTE fg) {
+                return static_cast<BYTE>((82u * bg + 18u * fg + 50u) / 100u);
+            };
+            draw.clrTextBk = RGB(shade(GetRValue(background), GetRValue(foreground)),
+                shade(GetGValue(background), GetGValue(foreground)),
+                shade(GetBValue(background), GetBValue(foreground)));
+            draw.clrText = foreground;
             result = CDRF_NEWFONT;
         }
         return true;
