@@ -97,7 +97,10 @@ native FG-On uses 20 tags instead of eight; FG-Off while rendering uses
 The .116 recognizer selects the exact observed sequence per setter rather
 than caching an RR mode. Only the second depth/MV pair is checked for
 private texture preparation; additional RR tags pass through unchanged.
-This does not change the synthetic submission or resolution limits.
+In-game validation confirmed continuity in Witcher 3 with RR on and
+toggled off, and preserved Cyberpunk's legacy-tag continuity with RR on
+and off. No additional synthetic textures are required for these cases;
+the existing resolution limits remain.
 
 ## The core idea
 

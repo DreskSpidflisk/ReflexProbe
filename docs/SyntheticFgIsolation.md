@@ -281,7 +281,10 @@ the existing owner, token, constants, resource and final-clear checks.
 The batched and legacy paths and synthetic submissions are unchanged.
 The SDK-independent matcher has a standalone test:
 `g++ -std=c++17 -O2 Experiments/FgFrameTagPatterns/PatternTest.cpp -o pattern-test && ./pattern-test`.
-Runtime validation with RR on and toggled live is pending.
+Runtime validation passed in Witcher 3 (sequential, 2X) and Cyberpunk
+(legacy, 3X), including live RR changes and menu intervention. Cyberpunk's
+subsequent resolution change correctly rejected incompatible resources;
+live reallocation remains out of scope.
 
 Keep commits granular. Future merges to main require separate approval.
 Source review is not compilation, and compilation is not runtime validation.

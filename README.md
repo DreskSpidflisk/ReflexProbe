@@ -171,6 +171,8 @@ The status label distinguishes Disabled, Waiting, Learning, Ready, Active, Incom
 
 **Validated on .98 (protocol 32), December 11, 2026:** Cyberpunk 2077, The Witcher 3 Enhanced, Deadzone: Rogue and Death Stranding 2. See [current test findings](docs/TestFindings.md#synthetic-fg-inputs-validation-december-11-2026) for outcomes and limitations, and [isolation architecture](docs/SyntheticFgIsolation.md) for the optional subsystem boundary. Earlier experiments and their failures remain preserved in [historical findings](docs/ExperimentalFgInputs.md) and the [source archive](Quarantine/SyntheticFgInputs/README.md).
 
+**RR validation on .116 (protocol 40):** [The Witcher 3](docs/TestFindings.md#the-witcher-3-remastered-gog--d3d12--proprietary-engine) and [Cyberpunk 2077](docs/TestFindings.md#cyberpunk-2077-gog--d3d12--proprietary-engine) retained Synthetic continuity with RR enabled and during live RR changes.
+
 ### FG Input Status
 
 Select FG Input Status before Launch or Watch, independently of Synthetic FG

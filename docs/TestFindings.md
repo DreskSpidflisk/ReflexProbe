@@ -257,6 +257,16 @@ D3D12, modern Streamline. Repeated Reflex setter calls; all tested modes request
 
 **December 11 — restored Synthetic FG Inputs (.98, protocol 32):** GOG Watch, GetState not wrapped. Native input size 1280×720. The recorded forced-Off intervals went Active and returned Ready with native operation, including approximately 4.5 minutes of continuous forced Off. Live 2X/4X changes worked; the tester reported heavy smearing during fast map scrolling and slightly heavier mouse response at 4X. The game did not request Reflex Off in this run. This is separate from the earlier ordinary override failure.
 
+**December 27 — RR regression check (.116, IPC 40):** GOG Watch, legacy
+`slSetTag` path, NGX plugins 2.14.16.0, On (After Success), 3X.
+Gameplay and map FG worked with RR on and off (53 rendered / 159 inclusive);
+Synthetic was Ready in gameplay and Active on the map. The additional RR
+rows correctly showed legacy observations, including stale entries after
+RR was disabled. Changing output resolution from 1600×1024 to 1600×1200
+rejected the new 1067×800 render-size preparation (`0x80070057`), leaving
+Synthetic Incompatible and the map without FG. Native FG settings
+continued to succeed. Live resolution recovery remains unsupported.
+
 **Sleep suppression and FG mode:** See the [suppression comparison](#reflex-sleep-suppression-with-and-without-fg-december-26-2026) and [live FG mode experiments](#cyberpunk-fg-mode-experiments-december-27-2026).
 
 ### The Witcher 3 Remastered (GOG / D3D12 / Proprietary Engine)
@@ -284,20 +294,30 @@ live override took effect on a native call (5X to 4X, result 0; overlay
 need for a manual FG setter in the tested scene. See
 [branch validation](#fg-force-apply-branch-validation-december-26-2026).
 
-**December 27 — Ray Reconstruction (.114–.115, IPC 39–40):** Witcher
-3, SL 2.14.1.0: RR off validates Synthetic; RR on at startup stays Waiting,
-and enabling RR after native validation suspends continuity. All seven
-additional inputs appear Provided in gameplay; the map clears depth/MV,
-HUD-less color and UI alpha, and RR rows become Unknown. Ordinary native
-2X FG remains functional (79 rendered / 158 inclusive), but the map has
-157–158 rendered FPS without FG. The raw capture contains 163 native RR
-20-tag frames, 363 forced-Off 26-tag rendering frames and 226 eight-null
-clear-only frames. Both rendering sequences have the expected second
-1280×720 depth/MV pair (formats 19/34).
+**December 27 — Ray Reconstruction (RR, .114–.116, IPC 39–40):**
+SL 2.14.1.0. RR initially prevented native baseline validation or suspended
+an established Synthetic baseline. Raw captures identified the native
+20-tag and forced-Off 26-tag rendering sequences, plus the existing
+eight-null clear-only sequence. Both rendering sequences contained the
+expected second 1280×720 depth/MV pair (formats 19/34).
 
-.116 adds exact RR pattern recognition (20/26 tags) alongside the existing
-8/14/8 patterns. It validates the second depth/MV pair and passes RR tags
-through untouched. Portable sequence tests passed; in-game validation pending.
+.116 recognizes these exact patterns alongside the original 8/14/8
+sequences, checks the second depth/MV pair and forwards RR tags unchanged.
+Portable pattern tests passed. With On (After Success), 2X and a
+1067×800 private texture pair, the maintainer confirmed Synthetic
+continuity in gameplay menus with RR enabled from startup and disabled
+live (approximately 79 rendered / 158 inclusive in the Escape menu).
+Returning to gameplay restored Ready; subsequent menu entry restored
+Active. The pause-menu input table alternated between live RR observations
+and cleared/unknown rows while FG remained functional. No resource
+re-creation or compatibility rejection occurred in this run.
+
+**RR test scope:** Cyberpunk also passed on its legacy tagging path.
+Pragmata and Resident Evil Requiem use RR in the tested PT configurations,
+with no need for Synthetic in the observed transitions: ordinary forced
+On already maintained FG. The maintainer recalls the same ordinary
+continuation in Indiana Jones and DOOM: The Dark Ages; their Vulkan
+integrations are outside Synthetic's current D3D12 scope.
 
 ### Death Stranding 2 (Steam / D3D12 / Decima)
 
