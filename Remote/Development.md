@@ -1,6 +1,6 @@
 # ReflexProbe Remote — engineering checkpoint
 
-**Development checkpoint: v13 RR input status (December 27, 2026)**
+**v1.4.0 checkpoint: v13 RR input status (December 27, 2026)**
 
 IPC 40 / Remote v13 extend the existing scalar report to 15 resource types.
 Both tables use the shared row model and existing vertical scrolling.
@@ -14,7 +14,7 @@ IPC 39 and Remote v12 add the Controller’s multiplier ceiling. FLTK disables
 and rejects stale requests. No NVIDIA query or extra subscription is needed.
 Rebuild Controller, DLL and Remote together.
 
-**v1.4.0 checkpoint: v11 FG mode override (December 27, 2026)**
+**Previous checkpoint: v11 FG mode override (December 27, 2026)**
 
 Field 26 now accepts Off (index 2) in addition to the two On choices.
 The Controller normalizes the selection and publishes availability;
