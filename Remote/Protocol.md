@@ -98,8 +98,8 @@ Fields follow each other without padding, in the exact order below.
 
    FG multiplier index 0 corresponds to 2X; capture mode indices are
    State Changes, Raw Debug, Bootstrap Only. Refresh choice indices
-   refer to the list below. Off-mode and presentation choices use their
-   existing local UI order.
+   refer to the list below. FG mode indices are 0 = On (After Success),
+   1 = On (Always), 2 = Off. Presentation choices are 0–4.
 4. u32 overrideRefreshHz (0 = Custom).
 5. u8 refreshChoiceCount (0–11), then that many u32 refresh choices,
    in displayed order (0 = Custom).

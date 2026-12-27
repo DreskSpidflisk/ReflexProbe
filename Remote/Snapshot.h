@@ -14,7 +14,7 @@ struct Choice { int index = -1; Availability availability = Availability::Unavai
 struct Snapshot {
     unsigned acquisition = 0;
     std::array<Check, ReflexProbeUi::CheckCount> checks{};
-    std::array<Choice, 5> choices{};
+    std::array<Choice, ReflexProbeUi::ChoiceCount> choices{};
     uint32_t refreshHz = 0;
     std::array<uint32_t, 11> refreshChoices{};
     size_t refreshCount = 0;

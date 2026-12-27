@@ -123,7 +123,7 @@ def decode_snapshot(payload):
     if count > 11:
         raise ProtocolError('Too many refresh choices')
     state['refreshChoices'] = [number(4) for _ in range(count)]
-    for name, limit in zip(CHOICES, (count, 5, 2, 5, 3)):
+    for name, limit in zip(CHOICES, (count, 5, 3, 5, 3)):
         if state[name]['index'] >= limit:
             raise ProtocolError('Invalid choice index')
     fps = availability(number(1))
@@ -232,6 +232,20 @@ def self_test():
     assert expected['wrappedFunctionBits'] == 0x20000001
     assert expected['refreshChoices'] == [0, 165]
     assert expected['reflexLabel'] == text[1]
+    # Exercise all legal indices and the first invalid index in the
+    # snapshot, rather than only the no-selection sentinel.
+    for pos, (name, count) in enumerate(zip(CHOICES, (2, 5, 3, 5, 3))):
+        offset = 1 + len(CHECKS) + pos * 2
+        for index in range(count):
+            candidate = payload[:offset] + bytes([index]) + payload[offset + 1:]
+            assert decode_snapshot(candidate)[name]['index'] == index
+        bad = payload[:offset] + bytes([count]) + payload[offset + 1:]
+        try:
+            decode_snapshot(bad)
+        except ProtocolError:
+            pass
+        else:
+            raise AssertionError('Invalid choice index accepted')
     for bad in (payload[:-3] + b'\x02' + payload[-2:], payload[:-2] + b'\x02' + payload[-1:], payload[:-1], payload + b'\x00', b'\x03' + payload[1:], payload[:-1] + b'\x00', payload[:-1] + b'\x03'):
         try:
             decode_snapshot(bad)

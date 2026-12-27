@@ -1,5 +1,6 @@
 #include "Snapshot.h"
 #include <cstring>
+#include <iterator>
 #include <utility>
 
 namespace Rpr {
@@ -75,7 +76,17 @@ bool Decode(const uint8_t* data, size_t size, Snapshot& out)
     v.refreshCount = n;
     for (size_t i = 0; i < v.refreshCount; ++i)
         if (!r.Number(4, v.refreshChoices[i])) return false;
-    const int limits[] = {static_cast<int>(v.refreshCount), 5, 2, 5, 3};
+    // Fixed-choice bounds come from the same tables as the UI, rather
+    // than a second set of counts that can drift as options are added.
+    namespace Ui = ReflexProbeUi;
+    const int limits[] = {
+        static_cast<int>(v.refreshCount),
+        static_cast<int>(std::size(Ui::Multipliers)),
+        static_cast<int>(std::size(Ui::FgOffModes)),
+        static_cast<int>(std::size(Ui::SyncIntervals)),
+        static_cast<int>(std::size(Ui::CaptureModes))
+    };
+    static_assert(std::size(limits) == Ui::ChoiceCount);
     for (size_t i = 0; i < v.choices.size(); ++i)
         if (v.choices[i].index >= limits[i]) return false;
     if (!r.Reason(v.fpsAvailability)) return false;

@@ -1,4 +1,5 @@
 #include "Connection.h"
+#include "SettingView.h"
 #include "../Common/FgInputStatusPresentation.h"
 #include "../Common/RemoteEndpoint.h"
 #include "../Common/RemoteAdmission.h"
@@ -31,6 +32,91 @@ bool Feed(Rpr::Stream& s, const Bytes& b, Rpr::Snapshot& v, bool& updated)
     Require(b.size() <= s.Space()); std::memcpy(s.WritePtr(), b.data(), b.size());
     return s.Commit(b.size(), v, updated);
 }
+// Exercise the actual snapshot stream, not just a manually populated view.
+void TestFgModeSnapshot()
+{
+    namespace Ui = ReflexProbeUi;
+    namespace Wire = ReflexProbeRemoteProtocol;
+    using F = Ui::Field;
+    constexpr size_t checkStart = Wire::kHeaderBytes + 1;
+    constexpr size_t choiceStart = checkStart + Ui::CheckCount;
+    constexpr auto choiceOffset = [](F field) {
+        return choiceStart + 2 * (Ui::Index(field) - Ui::LegacyCheckCount);
+    };
+    const size_t modeOffset = choiceOffset(F::FgOffMode);
+    Rpr::Stream stream;
+    Rpr::Snapshot snapshot;
+    bool updated = false;
+    auto on = Frame();
+    on.back() = static_cast<uint8_t>(Wire::Access::ReadWrite);
+    on[checkStart + Ui::CheckIndex(F::Synthetic)] = 4; // unchecked, acquisition locked
+    on[modeOffset] = 1; // On (Always)
+    Require(Feed(stream, on, snapshot, updated) && updated);
+    const auto view = [&](F field) {
+        return Rpr::ViewSetting(snapshot, field, Rpr::ChoicesFor(snapshot, field));
+    };
+    Require(view(F::FgOffMode).text == "On (Always)");
+
+    // Controller returned the changed snapshot followed by acceptance of
+    // the edit: the exact exchange that previously disconnected Remote.
+    auto off = on;
+    off[modeOffset] = 2;
+    off[checkStart + Ui::CheckIndex(F::ForceAuto)] = 3; // checked, unavailable
+    off[checkStart + Ui::CheckIndex(F::MultiplierOverride)] = 3;
+    off[choiceOffset(F::Multiplier) + 1] = 1; // unavailable
+    Wire::SettingFrame response{};
+    Require(Wire::EncodeSettingResult({17, Wire::SettingOutcome::Accepted}, response));
+    Bytes combined = off;
+    combined.insert(combined.end(), response.bytes.begin(), response.bytes.begin() + response.size);
+    std::memcpy(stream.WritePtr(), combined.data(), combined.size());
+    Wire::SettingResult result{};
+    bool snapshotBeforeResult = false;
+    Require(stream.Commit(combined.size(), snapshot, updated, &result, &snapshotBeforeResult));
+    Require(updated && snapshotBeforeResult && !stream.Pending() &&
+        result.id == 17 && result.outcome == Wire::SettingOutcome::Accepted);
+    Require(view(F::FgOffMode).selected == 2 && view(F::FgOffMode).text == "Off");
+    Require(Rpr::CanEditSetting(snapshot, view(F::FgOffMode), true, false));
+    Require(view(F::ForceAuto).selected == 1 &&
+        !Rpr::CanEditSetting(snapshot, view(F::ForceAuto), true, false));
+    Require(view(F::MultiplierOverride).selected == 1 &&
+        !Rpr::CanEditSetting(snapshot, view(F::MultiplierOverride), true, false));
+    Require(!Rpr::CanEditSetting(snapshot, view(F::Multiplier), true, false));
+
+    // Read-only peers must accept the same Off snapshot; switching back
+    // to an On choice on the same stream must recover normal controls.
+    auto readOnly = off;
+    readOnly.back() = static_cast<uint8_t>(Wire::Access::ReadOnly);
+    Require(Feed(stream, readOnly, snapshot, updated) && updated &&
+        view(F::FgOffMode).text == "Off" &&
+        !Rpr::CanEditSetting(snapshot, view(F::FgOffMode), true, false));
+    on[modeOffset] = 0;
+    Require(Feed(stream, on, snapshot, updated) && updated &&
+        view(F::FgOffMode).text == "On (After Success)" &&
+        Rpr::CanEditSetting(snapshot, view(F::ForceAuto), true, false));
+
+    // Every fixed-choice index is exercised on the wire, including the
+    // no-selection sentinel and the first out-of-range index.
+    const struct { F field; int count; } choices[] = {
+        {F::Refresh, 2}, {F::Multiplier, 5}, {F::FgOffMode, 3},
+        {F::SyncInterval, 5}, {F::CaptureMode, 3}
+    };
+    for (const auto& choice : choices) {
+        const auto offset = choiceOffset(choice.field);
+        const auto index = Ui::Index(choice.field) - Ui::LegacyCheckCount;
+        for (int n = 0; n < choice.count; ++n) {
+            auto valid = on; valid[offset] = static_cast<uint8_t>(n);
+            Require(Feed(stream, valid, snapshot, updated) && updated &&
+                snapshot.choices[index].index == n);
+        }
+        auto none = on; none[offset] = 255;
+        Require(Feed(stream, none, snapshot, updated) && updated &&
+            snapshot.choices[index].index == -1);
+        auto invalid = on; invalid[offset] = static_cast<uint8_t>(choice.count);
+        Require(!Feed(stream, invalid, snapshot, updated));
+        stream.Reset();
+    }
+}
+
 void TestFgPresentation()
 {
     namespace Model = ReflexProbeFgInputStatus;
@@ -94,6 +180,7 @@ void TestFgPresentation()
 int main()
 {
     TestFgPresentation();
+    TestFgModeSnapshot();
     const auto frame = Frame(); Rpr::Stream s; Rpr::Snapshot v; bool updated = false;
     for (size_t i = 0; i < frame.size(); ++i) {
         Require(Feed(s, {frame[i]}, v, updated)); Require(updated == (i+1 == frame.size()));
