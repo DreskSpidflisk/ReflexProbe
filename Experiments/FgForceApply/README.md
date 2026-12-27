@@ -3,9 +3,9 @@
 The branch tests manual replay of a game's accepted modern Streamline
 `slDLSSGSetOptions` request with the live FG policy. It does not add native FG
 support to games that never submit the setter. The experimental action is
-available locally and to approved read-write Remote peers. Remote protocol 10
+available locally and to approved read-write Remote peers. Remote protocol 11
 includes FG readiness and fixed action field 33; shared-memory IPC is
-37. Rebuild the EXE, DLL and Remote together; product version is unchanged.
+38. Rebuild the EXE, DLL and Remote together; product version is unchanged.
 
 ## Portable policy check
 
@@ -19,7 +19,7 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror Experiments/FgForceApply/PolicyTest.cpp
 Compares the shared policy calculation against the pre-branch behavior across
 versions, modes, flags, multipliers and verified-history cases. Checks viewport
 isolation, zero-frame history, bootstrap retention, table exhaustion and
-refreshing an existing entry. This does not build or test the Windows DLL.
+refreshing an existing entry. Also checks Force Off over every combination, preserving native frame count and independent flags. This does not build or test the Windows DLL.
 
 ## December 26 Windows checkpoint
 
@@ -62,8 +62,8 @@ is still pending.
 ## Remaining Windows test
 
 1. Rebuild both Controller and injected DLL in the usual x64 MSVC solution.
-   Confirm source tag `2026-12-26.112-controller-resize-repaint` and protocol 37.
-   Build the Remote client from this branch (wire protocol 10).
+   Confirm source tag `2026-12-27.113-fg-mode-override` and protocol 38.
+   Build the Remote client from this branch (wire protocol 11).
 2. Use a title or harness with native DLSS FG enabled (Witcher 3 remains a
    continuous-setter control); start with FG overrides
    disabled and Synthetic FG Inputs unchecked. Do not require GetState, input
@@ -92,7 +92,7 @@ is still pending.
 7. Confirm Remote mirrors local button readiness, read-only peers cannot
    invoke either button, and promoting/demoting access updates both. Check
    that both headers fit at minimum width and retain identical button sizing.
-8. Later, test Off override and Synthetic FG interactions independently. A
+8. Use Override FG Mode / Off with Synthetic unchecked, then return to an On choice or uncheck the override. A
    manual Off-to-On call does not establish native history or drive Synthetic
    notifications. Only the next genuine game call can do this.
 

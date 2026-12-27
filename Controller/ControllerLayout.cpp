@@ -46,6 +46,7 @@ constexpr int kComboOffset = -2;
 constexpr int kCompactSettingGap = 5;
 constexpr int kRadioGap = 1;
 constexpr int kComboGap = 3;
+constexpr int kFgModeChoiceWidth = 140;
 constexpr int kAcquisitionStatusGap = 8;
 constexpr int kCaptureLabelGap = 2;
 constexpr int kRuntimeStatusRowHeight = 16;
@@ -407,10 +408,10 @@ int LayoutFgGroup(const AppState& ui, int top, int width)
     overrides.FramedRadioSetting(ui.fgRetentionOverride, ui.fgRetentionFrame,
         ui.fgRetentionOff, ui.fgRetentionOn);
 
-    // Row 2: Off policy (above Synthetic FG), multiplier and FG API/log observation.
+    // Row 2: FG mode policy (above Synthetic FG), multiplier and FG API/log observation.
     ControlRow policies(startX, top + 52);
     policies.Checkbox(ui.fgOverrideOffAfterOn, kCompactSettingGap);
-    policies.Combo(ui.fgOffModeChoice, 112, 90, kComboGap);
+    policies.Combo(ui.fgOffModeChoice, kFgModeChoiceWidth, 90, kComboGap);
     policies.Checkbox(ui.fgMultiplierOverride, kCompactSettingGap);
     policies.Combo(ui.fgMultiplierChoice, 56, 112, kPolicyGap);
     policies.Checkbox(ui.fgGetState, kPolicyGap);
@@ -553,7 +554,7 @@ void ApplyMinimumWindowTrackSize(HWND window, MINMAXINFO& info)
     int clientWidth = statusWidth > kMinimumClientWidth ? statusWidth : kMinimumClientWidth;
     const int topWidth = MinimumTopHeaderWidth(g_app);
     if (topWidth > clientWidth) clientWidth = topWidth;
-    const int fgPolicyWidth = 2 * kMargin + 2 * kGroupContentInset + 56 + 112 +
+    const int fgPolicyWidth = 2 * kMargin + 2 * kGroupContentInset + 56 + kFgModeChoiceWidth +
         2 * kCompactSettingGap + kComboGap + 2 * kPolicyGap +
         MeasureInlineCheckboxWidth(g_app.fgMultiplierOverride) +
         MeasureInlineCheckboxWidth(g_app.fgOverrideOffAfterOn) +

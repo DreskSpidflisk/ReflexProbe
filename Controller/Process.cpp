@@ -559,11 +559,13 @@ void LogInitialTargetPolicy(bool overrideEnabled, uint32_t overrideUs, bool forc
         AppendStatusLine(fgPolicy.forceOnWhenAuto
             ? L"Initial FG Auto-to-On override: enabled."
             : L"Initial FG Auto-to-On override: disabled.");
-        AppendStatusLine(!fgPolicy.overrideOffAfterSuccessfulOn
-            ? L"Initial FG Off override: disabled."
-            : fgPolicy.offOverrideAlways
-                ? L"Initial FG Off override: Always (Off -> On, submitted frames unless separately overridden)."
-                : L"Initial FG Off override: After success (last accepted On/Auto request per viewport).");
+        AppendStatusLine(fgPolicy.forceOff
+            ? L"Initial FG mode override: Off."
+            : !fgPolicy.overrideOffAfterSuccessfulOn
+                ? L"Initial FG mode override: disabled."
+                : fgPolicy.offOverrideAlways
+                    ? L"Initial FG mode override: On (Always)."
+                    : L"Initial FG mode override: On (After Success).");
         if (fgPolicy.overrideMultiplier) {
             wchar_t multiplierLine[128]{};
             swprintf_s(multiplierLine, L"Initial FG multiplier override: %uX (applies on game SetOptions).",

@@ -19,7 +19,7 @@ the game turns FG off by itself: in a pause menu, the map, the
 inventory, a loading screen, a return to the main menu, sometimes on
 alt-tab.
 
-ReflexProbe's ordinary FG Off override can forward the game's Off
+ReflexProbe's ordinary Override FG Mode (either On choice) can forward the game's Off
 request as On. Streamline accepts it: `slDLSSGSetOptions` returns
 `eOk`, and `slDLSSGGetState` reports a healthy status. Yet no frames
 are generated. GetState reports one presented frame per rendered frame,

@@ -17,7 +17,8 @@ enum FgPolicyBits : uint32_t {
     FgRetentionOn = 1u << 7,
     // Bits 8-10: multiplier. Keep Reflex On: after a successful native
     // Reflex activation, forward that mode in place of a later Off request.
-    FgKeepReflexOn = 1u << 11
+    FgKeepReflexOn = 1u << 11,
+    FgForceOff = 1u << 12
 };
 constexpr uint32_t kFgMultiplierShift = 8;
 constexpr uint32_t kFgMultiplierMask = 7;
@@ -48,21 +49,27 @@ inline FgPolicyValues ApplyFgPolicy(uint32_t version, FgPolicyValues requested,
     FgPolicyValues value = requested;
     if (version < 1 || version > 5)
         return value;
-    if ((policy & FgOverrideOff) && requested.mode == kFgModeOff) {
-        if (history.found) {
-            value.mode = history.mode;
-            value.frames = history.frames;
-        } else if (policy & FgOffAlways) {
-            value.mode = kFgModeOn;
+    if (policy & FgForceOff) {
+        // Disable generation by mode, never by submitting a zero multiplier.
+        if (requested.mode <= kFgModeDynamic)
+            value.mode = kFgModeOff;
+    } else {
+        if ((policy & FgOverrideOff) && requested.mode == kFgModeOff) {
+            if (history.found) {
+                value.mode = history.mode;
+                value.frames = history.frames;
+            } else if (policy & FgOffAlways) {
+                value.mode = kFgModeOn;
+            }
         }
-    }
-    if ((policy & FgForceAuto) && value.mode == kFgModeAuto)
-        value.mode = kFgModeOn;
-    if ((policy & FgOverrideMultiplier) &&
-        (requested.mode == kFgModeOff || FgActiveMode(requested.mode))) {
-        const uint32_t selected = (policy >> kFgMultiplierShift) & kFgMultiplierMask;
-        if (selected >= 1 && selected <= 5)
-            value.frames = selected;
+        if ((policy & FgForceAuto) && value.mode == kFgModeAuto)
+            value.mode = kFgModeOn;
+        if ((policy & FgOverrideMultiplier) &&
+            (requested.mode == kFgModeOff || FgActiveMode(requested.mode))) {
+            const uint32_t selected = (policy >> kFgMultiplierShift) & kFgMultiplierMask;
+            if (selected >= 1 && selected <= 5)
+                value.frames = selected;
+        }
     }
     if (policy & FgOverrideMenu)
         value.flags = (policy & FgMenuOn) ? value.flags | 0x10u : value.flags & ~0x10u;

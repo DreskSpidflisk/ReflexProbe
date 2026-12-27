@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Development-only, read-only RPR v10 client. Python standard library only."""
+"""Development-only, read-only RPR v11 client. Python standard library only."""
 import argparse
 import json
 import socket
@@ -8,7 +8,7 @@ import sys
 import time
 
 PORT = 52191
-VERSION = 10
+VERSION = 11
 HEADER = struct.Struct('<4sHHI')
 MAX_PAYLOAD = 4096
 HEARTBEAT_SECONDS = 20
@@ -321,7 +321,7 @@ def self_test():
             pass
         else:
             raise AssertionError('Unexpected FG status accepted')
-    print('RPR v10 decoder self-test passed.')
+    print(f'RPR v{VERSION} decoder self-test passed.')
 
 
 def main():

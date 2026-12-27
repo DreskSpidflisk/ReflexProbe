@@ -53,7 +53,74 @@ int main()
     }
     const auto multiplier = Rpr::ChoicesFor(snapshot, F::Multiplier);
     Require(multiplier.size() == 5 && multiplier.front().value == 2 && multiplier.back().value == 6);
-    Require(Rpr::ChoicesFor(snapshot, F::FgOffMode).size() == 2);
+    const auto modes = Rpr::ChoicesFor(snapshot, F::FgOffMode);
+    Require(modes.size() == 3 && modes[0].label == "On (After Success)" &&
+        modes[1].label == "On (Always)" && modes[2].label == "Off" &&
+        modes[2].value == Ui::FgModeOffChoice);
+    // The same effective-selection predicate drives the native combo and
+    // the Remote menu; a stored but inactive Synthetic preference is not enough.
+    for (unsigned bits = 0; bits < 8; ++bits) {
+        const bool reflex = (bits & 1) != 0, fg = (bits & 2) != 0, synthetic = (bits & 4) != 0;
+        snapshot.checks[Ui::CheckIndex(F::ReflexProbing)].checked = reflex;
+        snapshot.checks[Ui::CheckIndex(F::FgProbing)].checked = fg;
+        snapshot.checks[Ui::CheckIndex(F::Synthetic)].checked = synthetic;
+        const auto items = Rpr::ChoicesFor(snapshot, F::FgOffMode);
+        Require(items.size() == (bits == 7 ? 2u : 3u));
+        Require(Ui::ValidFgModeChoice(Ui::FgModeOffChoice, bits == 7) == (bits != 7));
+        Require(!Ui::ValidFgModeChoice(3, bits == 7));
+    }
+    // All transitions: Off selected or stored unchecked; enabling Synthetic
+    // resets Off to After Success and locks the checkbox; leaving it restores
+    // the standalone checkbox but never silently re-arms Force Off.
+    for (bool checked : {false, true}) {
+        for (int choice = Ui::FgOnAfterSuccess; choice <= Ui::FgModeOffChoice; ++choice) {
+            const auto idle = Ui::ResolveFgModeControls(true, false, checked, choice, false, false);
+            Require(idle.checked == checked && idle.choice == choice &&
+                idle.forceOff == (checked && choice == Ui::FgModeOffChoice));
+            Require(idle.modeAvailable == checked && idle.automaticAvailable == !idle.forceOff);
+            for (bool watching : {false, true}) {
+                Require(W::ResolveAvailability(idle.modeAvailable, watching) ==
+                    (!checked ? W::Availability::Unavailable : watching ? W::Availability::Locked : W::Availability::Available));
+                Require(W::ResolveAvailability(idle.automaticAvailable, watching) ==
+                    (idle.forceOff ? W::Availability::Unavailable : watching ? W::Availability::Locked : W::Availability::Available));
+            }
+            const auto active = Ui::ResolveFgModeControls(true, true, idle.checked, idle.choice,
+                idle.syntheticLocked, idle.savedStandalone);
+            Require(active.checked && active.syntheticLocked && !active.forceOff &&
+                active.choice == (choice == Ui::FgModeOffChoice ? Ui::FgOnAfterSuccess : choice));
+            Require(active.savedStandalone == checked && active.modeAvailable && active.automaticAvailable);
+            Require(W::ResolveAvailability(true, active.syntheticLocked) == W::Availability::Locked);
+            // Repeated normalization must not overwrite the saved standalone choice.
+            const auto again = Ui::ResolveFgModeControls(true, true, active.checked, active.choice,
+                active.syntheticLocked, active.savedStandalone);
+            Require(again.savedStandalone == checked && again.choice == active.choice);
+            for (bool fg : {false, true}) {
+                const auto restored = Ui::ResolveFgModeControls(fg, false, again.checked, again.choice,
+                    again.syntheticLocked, again.savedStandalone);
+                Require(restored.checked == checked && !restored.syntheticLocked &&
+                    !restored.forceOff && restored.choice == active.choice);
+                Require(restored.modeAvailable == (fg && checked) && restored.automaticAvailable == fg);
+            }
+        }
+    }
+    Require(!Ui::ResolveFgModeControls(false, false, true, Ui::FgModeOffChoice, false, false).forceOff);
+    Require(!Ui::ResolveFgModeControls(true, false, false, Ui::FgModeOffChoice, false, false).forceOff);
+    Require(Ui::ResolveFgModeControls(true, false, true, -1, false, false).choice == Ui::FgOnAfterSuccess);
+    snapshot.checks[Ui::CheckIndex(F::Synthetic)].checked = false;
+    auto& modeChoice = snapshot.choices[Ui::Index(F::FgOffMode) - Ui::LegacyCheckCount];
+    modeChoice = {Ui::FgModeOffChoice, W::Availability::Available};
+    view = Rpr::ViewSetting(snapshot, F::FgOffMode, Rpr::ChoicesFor(snapshot, F::FgOffMode));
+    Require(view.selected == Ui::FgModeOffChoice && view.text == "Off");
+    Require(Rpr::CanEditSetting(snapshot, view, true, false));
+    snapshot.access = W::Access::ReadOnly;
+    Require(!Rpr::CanEditSetting(snapshot, view, true, false));
+    snapshot.access = W::Access::ReadWrite;
+    modeChoice.availability = W::Availability::Locked;
+    Require(!Rpr::CanEditSetting(snapshot,
+        Rpr::ViewSetting(snapshot, F::FgOffMode, Rpr::ChoicesFor(snapshot, F::FgOffMode)), true, false));
+    modeChoice.availability = W::Availability::Unavailable;
+    Require(!Rpr::CanEditSetting(snapshot,
+        Rpr::ViewSetting(snapshot, F::FgOffMode, Rpr::ChoicesFor(snapshot, F::FgOffMode)), true, false));
     Require(Rpr::ChoicesFor(snapshot, F::SyncInterval).size() == 5);
     Require(Rpr::ChoicesFor(snapshot, F::CaptureMode).size() == 3);
     snapshot.texts[0] = "157.778";

@@ -339,8 +339,8 @@ FgPolicy ReadFgPolicyFromUi()
         policy.forceOnWhenAuto = Button_GetCheck(g_app.fgForceAutoOn) == BST_CHECKED;
         policy.overrideOffAfterSuccessfulOn =
             Button_GetCheck(g_app.fgOverrideOffAfterOn) == BST_CHECKED;
-        policy.offOverrideAlways =
-            SendMessageW(g_app.fgOffModeChoice, CB_GETCURSEL, 0, 0) == 1;
+        const auto mode = SendMessageW(g_app.fgOffModeChoice, CB_GETCURSEL, 0, 0);
+        policy.offOverrideAlways = mode == Ui::FgOnAlways;
         policy.overrideMultiplier = Button_GetCheck(g_app.fgMultiplierOverride) == BST_CHECKED;
         const LRESULT multiplierIndex = SendMessageW(
             g_app.fgMultiplierChoice, CB_GETCURSEL, 0, 0);
@@ -351,8 +351,14 @@ FgPolicy ReadFgPolicyFromUi()
         policy.overrideRetention = Button_GetCheck(g_app.fgRetentionOverride) == BST_CHECKED;
         policy.retainResourcesWhenOff = Button_GetCheck(g_app.fgRetentionOn) == BST_CHECKED;
         policy.wrapGetState = Button_GetCheck(g_app.fgGetState) == BST_CHECKED;
-        policy.syntheticInputs = ReflexProbingSelected() &&
-            Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
+        policy.syntheticInputs = Ui::EffectiveSyntheticFg(ReflexProbingSelected(), true,
+            Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED);
+        policy.forceOff = policy.overrideOffAfterSuccessfulOn &&
+            !policy.syntheticInputs && mode == Ui::FgModeOffChoice;
+        if (policy.forceOff) {
+            policy.overrideOffAfterSuccessfulOn = false;
+            policy.forceOnWhenAuto = policy.overrideMultiplier = false;
+        }
         // FG requires Reflex: Synthetic FG also keeps the game's own Reflex
         // activation when the game later requests Off.
         if (policy.syntheticInputs)
@@ -375,11 +381,13 @@ void ApplyFgPolicyToShared()
     AppendStatusLine(policy.forceOnWhenAuto
         ? L"FG policy: Force Auto to On enabled; applies to next SetOptions call."
         : L"FG policy: Force Auto to On disabled.");
-    AppendStatusLine(!policy.overrideOffAfterSuccessfulOn
-        ? L"FG policy: Off override disabled."
-        : policy.offOverrideAlways
-            ? L"FG policy: Off override Always; forward On using submitted frame count unless multiplier override is enabled."
-            : L"FG policy: Off override After success; reuse last successful On/Auto request for the same viewport.");
+    AppendStatusLine(policy.forceOff
+        ? L"FG policy: mode override Off."
+        : !policy.overrideOffAfterSuccessfulOn
+            ? L"FG policy: mode override disabled."
+            : policy.offOverrideAlways
+                ? L"FG policy: mode override On (Always)."
+                : L"FG policy: mode override On (After Success).");
     if (policy.overrideMultiplier) {
         wchar_t multiplierLine[128]{};
         swprintf_s(multiplierLine,
@@ -623,37 +631,43 @@ void UpdateAcquisitionControls()
         SetSettingAvailability(g_app.presentationTearingOff, Ui::Field::TearingOff, presentationEnabled && tearingChecked, watching);
     if (g_app.presentationTearingOn)
         SetSettingAvailability(g_app.presentationTearingOn, Ui::Field::TearingOn, presentationEnabled && tearingChecked, watching);
-    if (g_app.fgForceAutoOn)
-        SetSettingAvailability(g_app.fgForceAutoOn, Ui::Field::ForceAuto, fgEnabled, watching);
-    if (g_app.fgMultiplierOverride)
-        SetSettingAvailability(g_app.fgMultiplierOverride, Ui::Field::MultiplierOverride, fgEnabled, watching);
-    // Keep the Synthetic preference while either prerequisite is disabled.
-    // Its effective selection still requires both probes; restore the user's
-    // standalone Off override choice when leaving it.
-    const bool syntheticSelected = reflexEnabled && fgEnabled &&
-        g_app.fgSyntheticInputs &&
-        Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED;
-    if (g_app.fgOverrideOffAfterOn) {
-        if (syntheticSelected && !g_app.syntheticOffOverrideLocked) {
-            g_app.savedStandaloneOffOverride =
-                Button_GetCheck(g_app.fgOverrideOffAfterOn) == BST_CHECKED;
-        } else if (!syntheticSelected && g_app.syntheticOffOverrideLocked) {
-            Button_SetCheck(g_app.fgOverrideOffAfterOn,
-                g_app.savedStandaloneOffOverride ? BST_CHECKED : BST_UNCHECKED);
+    const bool syntheticSelected = Ui::EffectiveSyntheticFg(reflexEnabled, fgEnabled,
+        g_app.fgSyntheticInputs && Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED);
+    if (g_app.fgOverrideOffAfterOn && g_app.fgOffModeChoice) {
+        HWND choice = g_app.fgOffModeChoice;
+        const auto mode = Ui::ResolveFgModeControls(fgEnabled, syntheticSelected,
+            Button_GetCheck(g_app.fgOverrideOffAfterOn) == BST_CHECKED,
+            static_cast<int>(SendMessageW(choice, CB_GETCURSEL, 0, 0)),
+            g_app.syntheticOffOverrideLocked, g_app.savedStandaloneOffOverride);
+        g_app.syntheticOffOverrideLocked = mode.syntheticLocked;
+        g_app.savedStandaloneOffOverride = mode.savedStandalone;
+        Button_SetCheck(g_app.fgOverrideOffAfterOn, mode.checked ? BST_CHECKED : BST_UNCHECKED);
+        // Change only the last item, and only on a dependency transition.
+        // Select a legal value before removing Off so the combo never goes blank.
+        if (SendMessageW(choice, CB_GETCURSEL, 0, 0) != mode.choice) {
+            SendMessageW(choice, CB_SETCURSEL, mode.choice, 0);
+#ifdef REFLEXPROBE_REMOTE
+            RecordControllerViewChoice(choice);
+#endif
         }
-        if (syntheticSelected)
-            Button_SetCheck(g_app.fgOverrideOffAfterOn, BST_CHECKED);
-        g_app.syntheticOffOverrideLocked = syntheticSelected;
-        SetSettingAvailability(g_app.fgOverrideOffAfterOn, Ui::Field::FgOffOverride, fgEnabled && !syntheticSelected, watching);
+        const LRESULT count = SendMessageW(choice, CB_GETCOUNT, 0, 0);
+        if (syntheticSelected && count == 3)
+            SendMessageW(choice, CB_DELETESTRING, Ui::FgModeOffChoice, 0);
+        else if (!syntheticSelected && count == 2)
+            SendMessageW(choice, CB_ADDSTRING, 0,
+                reinterpret_cast<LPARAM>(Ui::FgOffModes[Ui::FgModeOffChoice].wide));
+        SetSettingAvailability(g_app.fgOverrideOffAfterOn, Ui::Field::FgOffOverride,
+            fgEnabled, watching || syntheticSelected);
+        SetSettingAvailability(choice, Ui::Field::FgOffMode, mode.modeAvailable, watching);
+        if (g_app.fgForceAutoOn)
+            SetSettingAvailability(g_app.fgForceAutoOn, Ui::Field::ForceAuto, mode.automaticAvailable, watching);
+        if (g_app.fgMultiplierOverride)
+            SetSettingAvailability(g_app.fgMultiplierOverride, Ui::Field::MultiplierOverride,
+                mode.automaticAvailable, watching);
+        if (g_app.fgMultiplierChoice)
+            SetSettingAvailability(g_app.fgMultiplierChoice, Ui::Field::Multiplier, mode.automaticAvailable &&
+                Button_GetCheck(g_app.fgMultiplierOverride) == BST_CHECKED, watching);
     }
-    const bool offOverrideChecked = g_app.fgOverrideOffAfterOn &&
-        Button_GetCheck(g_app.fgOverrideOffAfterOn) == BST_CHECKED;
-    if (g_app.fgOffModeChoice)
-        SetSettingAvailability(g_app.fgOffModeChoice, Ui::Field::FgOffMode, fgEnabled && offOverrideChecked, watching);
-    const bool multiplierChecked = g_app.fgMultiplierOverride &&
-        Button_GetCheck(g_app.fgMultiplierOverride) == BST_CHECKED;
-    if (g_app.fgMultiplierChoice)
-        SetSettingAvailability(g_app.fgMultiplierChoice, Ui::Field::Multiplier, fgEnabled && multiplierChecked, watching);
     if (g_app.fgMenuOverride)
         SetSettingAvailability(g_app.fgMenuOverride, Ui::Field::MenuOverride, fgEnabled, watching);
     const bool menuOverrideChecked = g_app.fgMenuOverride &&
@@ -797,6 +811,10 @@ ReflexProbeRemoteProtocol::SettingOutcome ApplyRemoteSetting(
             ? Outcome::Accepted : Outcome::Failed;
     }
     if (Ui::Kind(field) == Ui::ControlKind::Choice) {
+        if (field == F::FgOffMode &&
+            !Ui::ValidFgModeChoice(value, Ui::EffectiveSyntheticFg(ReflexProbingSelected(),
+                FgProbingSelected(), Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED)))
+            return Outcome::InvalidValue;
         LRESULT index = static_cast<LRESULT>(value);
         if (field == F::Multiplier) index -= 2;
         if (field == F::Refresh) {
@@ -825,7 +843,7 @@ ReflexProbeRemoteProtocol::SettingOutcome ApplyRemoteSetting(
         if (field == F::Refresh)
             return CommitReflexLimitUiChange(true, true, false) ? Outcome::Accepted : Outcome::Failed;
         if (field == F::SyncInterval) CommitPresentationUiChange(false);
-        else CommitFgUiChange(false);
+        else CommitFgUiChange(field == F::FgOffMode);
         return Outcome::Accepted;
     }
     if (const auto* pair = Ui::FindRadio(field)) {
@@ -2028,9 +2046,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 CommitPresentationUiChange(true);
             return 0;
         case IDC_FG_MULTIPLIER_CHOICE:
-        case IDC_FG_OFF_MODE_CHOICE:
             if (HIWORD(wParam) == CBN_SELCHANGE)
                 CommitFgUiChange(false);
+            return 0;
+        case IDC_FG_OFF_MODE_CHOICE:
+            if (HIWORD(wParam) == CBN_SELCHANGE)
+                CommitFgUiChange(true);
             return 0;
         case IDC_FG_MULTIPLIER_OVERRIDE:
         case IDC_FG_OVERRIDE_OFF_AFTER_ON:

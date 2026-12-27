@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 namespace ReflexProbeUi {
@@ -20,7 +21,7 @@ inline constexpr auto ForceApply = RPR_CAPTION("Force Apply");
 inline constexpr auto FgProbing = RPR_CAPTION("Enable DLSS Frame Generation Probing");
 inline constexpr auto ForceAuto = RPR_CAPTION("Force Auto to On");
 inline constexpr auto MultiplierOverride = RPR_CAPTION("Override FG Multiplier");
-inline constexpr auto FgOffOverride = RPR_CAPTION("Override FG Off");
+inline constexpr auto FgOffOverride = RPR_CAPTION("Override FG Mode");
 inline constexpr auto MenuOverride = RPR_CAPTION("Override Menu Detection");
 inline constexpr auto RetentionOverride = RPR_CAPTION("Override FG Resource Retention");
 inline constexpr auto GetState = RPR_CAPTION("Probe GetState");
@@ -35,7 +36,7 @@ inline constexpr auto TearingOverride = RPR_CAPTION("Override ALLOW_TEARING");
 inline constexpr auto Hotkeys = RPR_CAPTION("Enable Hotkeys");
 inline constexpr auto Refresh = RPR_CAPTION("Refresh preset");
 inline constexpr auto Multiplier = RPR_CAPTION("FG multiplier");
-inline constexpr auto FgOffMode = RPR_CAPTION("FG Off mode");
+inline constexpr auto FgOffMode = RPR_CAPTION("FG mode");
 inline constexpr auto SyncInterval = RPR_CAPTION("SyncInterval");
 inline constexpr auto CaptureMode = RPR_CAPTION("Capture Mode:");
 inline constexpr auto Fps = RPR_CAPTION("FPS");
@@ -47,7 +48,41 @@ inline constexpr auto FgProbingDisabled = RPR_CAPTION("DLSS FG: Probing Disabled
 inline constexpr auto PresentationProbingDisabled = RPR_CAPTION("Present: Probing Disabled");
 inline constexpr auto Custom = RPR_CAPTION("Custom");
 inline constexpr Caption Multipliers[] = { RPR_CAPTION("2X"), RPR_CAPTION("3X"), RPR_CAPTION("4X"), RPR_CAPTION("5X"), RPR_CAPTION("6X") };
-inline constexpr Caption FgOffModes[] = { RPR_CAPTION("After Success"), RPR_CAPTION("Always") };
+inline constexpr Caption FgOffModes[] = { RPR_CAPTION("On (After Success)"), RPR_CAPTION("On (Always)"), RPR_CAPTION("Off") };
+enum FgModeChoice : int { FgOnAfterSuccess = 0, FgOnAlways = 1, FgModeOffChoice = 2 };
+constexpr bool EffectiveSyntheticFg(bool reflex, bool fg, bool synthetic)
+{
+    return reflex && fg && synthetic;
+}
+constexpr bool ValidFgModeChoice(uint32_t choice, bool synthetic)
+{
+    return choice <= static_cast<uint32_t>(synthetic ? FgOnAlways : FgModeOffChoice);
+}
+
+// UI-thread only: normalize the checkbox and selected mode as prerequisites
+// change. Preserve the standalone checkbox preference, not a forbidden Off
+// selection. Both On choices stay editable during Synthetic FG sessions.
+struct FgModeControls {
+    bool checked;
+    int choice;
+    bool syntheticLocked;
+    bool savedStandalone;
+    bool forceOff;
+    bool modeAvailable;
+    bool automaticAvailable;
+};
+constexpr FgModeControls ResolveFgModeControls(bool fg, bool synthetic,
+    bool checked, int choice, bool wasSynthetic, bool savedStandalone)
+{
+    if (synthetic && !wasSynthetic) savedStandalone = checked;
+    if (!synthetic && wasSynthetic) checked = savedStandalone;
+    if (synthetic) checked = true;
+    if (choice < 0 || !ValidFgModeChoice(static_cast<uint32_t>(choice), synthetic))
+        choice = FgOnAfterSuccess;
+    const bool forceOff = fg && checked && !synthetic && choice == FgModeOffChoice;
+    return {checked, choice, synthetic, savedStandalone, forceOff,
+        fg && checked, fg && !forceOff};
+}
 inline constexpr Caption SyncIntervals[] = { RPR_CAPTION("0"), RPR_CAPTION("1"), RPR_CAPTION("2"), RPR_CAPTION("3"), RPR_CAPTION("4") };
 inline constexpr Caption CaptureModes[] = { RPR_CAPTION("State Changes"), RPR_CAPTION("Raw Debug"), RPR_CAPTION("Bootstrap Only") };
 #undef RPR_CAPTION

@@ -64,7 +64,15 @@ int main()
     Require(!W::EncodeSettingRequest({1, F::Multiplier, 1, {}}, frame));
     Require(!W::EncodeSettingRequest({1, F::Multiplier, 7, {}}, frame));
     Require(!W::EncodeSettingRequest({1, F::CaptureMode, 3, {}}, frame));
-    Require(!W::EncodeSettingRequest({1, F::FgOffMode, 2, {}}, frame));
+    Require(W::EncodeSettingRequest({1, F::FgOffMode, Ui::FgModeOffChoice, {}}, frame));
+    Require(W::DecodeSettingRequest(frame.bytes.data(), frame.size, out) &&
+        out.field == F::FgOffMode && out.value == Ui::FgModeOffChoice);
+    Require(!W::EncodeSettingRequest({1, F::FgOffMode, 3, {}}, frame));
+    W::SettingFrame malformedMode{};
+    // Encode a valid frame before modifying its index.
+    Require(W::EncodeSettingRequest({1, F::FgOffMode, Ui::FgModeOffChoice, {}}, malformedMode));
+    malformedMode.bytes[17] = 3;
+    Require(!W::DecodeSettingRequest(malformedMode.bytes.data(), malformedMode.size, out));
     Require(!W::EncodeSettingRequest({1, F::SyncInterval, 5, {}}, frame));
     Require(W::EncodeSettingRequest({1, F::Refresh, 0, {}}, frame));
     Require(W::EncodeSettingRequest({1, F::MenuOff, 1, {}}, frame));

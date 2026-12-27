@@ -46,9 +46,22 @@ bool TestPolicy()
                     for (uint32_t f : flags)
                         for (FgVerifiedValue h : histories) {
                             const FgPolicyValues req{mode, frames, f};
-                            if (!FgSameValues(PreviousPolicy(version, req, policy, h),
-                                              ApplyFgPolicy(version, req, policy, h))) {
+                            const auto previous = PreviousPolicy(version, req, policy, h);
+                            if (!FgSameValues(previous, ApplyFgPolicy(version, req, policy, h))) {
                                 fprintf(stderr, "Policy mismatch: v%u mode %u frames %u bits %u\n",
+                                    version, mode, frames, policy);
+                                return false;
+                            }
+                            // Force Off preserves the native count and independent
+                            // flag overrides, even with conflicting policy bits.
+                            auto expectedOff = req;
+                            if (version >= 1 && version <= 5) {
+                                if (mode <= kFgModeDynamic) expectedOff.mode = kFgModeOff;
+                                expectedOff.flags = previous.flags;
+                            }
+                            if (!FgSameValues(expectedOff,
+                                    ApplyFgPolicy(version, req, policy | FgForceOff, h))) {
+                                fprintf(stderr, "Force Off mismatch: v%u mode %u frames %u bits %u\n",
                                     version, mode, frames, policy);
                                 return false;
                             }
@@ -86,6 +99,6 @@ int main()
         fprintf(stderr, "FG policy/history test failed\n");
         return 1;
     }
-    puts("FG policy equivalence and viewport history tests passed.");
+    puts("FG policy equivalence, Force Off precedence and viewport history tests passed.");
     return 0;
 }

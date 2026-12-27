@@ -70,7 +70,7 @@ constexpr bool ValidScalar(Ui::Field field, uint32_t value)
     case Ui::Field::ForceApplyFg: return value == 1;
     case Ui::Field::Refresh: return true; // actual Hz; membership checked by controller
     case Ui::Field::Multiplier: return value >= 2 && value <= 6;
-    case Ui::Field::FgOffMode: return value < 2;
+    case Ui::Field::FgOffMode: return Ui::ValidFgModeChoice(value, false);
     case Ui::Field::SyncInterval: return value <= 4;
     case Ui::Field::CaptureMode: return value < 3;
     default: return false;

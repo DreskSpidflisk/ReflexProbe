@@ -1,4 +1,4 @@
-# ReflexProbe Remote protocol v10 (development)
+# ReflexProbe Remote protocol v11 (development)
 
 This is an independent versioned protocol, not the controller/DLL IPC
 protocol. Configuration edits are accepted only from approved read-write
@@ -35,7 +35,7 @@ The fixed 12-byte header is:
 | Offset | Size | Field |
 | --- | ---: | --- |
 | 0 | 4 | ASCII magic RPR1 |
-| 4 | 2 | Protocol version (8) |
+| 4 | 2 | Protocol version (11) |
 | 6 | 2 | Message type (see table below) |
 | 8 | 4 | Payload length in bytes, 1–4096 |
 
@@ -56,7 +56,7 @@ truncated frames, malformed UTF-8 and malformed snapshot fields.
 There is no client hello: the server sends the initial approved snapshot
 and the client checks its version before issuing any requests. The server
 checks the version of every inbound frame.
-Versions 1 through 10 are mutually incompatible; rebuild both ends together.
+Versions 1 through 11 are mutually incompatible; rebuild both ends together.
 The released v1.2.0 binaries use protocol v4. Version 6 appends one checkbox
 to the v5 snapshot checkbox array and adds independent FG status messages.
 Existing setting IDs are unchanged; FG Input Status is field ID 30.
@@ -66,7 +66,9 @@ and a fixed action as field ID 31 (IPC 34). Experimental v8 added FG Force Apply
 readiness and field 32 (IPC 35). Main's v9 added Suppress Sleep as field 32,
 preserving Count Sleep field 3 (IPC 36). Combined development v10 preserves
 main's field 32 and moves the FG Force Apply action to field 33. Both readiness
-bytes and all 26 checkboxes are present. Controller/DLL IPC is now 37.
+bytes and all 26 checkboxes are present (IPC 37). Version 11 adds
+FG mode choice value 2 (Off), keeping all field IDs and snapshot sizes
+unchanged; Controller/DLL IPC is 38.
 These protocol versions are incompatible.
 
 ## Snapshot payload
@@ -163,7 +165,10 @@ ID. A scalar value follows as a u32 (payload length 9):
 - Refresh: actual Hz, 0 = Custom; the controller must check membership
   in its current refresh choices.
 - FG multiplier: actual multiplier 2–6.
-- FG Off mode: 0 = After Success, 1 = Always.
+- FG mode (field 26): 0 = On (After Success), 1 = On (Always), 2 = Off.
+  Off is not available when Synthetic FG is effectively selected (both
+  probes and Synthetic checked). The Controller rejects it even from a
+  stale read-write client. Field 7 remains the mode override checkbox.
 - Sync interval: 0–4.
 - Capture mode: 0 = State Changes, 1 = Raw Debug, 2 = Bootstrap Only.
 - Reflex Sleep Count (field 3) and Suppress (field 32): independent 0/1 values, live only if wrapping was requested at acquisition. The Controller supplies availability; read-only clients cannot edit.

@@ -85,7 +85,8 @@ enum ControlId : int {
 struct FgPolicy {
     bool forceOnWhenAuto = false;
     bool overrideOffAfterSuccessfulOn = false;
-    bool offOverrideAlways = false; // mode dropdown: After success is the default
+    bool offOverrideAlways = false; // mode dropdown: On (After Success) is the default
+    bool forceOff = false;
     bool overrideMultiplier = false;
     uint32_t multiplierFrames = 1; // 1=2X; checkbox off by default
     bool overrideMenu = false;
@@ -104,8 +105,11 @@ inline LONG PackFgPolicy(const FgPolicy& p)
     using namespace ReflexProbeProtocol;
     uint32_t bits = (p.multiplierFrames & kFgMultiplierMask) << kFgMultiplierShift;
     if (p.forceOnWhenAuto) bits |= FgForceAuto;
-    if (p.overrideOffAfterSuccessfulOn) bits |= FgOverrideOff;
-    if (p.offOverrideAlways) bits |= FgOffAlways;
+    if (p.forceOff) bits |= FgForceOff;
+    else {
+        if (p.overrideOffAfterSuccessfulOn) bits |= FgOverrideOff;
+        if (p.offOverrideAlways) bits |= FgOffAlways;
+    }
     if (p.overrideMultiplier) bits |= FgOverrideMultiplier;
     if (p.overrideMenu) bits |= FgOverrideMenu;
     if (p.menuDetectionOn) bits |= FgMenuOn;

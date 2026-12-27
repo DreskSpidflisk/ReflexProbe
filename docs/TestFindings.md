@@ -94,8 +94,8 @@ Local .112-derived builds temporarily repurposed the 6X selection:
   mode; selecting native 2X restored Synthetic intervention in the map.
   Dynamic is outside the current continuity baseline and multiplier policy.
 
-The explicit Off experiment is useful for live testing; 1X is not a valid
-replacement for Off. The temporary source changes are not production controls.
+The explicit mode-Off experiment became Override FG Mode / Off in .113.
+Zero generated frames (1X) is not a valid replacement.
 
 ### Synthetic FG Inputs validation (December 11, 2026)
 
@@ -198,6 +198,8 @@ These are counts at the application-visible intercepted boundary. **Zero calls d
 In one DOOM PT + 2X-FG interval, **2,720 Sleeps over ~35 seconds (~77.7/s)** accompanied approximately **158 FPS displayed output**; Dawnwalker has similar evidence. This is consistent with Sleep being called on *real rendered frames* instead of generated frames, but these earlier Reflex-only cadence measurements remain inferential even though ReflexProbe now has separate DLSS-G SetOptions and optional GetState interception.
 
 ### FG Off override: cross-title outcomes
+
+These findings concern the two On choices of **Override FG Mode** (formerly Override FG Off).
 
 Modern Streamline FG probing can convert a game's `slDLSSGSetOptions` `Off` request into an active request. **After success** waits for a previous successful active configuration on that viewport. **Always** also tries immediately, forwarding the current game-submitted frame count (even zero) with our enabled overrides. A successful first forced Off → On may establish history. Once history exists, **both modes reuse the last successful active configuration** on later Off requests. Successful native Auto/On calls refresh it; subsequent Off calls and failed calls never replace it. History stores the game's **original mode and `numFramesToGenerate`**, including zero, not the substituted multiplier. There is no automatic 2X fallback or retry.
 

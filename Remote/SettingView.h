@@ -43,7 +43,14 @@ inline SettingItems ChoicesFor(const Snapshot& snapshot, Ui::Field field)
         }
         break;
     case F::Multiplier: append(Ui::Multipliers, 2); break;
-    case F::FgOffMode: append(Ui::FgOffModes, 0); break;
+    case F::FgOffMode:
+        append(Ui::FgOffModes, 0);
+        if (Ui::EffectiveSyntheticFg(
+                snapshot.checks[Ui::CheckIndex(F::ReflexProbing)].checked,
+                snapshot.checks[Ui::CheckIndex(F::FgProbing)].checked,
+                snapshot.checks[Ui::CheckIndex(F::Synthetic)].checked))
+            items.pop_back();
+        break;
     case F::SyncInterval: append(Ui::SyncIntervals, 0); break;
     case F::CaptureMode: append(Ui::CaptureModes, 0); break;
     default: break;
