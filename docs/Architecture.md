@@ -36,7 +36,7 @@ Native multipliers, Dynamic mode and existing Synthetic FG dependencies are unch
 ## Remote companion boundary
 
 Remote provides a separate controller-side observation and configuration
-transport with a native FLTK client. This development branch uses independent Remote
+transport with a native FLTK client. Version 1.4.0 uses independent Remote
 protocol v13 and Controller/DLL IPC 40. The controller remains authoritative: read-write
 requests use existing local setting commit paths, and the last accepted edit
 wins. Configuration availability, acquisition locks and game-side policy
@@ -55,7 +55,7 @@ peer subscribes; per-peer cursors prevent slow consumers from blocking
 the controller. The client consumes live text in its existing poll,
 with a connection-scoped opt-in and a separate bounded FLTK log buffer.
 Releases v1.2.0 and v1.3.0 use Remote v4 and v6 respectively; v1.4.0 uses
-v11 (IPC 38). The development branch uses v13 (IPC 40) and requires matching controller/client builds. See [Remote development](../Remote/Development.md) for resource
+v13 (IPC 40) and requires matching controller/client builds. See [Remote development](../Remote/Development.md) for resource
 constraints, validation history and outstanding work, and
 [Remote protocol](../Remote/Protocol.md) for the wire contract.
 
