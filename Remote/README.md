@@ -3,7 +3,7 @@
 ReflexProbe Remote (RPR) is the optional native companion to the Windows
 ReflexProbe controller. It implements observation and authorized configuration
 control using an independent Remote protocol. Release v1.2.0 uses v4;
-v1.3.0 uses v6 / IPC 33; v1.4.0 uses v11 / IPC 38. This development branch uses v13 / IPC 40.
+v1.3.0 uses v6 / IPC 33; v1.4.0 uses v13 / IPC 40.
 Update the Controller, injected DLL and Remote together.
 
 The Windows controller and native Linux FLTK client have been built and
@@ -359,7 +359,7 @@ no settings file, registry persistence or service is introduced.
 
 If the controller reports Winsock error 10049, verify that the configured
 bind address belongs to the Windows machine, not to the client.
-Remote protocol versions 1 through 12 are incompatible with this development branch (v13); use matching builds.
+Remote protocol versions 1 through 12 are incompatible with v1.4.0 (v13); use matching builds.
 
 ### Protocol inspection
 
