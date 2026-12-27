@@ -3,6 +3,7 @@
 
 namespace ReflexProbeController {
 bool CreateDiagnosticPane(HWND window);
+void ReleaseDiagnosticPaneFont();
 bool HandleDiagnosticNotification(LPARAM notification, LRESULT& result);
 void RefreshFgInputPane();
 void UpdateFgInputDetails();

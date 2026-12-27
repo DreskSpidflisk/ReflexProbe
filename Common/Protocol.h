@@ -21,7 +21,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-27.117-fg-input-section-contrast";
+constexpr wchar_t kBuildTag[] = L"2026-12-27.118-fg-input-section-bold";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 

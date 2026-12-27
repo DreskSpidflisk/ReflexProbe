@@ -15,6 +15,7 @@ using NativeRow = std::array<std::wstring, Presentation::kColumnCount>;
 std::vector<NativeRow> nativeRows;
 int tableWidth = 0;
 std::wstring lastSummary;
+HFONT sectionFont = nullptr; // Owned by the diagnostic pane.
 
 std::wstring Wide(const std::string& text)
 {
@@ -111,6 +112,14 @@ bool CreateDiagnosticPane(HWND window)
     SetChildFont(g_app.fgInputsDetails, font);
     SetWindowTextW(g_app.fgInputsDetails, ReflexProbeUi::DetailedFgInputs.wide);
     SetChildFont(g_app.fgInputsList, font);
+    LOGFONTW sectionLogFont{};
+    if (font && GetObjectW(font, static_cast<int>(sizeof(sectionLogFont)), &sectionLogFont)
+            == static_cast<int>(sizeof(sectionLogFont))) {
+        sectionLogFont.lfWeight = FW_BOLD;
+        sectionFont = CreateFontIndirectW(&sectionLogFont);
+    }
+    // Enable modern list-view font measurement before inserting rows.
+    SendMessageW(g_app.fgInputsList, CCM_SETVERSION, 5, 0);
     wchar_t log[] = L"Status / API Requests";
     wchar_t inputs[] = L"FG Inputs";
     TCITEMW tab{};
@@ -122,6 +131,14 @@ bool CreateDiagnosticPane(HWND window)
     TabCtrl_SetCurSel(g_app.diagnosticTabs, 0);
     ListView_SetExtendedListViewStyle(g_app.fgInputsList, LVS_EX_FULLROWSELECT);
     return ConfigureFgInputColumns();
+}
+
+void ReleaseDiagnosticPaneFont()
+{
+    if (sectionFont) {
+        DeleteObject(sectionFont);
+        sectionFont = nullptr;
+    }
 }
 
 // Only called when the log limit is reached or Clear resets the warning.
@@ -188,18 +205,21 @@ bool HandleDiagnosticNotification(LPARAM notification, LRESULT& result)
             result = CDRF_NOTIFYITEMDRAW;
         else if (draw.nmcd.dwDrawStage == CDDS_ITEMPREPAINT &&
             draw.nmcd.dwItemSpec < view.Rows().size() &&
-            view.Rows()[static_cast<size_t>(draw.nmcd.dwItemSpec)].section &&
-            !(draw.nmcd.uItemState & CDIS_SELECTED)) {
-            const COLORREF background = GetSysColor(COLOR_BTNFACE);
-            const COLORREF foreground = GetSysColor(COLOR_BTNTEXT);
-            // Emphasize section rows without hardcoding a light-theme color.
-            const auto shade = [](BYTE bg, BYTE fg) {
-                return static_cast<BYTE>((82u * bg + 18u * fg + 50u) / 100u);
-            };
-            draw.clrTextBk = RGB(shade(GetRValue(background), GetRValue(foreground)),
-                shade(GetGValue(background), GetGValue(foreground)),
-                shade(GetBValue(background), GetBValue(foreground)));
-            draw.clrText = foreground;
+            view.Rows()[static_cast<size_t>(draw.nmcd.dwItemSpec)].section) {
+            if (!(draw.nmcd.uItemState & CDIS_SELECTED)) {
+                const COLORREF background = GetSysColor(COLOR_BTNFACE);
+                const COLORREF foreground = GetSysColor(COLOR_BTNTEXT);
+                // Emphasize section rows without hardcoding a light-theme color.
+                const auto shade = [](BYTE bg, BYTE fg) {
+                    return static_cast<BYTE>((82u * bg + 18u * fg + 50u) / 100u);
+                };
+                draw.clrTextBk = RGB(shade(GetRValue(background), GetRValue(foreground)),
+                    shade(GetGValue(background), GetGValue(foreground)),
+                    shade(GetBValue(background), GetBValue(foreground)));
+                draw.clrText = foreground;
+            }
+            if (sectionFont)
+                SelectObject(draw.nmcd.hdc, sectionFont);
             result = CDRF_NEWFONT;
         }
         return true;

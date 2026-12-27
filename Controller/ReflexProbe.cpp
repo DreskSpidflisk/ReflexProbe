@@ -2318,8 +2318,9 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
 
     case WM_NCDESTROY:
-        // The child EDIT has been destroyed; it no longer references this font.
+        // Child controls have been destroyed; their fonts are no longer referenced.
         ReleaseStatusFont();
+        ReleaseDiagnosticPaneFont();
         break;
     }
 
