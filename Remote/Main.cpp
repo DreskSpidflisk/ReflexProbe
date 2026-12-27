@@ -815,7 +815,9 @@ private:
                 !Wire::IsAvailable(view.availability) ? "Unavailable at controller" :
                 snapshot_.access != Wire::Access::ReadWrite ? "Read-only permission" :
                 pending ? "Awaiting controller result" :
-                row.fps ? "Enter or focus loss commits; Escape cancels" : nullptr;
+                row.fps ? "Enter or focus loss commits; Escape cancels" :
+                field == Ui::Field::Multiplier && snapshot_.fgMultiplierMax == 4
+                    ? "5X/6X unavailable: interposer version not eligible" : nullptr;
             editor->tooltip(tooltip);
             if (row.caption) {
                 row.caption->tooltip(tooltip);
@@ -832,7 +834,9 @@ private:
                 const std::string placeholder = view.selected < 0 ? view.text : "";
                 if (items != row.items || placeholder != row.placeholder) {
                     row.choice->clear();
-                    for (const auto& item : items) row.choice->add(item.label.c_str());
+                    for (const auto& item : items)
+                        row.choice->add(item.label.c_str(), 0, nullptr, nullptr,
+                            item.enabled ? 0 : FL_MENU_INACTIVE);
                     if (!placeholder.empty()) row.choice->add(placeholder.c_str(), 0, nullptr, nullptr, FL_MENU_INACTIVE);
                     row.items = std::move(items);
                     row.placeholder = placeholder;
@@ -880,11 +884,17 @@ private:
             // Read the menu's displayed value, not an index into a newer
             // snapshot that might have arrived inside its popup loop.
             const int index = row.choice->value();
-            if (index < 0 || static_cast<size_t>(index) >= row.items.size()) {
+            if (index < 0 || static_cast<size_t>(index) >= row.items.size() ||
+                !row.items[static_cast<size_t>(index)].enabled) {
                 SyncControls();
                 return;
             }
             value = row.items[static_cast<size_t>(index)].value;
+            // The source may have changed while FLTK's popup was open.
+            if (field == Ui::Field::Multiplier && value > snapshot_.fgMultiplierMax) {
+                SyncControls();
+                return;
+            }
         } else if (row.fps) {
             fps = row.fps->value();
             if (!Wire::ValidFpsText(fps)) {

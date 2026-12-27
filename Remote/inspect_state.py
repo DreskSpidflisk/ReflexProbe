@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Development-only, read-only RPR v11 client. Python standard library only."""
+"""Development-only, read-only RPR v12 client. Python standard library only."""
 import argparse
 import json
 import socket
@@ -8,7 +8,7 @@ import sys
 import time
 
 PORT = 52191
-VERSION = 11
+VERSION = 12
 HEADER = struct.Struct('<4sHHI')
 MAX_PAYLOAD = 4096
 HEARTBEAT_SECONDS = 20
@@ -140,6 +140,12 @@ def decode_snapshot(payload):
         if force_apply not in (0, 1):
             raise ProtocolError('Invalid Force Apply availability')
         state[name] = bool(force_apply)
+    max_multiplier = number(1)
+    if max_multiplier not in (4, 6):
+        raise ProtocolError('Invalid FG multiplier ceiling')
+    if state['fgMultiplierChoice']['index'] >= 0 and state['fgMultiplierChoice']['index'] + 2 > max_multiplier:
+        raise ProtocolError('FG multiplier exceeds ceiling')
+    state['fgMultiplierMax'] = max_multiplier
     access = number(1)
     if access not in (1, 2):
         raise ProtocolError('Invalid access')
@@ -212,13 +218,28 @@ def self_test():
     for value in text:
         encoded = value.encode('utf-8')
         payload += struct.pack('<H', len(encoded)) + encoded
-    payload += struct.pack('<IBBB', 0x20000001, 1, 0, 1)
+    payload += struct.pack('<IBBBB', 0x20000001, 1, 0, 6, 1)
     expected = decode_snapshot(payload)
     assert expected['acquisition'] == 'Active'
     assert expected['access'] == 'read-only'
     assert expected['forceApplyReflexAvailable']
     assert not expected['forceApplyFgAvailable']
-    fg_only = decode_snapshot(payload[:-3] + b'\x00\x01' + payload[-1:])
+    assert expected['fgMultiplierMax'] == 6
+    assert decode_snapshot(payload[:-2] + b'\x04' + payload[-1:])['fgMultiplierMax'] == 4
+    multiplier_offset = 1 + len(CHECKS) + 2
+    limited = payload[:-2] + b'\x04' + payload[-1:]
+    for index in (2, 3, 4):
+        candidate = limited[:multiplier_offset] + bytes([index]) + limited[multiplier_offset + 1:]
+        if index == 2:
+            assert decode_snapshot(candidate)['fgMultiplierChoice']['index'] == 2
+        else:
+            try:
+                decode_snapshot(candidate)
+            except ProtocolError:
+                pass
+            else:
+                raise AssertionError('Multiplier exceeds ceiling')
+    fg_only = decode_snapshot(payload[:-4] + b'\x00\x01' + payload[-2:])
     assert not fg_only['forceApplyReflexAvailable'] and fg_only['forceApplyFgAvailable']
     assert decode_snapshot(payload[:-1] + b'\x02')['access'] == 'read-write'
     assert expected['reflexProbing'] == {'checked': True, 'available': True,
@@ -246,7 +267,7 @@ def self_test():
             pass
         else:
             raise AssertionError('Invalid choice index accepted')
-    for bad in (payload[:-3] + b'\x02' + payload[-2:], payload[:-2] + b'\x02' + payload[-1:], payload[:-1], payload + b'\x00', b'\x03' + payload[1:], payload[:-1] + b'\x00', payload[:-1] + b'\x03'):
+    for bad in (payload[:-4] + b'\x02' + payload[-3:], payload[:-3] + b'\x02' + payload[-2:], payload[:-2] + b'\x05' + payload[-1:], payload[:-1], payload + b'\x00', b'\x03' + payload[1:], payload[:-1] + b'\x00', payload[:-1] + b'\x03'):
         try:
             decode_snapshot(bad)
         except ProtocolError:

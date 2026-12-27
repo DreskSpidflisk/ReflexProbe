@@ -3,7 +3,7 @@
 ReflexProbe Remote (RPR) is the optional native companion to the Windows
 ReflexProbe controller. It implements observation and authorized configuration
 control using an independent Remote protocol. Release v1.2.0 uses v4;
-v1.3.0 uses v6 / IPC 33; v1.4.0 uses v11 / IPC 38.
+v1.3.0 uses v6 / IPC 33; v1.4.0 uses v11 / IPC 38. This development branch uses v12 / IPC 39.
 Update the Controller, injected DLL and Remote together.
 
 The Windows controller and native Linux FLTK client have been built and
@@ -45,12 +45,12 @@ exchange a periodic heartbeat. Live log transport is available to an
 explicitly subscribing client; open the Log tab to opt in. FG Inputs has a
 separate subscription activated when its tab is first opened. Cryptographic
 authentication, encryption and automatic reconnection remain unimplemented. See [development architecture and validation](Development.md)
-and [binary protocol v11](Protocol.md).
+and [binary protocol v12](Protocol.md).
 
 Override FG Mode mirrors the Controller's On (After Success), On (Always)
 and Off choices. With effective Synthetic FG, Off is removed and the
 checkbox is locked on. Force Off temporarily makes Auto-to-On and multiplier
-controls unavailable without clearing their stored values.
+controls unavailable without clearing their stored values. The Controller publishes the multiplier ceiling; 5X/6X remain visible but inactive when it is 4X, and stale higher-value requests are rejected.
 
 ## Controller build
 
@@ -359,8 +359,7 @@ no settings file, registry persistence or service is introduced.
 
 If the controller reports Winsock error 10049, verify that the configured
 bind address belongs to the Windows machine, not to the client.
-Remote protocol versions 1 through 10 are incompatible with v1.4.0 (v11);
-use matching builds.
+Remote protocol versions 1 through 11 are incompatible with this development branch (v12); use matching builds.
 
 ### Protocol inspection
 

@@ -47,7 +47,7 @@ bool TestPolicy()
                         for (FgVerifiedValue h : histories) {
                             const FgPolicyValues req{mode, frames, f};
                             const auto previous = PreviousPolicy(version, req, policy, h);
-                            if (!FgSameValues(previous, ApplyFgPolicy(version, req, policy, h))) {
+                            if (!FgSameValues(previous, ApplyFgPolicy(version, req, policy, h, FgMultiplierCompatibility::Extended))) {
                                 fprintf(stderr, "Policy mismatch: v%u mode %u frames %u bits %u\n",
                                     version, mode, frames, policy);
                                 return false;
@@ -60,13 +60,67 @@ bool TestPolicy()
                                 expectedOff.flags = previous.flags;
                             }
                             if (!FgSameValues(expectedOff,
-                                    ApplyFgPolicy(version, req, policy | FgForceOff, h))) {
+                                    ApplyFgPolicy(version, req, policy | FgForceOff, h, FgMultiplierCompatibility::Extended))) {
                                 fprintf(stderr, "Force Off mismatch: v%u mode %u frames %u bits %u\n",
                                     version, mode, frames, policy);
                                 return false;
                             }
                         }
     return true;
+}
+
+bool TestMultiplierCompatibility()
+{
+    using C = FgMultiplierCompatibility;
+    static_assert(ClassifyFgMultiplierVersion(2, 7, 30) == C::Limited);
+    static_assert(ClassifyFgMultiplierVersion(2, 10, 3) == C::Limited);
+    static_assert(ClassifyFgMultiplierVersion(2, 11, 0) == C::Limited);
+    static_assert(ClassifyFgMultiplierVersion(2, 11, 1) == C::Extended);
+    static_assert(ClassifyFgMultiplierVersion(2, 14, 16) == C::Extended);
+    static_assert(ClassifyFgMultiplierVersion(0, 0, 0) == C::Unverified);
+    static_assert(ClassifyFgMultiplierVersion(3, 0, 0) == C::Unverified);
+    static_assert(FgMultiplierUiMax(C::Pending) == 6);
+    static_assert(FgMultiplierUiMax(C::Limited) == 4);
+    static_assert(FgMultiplierUiMax(C::Extended) == 6);
+    static_assert(FgMultiplierUiMax(C::Unverified) == 4);
+    static_assert(NormalizeFgMultiplierIndex(4, 4) == 2);
+    static_assert(NormalizeFgMultiplierIndex(3, 4) == 2);
+    static_assert(NormalizeFgMultiplierIndex(4, 6) == 4);
+    static_assert(NormalizeFgMultiplierIndex(1, 4) == 1);
+    static_assert(!ValidFgMultiplierChoice(5, 4));
+    static_assert(ValidFgMultiplierChoice(4, 4));
+    static_assert(ValidFgMultiplierChoice(6, 6));
+    constexpr C compatibilities[] = {C::Pending, C::Limited, C::Extended, C::Unverified};
+    for (auto c : compatibilities)
+        for (uint32_t version = 0; version <= 6; ++version)
+            for (uint32_t mode = 0; mode <= 4; ++mode)
+                for (uint32_t native = 0; native <= 6; ++native)
+                    for (uint32_t selected = 0; selected <= 7; ++selected) {
+                        const FgPolicyValues request{mode, native, 0};
+                        const uint32_t bits = selected << kFgMultiplierShift;
+                        // Never alter native count when override is off, nor
+                        // reinterpret Dynamic or unknown option versions.
+                        if (!FgSameValues(ApplyFgPolicy(version, request, bits, {}, c), request))
+                            return false;
+                        const uint32_t policy = bits | FgOverrideMultiplier;
+                        const auto output = ApplyFgPolicy(version, request, policy, {}, c);
+                        const bool applies = version >= 1 && version <= 5 && mode <= 2 &&
+                            selected >= 1 && selected <= 5;
+                        const auto expected = applies ?
+                            (c != C::Extended && selected > 3 ? 3u : selected) : native;
+                        if (output.frames != expected || output.mode != mode ||
+                            output.flags != request.flags)
+                            return false;
+                        // Force Off still forwards native frame count.
+                        const auto off = ApplyFgPolicy(version, request, policy | FgForceOff, {}, c);
+                        if (off.frames != native) return false;
+                    }
+    // Forced On from Off + verified history respects our capped multiplier;
+    // independent mode/flag policy remains unchanged.
+    const auto forced = ApplyFgPolicy(5, {kFgModeOff, 1, 0},
+        FgOverrideOff | FgOverrideMultiplier | FgOverrideMenu | FgMenuOn |
+        (5u << kFgMultiplierShift), {1, kFgModeOn, 2}, C::Limited);
+    return forced.mode == kFgModeOn && forced.frames == 3 && forced.flags == 0x10;
 }
 
 bool TestHistory()
@@ -95,10 +149,10 @@ bool TestHistory()
 
 int main()
 {
-    if (!TestPolicy() || !TestHistory()) {
+    if (!TestPolicy() || !TestHistory() || !TestMultiplierCompatibility()) {
         fprintf(stderr, "FG policy/history test failed\n");
         return 1;
     }
-    puts("FG policy equivalence, Force Off precedence and viewport history tests passed.");
+    puts("FG policy equivalence, Force Off, viewport history and multiplier eligibility tests passed.");
     return 0;
 }

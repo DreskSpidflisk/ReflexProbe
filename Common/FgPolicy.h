@@ -23,6 +23,49 @@ enum FgPolicyBits : uint32_t {
 constexpr uint32_t kFgMultiplierShift = 8;
 constexpr uint32_t kFgMultiplierMask = 7;
 
+// The loaded interposer, not the possibly OTA-updated FG plugin, establishes
+// the conservative software eligibility ceiling. This is not GPU detection.
+enum class FgMultiplierCompatibility : uint32_t { Pending, Limited, Extended, Unverified };
+constexpr FgMultiplierCompatibility ClassifyFgMultiplierVersion(unsigned major,
+    unsigned minor, unsigned patch)
+{
+    if (major != 2) return FgMultiplierCompatibility::Unverified;
+    return minor > 11 || (minor == 11 && patch >= 1)
+        ? FgMultiplierCompatibility::Extended : FgMultiplierCompatibility::Limited;
+}
+constexpr uint32_t FgMultiplierUiMax(FgMultiplierCompatibility compatibility)
+{
+    return compatibility == FgMultiplierCompatibility::Extended ||
+        compatibility == FgMultiplierCompatibility::Pending ? 6u : 4u;
+}
+constexpr bool FgRequestsExtendedMultiplier(uint32_t policy)
+{
+    const auto selected = (policy >> kFgMultiplierShift) & kFgMultiplierMask;
+    return (policy & FgOverrideMultiplier) && selected >= 4 && selected <= 5;
+}
+constexpr uint32_t FgCompatibleMultiplierCount(uint32_t selected,
+    FgMultiplierCompatibility compatibility)
+{
+    // While discovery is pending keep the UI preference, but never forward
+    // our own unverified 5X/6X override. Native counts remain untouched.
+    return selected >= 4 && selected <= 5 &&
+        compatibility != FgMultiplierCompatibility::Extended ? 3u : selected;
+}
+constexpr bool ValidFgMultiplierMax(uint32_t max)
+{
+    return max == 4 || max == 6;
+}
+constexpr bool ValidFgMultiplierChoice(uint32_t multiplier, uint32_t max)
+{
+    return ValidFgMultiplierMax(max) && multiplier >= 2 && multiplier <= max;
+}
+constexpr int NormalizeFgMultiplierIndex(int index, uint32_t max)
+{
+    if (index < 0 || index > 4) return 0;
+    const auto last = static_cast<int>(max) - 2;
+    return index > last ? last : index;
+}
+
 // The stable numeric values in Streamline 2.x; the injected translation unit
 // checks them against the SDK. Keeping this calculation SDK-free lets the
 // Controller predict exactly the same forwarded options without a game call.
@@ -44,7 +87,7 @@ constexpr bool FgSameValues(FgPolicyValues a, FgPolicyValues b)
 }
 
 inline FgPolicyValues ApplyFgPolicy(uint32_t version, FgPolicyValues requested,
-    uint32_t policy, FgVerifiedValue history)
+    uint32_t policy, FgVerifiedValue history, FgMultiplierCompatibility compatibility)
 {
     FgPolicyValues value = requested;
     if (version < 1 || version > 5)
@@ -68,7 +111,7 @@ inline FgPolicyValues ApplyFgPolicy(uint32_t version, FgPolicyValues requested,
             (requested.mode == kFgModeOff || FgActiveMode(requested.mode))) {
             const uint32_t selected = (policy >> kFgMultiplierShift) & kFgMultiplierMask;
             if (selected >= 1 && selected <= 5)
-                value.frames = selected;
+                value.frames = FgCompatibleMultiplierCount(selected, compatibility);
         }
     }
     if (policy & FgOverrideMenu)

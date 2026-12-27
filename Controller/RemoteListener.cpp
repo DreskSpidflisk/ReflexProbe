@@ -118,6 +118,7 @@ bool EncodeSnapshot(const ControllerView& v, Packet& p)
         !p.Text(v.syntheticLabel) || !p.Text(v.wrappedLabel) || !p.U32(v.wrappedFunctionBits) ||
         !p.Byte(v.forceApplyReflexAvailable ? 1 : 0) ||
         !p.Byte(v.forceApplyFgAvailable ? 1 : 0) ||
+        !p.Byte(static_cast<uint8_t>(v.fgMultiplierMax)) ||
         !p.Byte(0)) // per-peer access byte is filled before sending
         return false;
 

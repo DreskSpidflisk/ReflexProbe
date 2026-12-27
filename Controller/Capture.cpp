@@ -544,7 +544,10 @@ bool FgChangePending(uint32_t& policy, ReflexProbeProtocol::FgVerifiedValue& his
     const FgPolicyValues requested{fg.mode, fg.generatedFrames, fg.flags};
     const FgPolicyValues forwarded{fg.forwardedMode, fg.forwardedGeneratedFrames,
         fg.forwardedFlags};
-    return !FgSameValues(ApplyFgPolicy(fg.optionsVersion, requested, policy, history), forwarded);
+    const auto compatibility = static_cast<FgMultiplierCompatibility>(
+        ReadAcquire(&shared->fgMultiplierCompatibility));
+    return !FgSameValues(ApplyFgPolicy(fg.optionsVersion, requested, policy, history,
+        compatibility), forwarded);
 }
 
 constexpr ULONGLONG kFgPendingDelayMs = 250;
@@ -1739,6 +1742,7 @@ void PollSharedState()
         UpdateWrappedInventoryLabel();
     }
     const bool targetExited = WaitForSingleObject(g_app.process, 0) == WAIT_OBJECT_0;
+    if (!targetExited) RefreshFgMultiplierCompatibility();
     const bool rawDebug = CurrentCaptureMode() == CaptureModeRawDebug;
     const bool bootstrapOnly = CurrentCaptureMode() == CaptureModeBootstrapOnly;
     TextBuffer rawBatch{};

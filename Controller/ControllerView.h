@@ -50,6 +50,7 @@ struct ControllerView {
     CheckboxView fgForceAutoOn;
     CheckboxView fgMultiplierOverride;
     ChoiceView fgMultiplierChoice; // index 0 = 2X
+    uint32_t fgMultiplierMax = 6; // per-item eligibility, independent of control availability
     CheckboxView fgOverrideOff;
     ChoiceView fgOffModeChoice; // After Success, Always
     CheckboxView fgMenuOverride;

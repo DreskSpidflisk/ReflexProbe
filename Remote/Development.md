@@ -1,5 +1,12 @@
 # ReflexProbe Remote — engineering checkpoint
 
+**Development checkpoint: v12 multiplier eligibility (December 27, 2026)**
+
+IPC 39 and Remote v12 add the Controller’s multiplier ceiling. FLTK disables
+5X/6X items when the ceiling is 4X; the Controller normalizes the selection
+and rejects stale requests. No NVIDIA query or extra subscription is needed.
+Rebuild Controller, DLL and Remote together.
+
 **v1.4.0 checkpoint: v11 FG mode override (December 27, 2026)**
 
 Field 26 now accepts Off (index 2) in addition to the two On choices.

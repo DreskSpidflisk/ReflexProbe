@@ -128,7 +128,9 @@ ControllerView ReadControllerView()
     view.presentationTearingOn = ReadCheckbox(g_app.presentationTearingOn, Ui::Field::TearingOn);
     view.enableHotkeys = ReadCheckbox(g_app.enableHotkeys, Ui::Field::Hotkeys);
     view.overrideRefreshChoice = ReadChoice(g_app.overrideRefreshChoice, Ui::Field::Refresh);
-    view.fgMultiplierChoice = ReadChoice(g_app.fgMultiplierChoice, Ui::Field::Multiplier);
+    view.fgMultiplierChoice = {g_app.fgMultiplierSelection,
+        ReadAvailability(g_app.fgMultiplierChoice, Ui::Field::Multiplier)};
+    view.fgMultiplierMax = g_app.fgMultiplierMax;
     view.fgOffModeChoice = ReadChoice(g_app.fgOffModeChoice, Ui::Field::FgOffMode);
     view.presentationSyncChoice = ReadChoice(g_app.presentationSyncChoice, Ui::Field::SyncInterval);
     view.captureMode = ReadChoice(g_app.captureModeChoice, Ui::Field::CaptureMode);

@@ -52,7 +52,14 @@ int main()
         Require(Rpr::ViewSetting(snapshot, pair.off, items).text == "(none)");
     }
     const auto multiplier = Rpr::ChoicesFor(snapshot, F::Multiplier);
-    Require(multiplier.size() == 5 && multiplier.front().value == 2 && multiplier.back().value == 6);
+    Require(multiplier.size() == 5 && multiplier.front().value == 2 &&
+        multiplier.back().value == 6 && multiplier.back().enabled);
+    snapshot.fgMultiplierMax = 4;
+    const auto limited = Rpr::ChoicesFor(snapshot, F::Multiplier);
+    Require(limited.size() == 5 && limited[0].enabled && limited[2].enabled &&
+        !limited[3].enabled && !limited[4].enabled && limited != multiplier);
+    snapshot.fgMultiplierMax = 6;
+    Require(Rpr::ChoicesFor(snapshot, F::Multiplier) == multiplier);
     const auto modes = Rpr::ChoicesFor(snapshot, F::FgOffMode);
     Require(modes.size() == 3 && modes[0].label == "On (After Success)" &&
         modes[1].label == "On (Always)" && modes[2].label == "Off" &&

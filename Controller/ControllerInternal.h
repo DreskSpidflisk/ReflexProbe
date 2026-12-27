@@ -215,6 +215,10 @@ struct AppState {
     HWND forceApplyFg = nullptr;
     HWND fgMultiplierOverride = nullptr;
     HWND fgMultiplierChoice = nullptr;
+    int fgMultiplierSelection = 0; // committed index, independent of popup highlight
+    ReflexProbeProtocol::FgMultiplierCompatibility fgMultiplierCompatibility =
+        ReflexProbeProtocol::FgMultiplierCompatibility::Pending;
+    uint32_t fgMultiplierMax = 6;
     HWND fgOverrideOffAfterOn = nullptr;
     HWND fgOffModeChoice = nullptr;
     HWND fgMenuOverride = nullptr;
@@ -455,5 +459,6 @@ void ResetForceApplyFg();
 void UpdateWrappedInventoryLabel();
 void UpdateSyntheticStatusLabel();
 void PollSharedState();
+void RefreshFgMultiplierCompatibility();
 
 } // namespace ReflexProbeController

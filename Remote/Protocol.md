@@ -1,4 +1,4 @@
-# ReflexProbe Remote protocol v11 (v1.4.0)
+# ReflexProbe Remote protocol v12 (development)
 
 This is an independent versioned protocol, not the controller/DLL IPC
 protocol. Configuration edits are accepted only from approved read-write
@@ -35,7 +35,7 @@ The fixed 12-byte header is:
 | Offset | Size | Field |
 | --- | ---: | --- |
 | 0 | 4 | ASCII magic RPR1 |
-| 4 | 2 | Protocol version (11) |
+| 4 | 2 | Protocol version (12) |
 | 6 | 2 | Message type (see table below) |
 | 8 | 4 | Payload length in bytes, 1–4096 |
 
@@ -56,7 +56,7 @@ truncated frames, malformed UTF-8 and malformed snapshot fields.
 There is no client hello: the server sends the initial approved snapshot
 and the client checks its version before issuing any requests. The server
 checks the version of every inbound frame.
-Versions 1 through 11 are mutually incompatible; rebuild both ends together.
+Versions 1 through 12 are mutually incompatible; rebuild both ends together.
 The released v1.2.0 binaries use protocol v4. Version 6 appends one checkbox
 to the v5 snapshot checkbox array and adds independent FG status messages.
 Existing setting IDs are unchanged; FG Input Status is field ID 30.
@@ -68,7 +68,7 @@ preserving Count Sleep field 3 (IPC 36). Combined development v10 preserves
 main's field 32 and moves the FG Force Apply action to field 33. Both readiness
 bytes and all 26 checkboxes are present (IPC 37). Version 11 adds
 FG mode choice value 2 (Off), keeping all field IDs and snapshot sizes
-unchanged; Controller/DLL IPC is 38.
+unchanged; Controller/DLL IPC is 38. Version 12 inserts the multiplier ceiling byte before access (IPC 39).
 These protocol versions are incompatible.
 
 ## Snapshot payload
@@ -120,7 +120,8 @@ Fields follow each other without padding, in the exact order below.
 10. u8 FG Force Apply availability (0 disabled, 1 enabled). Other values
     are invalid. Like Reflex readiness, this is Controller state, independent
     of peer authorization.
-11. u8 assigned connection access (1 Read-only, 2 Read-write). Other
+11. u8 FG multiplier ceiling (4 or 6). The selected multiplier index must fit the ceiling (or be 255). Pending discovery and idle report 6; the DLL provisionally caps high overrides to 4 until verified. A restricted client must show 5X/6X as unavailable.
+12. u8 assigned connection access (1 Read-only, 2 Read-write). Other
    values are invalid; pending peers do not receive snapshots. The
    permission is authoritative server state, not a client request.
    Changing only access produces a new snapshot for that peer.
@@ -128,7 +129,7 @@ Fields follow each other without padding, in the exact order below.
    the entire v3 snapshot payload unchanged; v6 adds the status checkbox.
    v7 inserts the Reflex Force Apply byte before access; v8 inserts the
    FG Force Apply byte between Reflex readiness and access. v9 appends Suppress
-   Sleep to the checkbox array. v10 combines both additions.
+   Sleep to the checkbox array. v10 combines both additions. v12 inserts the multiplier ceiling before access.
 
 Availability reason codes: 0 = available, 1 = unavailable (configuration
 prerequisite), 2 = locked (acquisition lifecycle), 3–127 reserved for future
@@ -164,7 +165,7 @@ ID. A scalar value follows as a u32 (payload length 9):
   Off field ID and sets the pair as one logical operation.
 - Refresh: actual Hz, 0 = Custom; the controller must check membership
   in its current refresh choices.
-- FG multiplier: actual multiplier 2–6.
+- FG multiplier: actual multiplier 2–6, not exceeding the current Controller ceiling. Stale requests beyond it are rejected.
 - FG mode (field 26): 0 = On (After Success), 1 = On (Always), 2 = Off.
   Off is not available when Synthetic FG is effectively selected (both
   probes and Synthetic checked). The Controller rejects it even from a

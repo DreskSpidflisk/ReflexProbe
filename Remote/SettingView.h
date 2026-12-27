@@ -17,9 +17,10 @@ struct SettingView {
 struct SettingItem {
     std::string label;
     uint32_t value;
+    bool enabled = true;
     bool operator==(const SettingItem& other) const
     {
-        return value == other.value && label == other.label;
+        return value == other.value && label == other.label && enabled == other.enabled;
     }
 };
 using SettingItems = std::vector<SettingItem>;
@@ -42,7 +43,10 @@ inline SettingItems ChoicesFor(const Snapshot& snapshot, Ui::Field field)
             items.push_back({hz ? std::to_string(hz) + " Hz" : Ui::Custom.text, hz});
         }
         break;
-    case F::Multiplier: append(Ui::Multipliers, 2); break;
+    case F::Multiplier:
+        append(Ui::Multipliers, 2);
+        for (auto& item : items) item.enabled = item.value <= snapshot.fgMultiplierMax;
+        break;
     case F::FgOffMode:
         append(Ui::FgOffModes, 0);
         if (Ui::EffectiveSyntheticFg(

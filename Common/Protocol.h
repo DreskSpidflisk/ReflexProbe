@@ -13,7 +13,7 @@
 namespace ReflexProbeProtocol {
 
 constexpr uint32_t kMagic = 0x31505246; // "FRP1" little-endian.
-constexpr uint32_t kVersion = 38;
+constexpr uint32_t kVersion = 39;
 constexpr uint32_t kEventCapacity = 4096;
 constexpr uint32_t kPathChars = 1024;
 constexpr uint32_t kVersionChars = 64;
@@ -21,7 +21,7 @@ constexpr uint32_t kErrorChars = 512;
 
 // Human-readable source tag for rapid local rebuild/testing. The controller also hashes the
 // actual EXE and DLL on disk, so a stale or mismatched binary is obvious in copied logs.
-constexpr wchar_t kBuildTag[] = L"2026-12-27.113-fg-mode-override";
+constexpr wchar_t kBuildTag[] = L"2026-12-27.114-fg-multiplier-gate";
 
 constexpr wchar_t kMappingPrefix[] = L"Local\\ReflexProbe.";
 
@@ -269,6 +269,7 @@ struct SharedState {
     LONG syntheticFgInputs; // Synthetic FG opt-in, acquisition-time
     LONG observeFgInputs; // independent status-only acquisition-time diagnostic
     volatile LONG fgPolicyBits;
+    volatile LONG fgMultiplierCompatibility; // FgMultiplierCompatibility, DLL discovery only
     volatile LONG presentationSyncOverrideEnabled;
     volatile LONG presentationSyncInterval; // 0-4
     volatile LONG presentationTearingOverrideEnabled;

@@ -342,10 +342,7 @@ FgPolicy ReadFgPolicyFromUi()
         const auto mode = SendMessageW(g_app.fgOffModeChoice, CB_GETCURSEL, 0, 0);
         policy.offOverrideAlways = mode == Ui::FgOnAlways;
         policy.overrideMultiplier = Button_GetCheck(g_app.fgMultiplierOverride) == BST_CHECKED;
-        const LRESULT multiplierIndex = SendMessageW(
-            g_app.fgMultiplierChoice, CB_GETCURSEL, 0, 0);
-        if (multiplierIndex >= 0 && multiplierIndex <= 4)
-            policy.multiplierFrames = static_cast<uint32_t>(multiplierIndex + 1);
+        policy.multiplierFrames = static_cast<uint32_t>(g_app.fgMultiplierSelection + 1);
         policy.overrideMenu = Button_GetCheck(g_app.fgMenuOverride) == BST_CHECKED;
         policy.menuDetectionOn = Button_GetCheck(g_app.fgMenuOn) == BST_CHECKED;
         policy.overrideRetention = Button_GetCheck(g_app.fgRetentionOverride) == BST_CHECKED;
@@ -369,14 +366,14 @@ FgPolicy ReadFgPolicyFromUi()
     return policy;
 }
 
-void ApplyFgPolicyToShared()
+void ApplyFgPolicyToShared(bool logPolicy = true)
 {
     if (!g_app.shared || !FgProbingSelected())
         return;
     const FgPolicy policy = ReadFgPolicyFromUi();
     InterlockedExchange(&g_app.shared->fgPolicyBits, PackFgPolicy(policy));
     InterlockedIncrement(&g_app.shared->configSequence);
-    if (g_app.captureMode == CaptureModeBootstrapOnly)
+    if (!logPolicy || g_app.captureMode == CaptureModeBootstrapOnly)
         return;
     AppendStatusLine(policy.forceOnWhenAuto
         ? L"FG policy: Force Auto to On enabled; applies to next SetOptions call."
@@ -446,11 +443,68 @@ void SetFgHotkeysEnabled(HWND window, bool enabled)
 
 // Local GUI notifications and hotkeys share the same post-edit operations.
 // The controls have already been updated by the input path.
-void CommitFgUiChange(bool refreshAvailability)
+void CommitFgUiChange(bool refreshAvailability, bool logPolicy = true)
 {
     if (refreshAvailability)
         UpdateAcquisitionControls();
-    ApplyFgPolicyToShared();
+    ApplyFgPolicyToShared(logPolicy);
+}
+
+bool SetFgMultiplierSelection(int index)
+{
+    using namespace ReflexProbeProtocol;
+    if (!g_app.fgMultiplierChoice ||
+        !ValidFgMultiplierChoice(static_cast<uint32_t>(index + 2), g_app.fgMultiplierMax))
+        return false;
+    if (SendMessageW(g_app.fgMultiplierChoice, CB_GETCURSEL, 0, 0) != index &&
+        SendMessageW(g_app.fgMultiplierChoice, CB_SETCURSEL, index, 0) == CB_ERR)
+        return false;
+    g_app.fgMultiplierSelection = index;
+#ifdef REFLEXPROBE_REMOTE
+    RecordControllerViewChoice(g_app.fgMultiplierChoice);
+#endif
+    return true;
+}
+
+void RefreshFgMultiplierCompatibility()
+{
+    using namespace ReflexProbeProtocol;
+    const auto compatibility = g_app.shared && g_app.shared->probeDlssFgEnabled
+        ? static_cast<FgMultiplierCompatibility>(
+            ReadAcquire(&g_app.shared->fgMultiplierCompatibility))
+        : FgMultiplierCompatibility::Pending;
+    if (compatibility == g_app.fgMultiplierCompatibility)
+        return;
+    g_app.fgMultiplierCompatibility = compatibility;
+    const auto previousMax = g_app.fgMultiplierMax;
+    g_app.fgMultiplierMax = FgMultiplierUiMax(compatibility);
+    const int previous = g_app.fgMultiplierSelection;
+    const int normalized = NormalizeFgMultiplierIndex(previous, g_app.fgMultiplierMax);
+    // Close an open popup on a compatibility transition. Prevent a stale
+    // highlight from being accepted on either local or Remote edit paths.
+    if (g_app.fgMultiplierChoice && (previousMax != g_app.fgMultiplierMax || normalized != previous)) {
+        SetFgMultiplierSelection(normalized);
+        if (SendMessageW(g_app.fgMultiplierChoice, CB_GETDROPPEDSTATE, 0, 0))
+            SendMessageW(g_app.fgMultiplierChoice, CB_SHOWDROPDOWN, FALSE, 0);
+        InvalidateRect(g_app.fgMultiplierChoice, nullptr, TRUE);
+    }
+    if (compatibility == FgMultiplierCompatibility::Pending)
+        return; // cleanup: preserve the normalized selection, re-enable all items
+    // Same normal settings commit, including availability and Force Apply
+    // prediction; avoid repeating the unrelated FG policy diagnostics.
+    if (normalized != previous)
+        CommitFgUiChange(true, false);
+    wchar_t line[224]{};
+    const wchar_t* reason = compatibility == FgMultiplierCompatibility::Extended
+        ? L"interposer version eligible" : compatibility == FgMultiplierCompatibility::Limited
+        ? L"interposer older than 2.11.1" : L"interposer version unverified";
+    if (normalized != previous)
+        swprintf_s(line, L"FG multiplier compatibility: %s; override selection %dX -> %dX.",
+            reason, previous + 2, normalized + 2);
+    else
+        swprintf_s(line, L"FG multiplier compatibility: %s; 2X-%uX selectable.",
+            reason, g_app.fgMultiplierMax);
+    AppendStatusLine(line);
 }
 
 void CommitPresentationUiChange(bool refreshAvailability)
@@ -467,6 +521,7 @@ void ApplyFgMultiplierHotkey(int multiplier)
         !g_app.fgMultiplierOverride || !IsWindowEnabled(g_app.fgMultiplierOverride))
         return;
 
+    RefreshFgMultiplierCompatibility();
     const bool wasChecked = Button_GetCheck(g_app.fgMultiplierOverride) == BST_CHECKED;
     if (multiplier == 1) {
         if (!wasChecked)
@@ -477,14 +532,10 @@ void ApplyFgMultiplierHotkey(int multiplier)
             (wasChecked && !IsWindowEnabled(g_app.fgMultiplierChoice)))
             return;
         const int index = multiplier - 2;
-        const LRESULT previous = SendMessageW(g_app.fgMultiplierChoice, CB_GETCURSEL, 0, 0);
-        if (wasChecked && previous == index)
+        if (wasChecked && g_app.fgMultiplierSelection == index)
             return;
-        if (SendMessageW(g_app.fgMultiplierChoice, CB_SETCURSEL, index, 0) == CB_ERR)
+        if (!SetFgMultiplierSelection(index))
             return;
-#ifdef REFLEXPROBE_REMOTE
-        RecordControllerViewChoice(g_app.fgMultiplierChoice);
-#endif
         Button_SetCheck(g_app.fgMultiplierOverride, BST_CHECKED);
         if (wasChecked) {
             CommitFgUiChange(false);
@@ -768,6 +819,7 @@ ReflexProbeRemoteProtocol::SettingOutcome ApplyRemoteSetting(
     namespace Wire = ReflexProbeRemoteProtocol;
     using F = Ui::Field;
     if (!Wire::ValidSettingRequest(request)) return Outcome::InvalidValue;
+    RefreshFgMultiplierCompatibility();
     // Native modal dialogs and open dropdowns may expose transient UI
     // state. Do not publish a hover selection as an accepted setting.
     if (!g_app.window || !IsWindowEnabled(g_app.window) || LocalChoiceOpen())
@@ -816,7 +868,11 @@ ReflexProbeRemoteProtocol::SettingOutcome ApplyRemoteSetting(
                 FgProbingSelected(), Button_GetCheck(g_app.fgSyntheticInputs) == BST_CHECKED)))
             return Outcome::InvalidValue;
         LRESULT index = static_cast<LRESULT>(value);
-        if (field == F::Multiplier) index -= 2;
+        if (field == F::Multiplier) {
+            if (!ReflexProbeProtocol::ValidFgMultiplierChoice(value, g_app.fgMultiplierMax))
+                return Outcome::InvalidValue;
+            index -= 2;
+        }
         if (field == F::Refresh) {
             index = CB_ERR;
             const LRESULT count = SendMessageW(control, CB_GETCOUNT, 0, 0);
@@ -837,9 +893,14 @@ ReflexProbeRemoteProtocol::SettingOutcome ApplyRemoteSetting(
             uint32_t ignored = 0;
             if (!ParseCustomFps(g_app.customOverrideFps, ignored)) return Outcome::InvalidValue;
         }
-        if (SendMessageW(control, CB_SETCURSEL, index, 0) == CB_ERR)
-            return Outcome::Failed;
-        RecordControllerViewChoice(control);
+        if (field == F::Multiplier) {
+            if (!SetFgMultiplierSelection(static_cast<int>(index)))
+                return Outcome::Failed;
+        } else {
+            if (SendMessageW(control, CB_SETCURSEL, index, 0) == CB_ERR)
+                return Outcome::Failed;
+            RecordControllerViewChoice(control);
+        }
         if (field == F::Refresh)
             return CommitReflexLimitUiChange(true, true, false) ? Outcome::Accepted : Outcome::Failed;
         if (field == F::SyncInterval) CommitPresentationUiChange(false);
@@ -1313,6 +1374,7 @@ void CleanupTarget()
         KillTimer(g_app.window, kPollTimer);
 
     g_app.processId = 0;
+    RefreshFgMultiplierCompatibility();
     g_app.lastHookState = -1;
     g_app.lastFgHookBits = 0;
     g_app.wrappedFunctionBits = 0;
@@ -1726,7 +1788,14 @@ void CreateControllerControls(HWND window)
         WS_VISIBLE | BS_AUTOCHECKBOX, IDC_FG_MULTIPLIER_OVERRIDE);
 
     controls.Add(g_app.fgMultiplierChoice, L"COMBOBOX", L"",
-        WS_VISIBLE | WS_DISABLED | WS_VSCROLL | CBS_DROPDOWNLIST, IDC_FG_MULTIPLIER_CHOICE);
+        WS_VISIBLE | WS_DISABLED | WS_VSCROLL | CBS_DROPDOWNLIST |
+            CBS_OWNERDRAWFIXED | CBS_HASSTRINGS, IDC_FG_MULTIPLIER_CHOICE);
+    const WPARAM multiplierHeightItems[] = {0, static_cast<WPARAM>(-1)};
+    for (WPARAM item : multiplierHeightItems) {
+        const auto height = SendMessageW(g_app.overrideRefreshChoice, CB_GETITEMHEIGHT, item, 0);
+        if (height > 0)
+            SendMessageW(g_app.fgMultiplierChoice, CB_SETITEMHEIGHT, item, height);
+    }
     for (const auto& caption : Ui::Multipliers)
         SendMessageW(g_app.fgMultiplierChoice, CB_ADDSTRING, 0,
             reinterpret_cast<LPARAM>(caption.wide));
@@ -1932,7 +2001,60 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     }
 
+    case WM_MEASUREITEM: {
+        auto* item = reinterpret_cast<MEASUREITEMSTRUCT*>(lParam);
+        if (item && item->CtlType == ODT_COMBOBOX && item->CtlID == IDC_FG_MULTIPLIER_CHOICE) {
+            const auto height = SendMessageW(g_app.overrideRefreshChoice, CB_GETITEMHEIGHT, 0, 0);
+            if (height > 0) item->itemHeight = static_cast<UINT>(height);
+            return TRUE;
+        }
+        break;
+    }
+    case WM_DRAWITEM: {
+        const auto* item = reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
+        if (!item || item->CtlType != ODT_COMBOBOX || item->CtlID != IDC_FG_MULTIPLIER_CHOICE)
+            break;
+        const bool valid = item->itemID < _countof(Ui::Multipliers);
+        const bool disabled = !IsWindowEnabled(item->hwndItem) ||
+            (item->itemState & (ODS_DISABLED | ODS_GRAYED)) ||
+            (valid && !ReflexProbeProtocol::ValidFgMultiplierChoice(item->itemID + 2,
+                g_app.fgMultiplierMax));
+        const bool selected = !disabled && (item->itemState & ODS_SELECTED);
+        const int saved = SaveDC(item->hDC);
+        const int background = selected ? COLOR_HIGHLIGHT :
+            !IsWindowEnabled(item->hwndItem) ? COLOR_3DFACE : COLOR_WINDOW;
+        FillRect(item->hDC, &item->rcItem, GetSysColorBrush(background));
+        SetBkMode(item->hDC, TRANSPARENT);
+        SetTextColor(item->hDC, GetSysColor(disabled ? COLOR_GRAYTEXT :
+            selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT));
+        if (const auto font = SendMessageW(item->hwndItem, WM_GETFONT, 0, 0))
+            SelectObject(item->hDC, reinterpret_cast<HFONT>(font));
+        if (valid) {
+            RECT text = item->rcItem;
+            text.left += 2;
+            DrawTextW(item->hDC, Ui::Multipliers[item->itemID].wide, -1, &text,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        }
+        if (!disabled && (item->itemState & ODS_FOCUS) && !(item->itemState & ODS_NOFOCUSRECT))
+            DrawFocusRect(item->hDC, &item->rcItem);
+        if (saved) RestoreDC(item->hDC, saved);
+        return TRUE;
+    }
     case WM_COMMAND:
+        // Native combo boxes do not support disabled individual items.
+        // Reject them before generic Remote selection tracking or policy commit.
+        if (LOWORD(wParam) == IDC_FG_MULTIPLIER_CHOICE &&
+            (HIWORD(wParam) == CBN_SELCHANGE || HIWORD(wParam) == CBN_SELENDOK ||
+                HIWORD(wParam) == CBN_CLOSEUP)) {
+            RefreshFgMultiplierCompatibility();
+            const auto index = SendMessageW(g_app.fgMultiplierChoice, CB_GETCURSEL, 0, 0);
+            if ((HIWORD(wParam) == CBN_CLOSEUP && index != g_app.fgMultiplierSelection) ||
+                index < 0 || !ReflexProbeProtocol::ValidFgMultiplierChoice(
+                    static_cast<uint32_t>(index + 2), g_app.fgMultiplierMax)) {
+                SetFgMultiplierSelection(g_app.fgMultiplierSelection);
+                if (HIWORD(wParam) == CBN_SELCHANGE) return 0;
+            }
+        }
 #ifdef REFLEXPROBE_REMOTE
         // Track presentation-only dropdown browsing without changing the
         // existing selection notifications or policy application paths.
@@ -2046,8 +2168,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 CommitPresentationUiChange(true);
             return 0;
         case IDC_FG_MULTIPLIER_CHOICE:
-            if (HIWORD(wParam) == CBN_SELCHANGE)
-                CommitFgUiChange(false);
+            if (HIWORD(wParam) == CBN_SELCHANGE || HIWORD(wParam) == CBN_SELENDOK) {
+                const int index = static_cast<int>(
+                    SendMessageW(g_app.fgMultiplierChoice, CB_GETCURSEL, 0, 0));
+                if (index != g_app.fgMultiplierSelection && SetFgMultiplierSelection(index))
+                    CommitFgUiChange(false);
+            }
             return 0;
         case IDC_FG_OFF_MODE_CHOICE:
             if (HIWORD(wParam) == CBN_SELCHANGE)

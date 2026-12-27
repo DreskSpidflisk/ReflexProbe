@@ -23,6 +23,7 @@ struct Snapshot {
     uint32_t wrappedFunctionBits = 0;
     bool forceApplyReflexAvailable = false;
     bool forceApplyFgAvailable = false;
+    uint32_t fgMultiplierMax = 6; // Controller-provided per-item maximum
     ReflexProbeRemoteProtocol::Access access = ReflexProbeRemoteProtocol::Access::Pending;
 };
 

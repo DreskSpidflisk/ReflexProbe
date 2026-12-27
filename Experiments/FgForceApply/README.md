@@ -3,7 +3,7 @@
 This experiment tests manual replay of a game's accepted modern Streamline
 `slDLSSGSetOptions` request with the live FG policy. It does not add native FG
 support to games that never submit the setter. The experimental action is
-available locally and to approved read-write Remote peers. Remote protocol 11
+available locally and to approved read-write Remote peers. Remote protocol 12
 includes FG readiness and fixed action field 33; shared-memory IPC is
 38. Included in v1.4.0; rebuild the EXE, DLL and Remote together.
 
@@ -62,7 +62,7 @@ and with the wrapped Reflex policy row. The maintainer subsequently reported tha
 
 1. Rebuild both Controller and injected DLL in the usual x64 MSVC solution.
    Confirm source tag `2026-12-27.113-fg-mode-override` and protocol 38.
-   Build the matching Remote client (wire protocol 11).
+   Build the matching Remote client (wire protocol 12).
 2. Use a title or harness with native DLSS FG enabled (Witcher 3 remains a
    continuous-setter control); start with FG overrides
    disabled and Synthetic FG Inputs unchecked. Do not require GetState, input

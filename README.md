@@ -66,7 +66,7 @@ and opt-in live log delivery. The native client's Log tab subscribes to
 new text and retains bounded local history across connections; Clear,
 zoom, Word Wrap and Follow affect only the client. The maintainer reported that the corrected Windows graphical view remained
 responsive during sustained Raw Debug, including while reading older text.
-Version 1.4.0 uses Remote protocol v11 and Controller/DLL IPC 38.
+The v1.4.0 release uses Remote protocol v11 and Controller/DLL IPC 38; this development branch uses v12 / IPC 39.
 Update the Controller, injected DLL and Remote together; v1.3.0
 (Remote v6 / IPC 33) and older builds are incompatible.
 
@@ -143,7 +143,7 @@ Hotkeys remain temporarily disabled and hidden. Their existing implementation is
 | **Probe GetState** | Optional acquisition-time interception of `slDLSSGGetState` for capability/status and frame-presentation telemetry. Off by default; when off the genuine function pointer is preserved. |
 | **Force Auto to On** | Checked by default; forward an `Auto` request as `On` when FG probing is enabled. |
 | **Override FG Mode** | **On (After Success)** (default), **On (Always)**, or **Off**. The checkbox starts checked; FG probing itself is off by default. [Mode and history rules below](#fg-off-override). |
-| **Override FG multiplier** | Fixed **2X–6X** (generated count 1–5); the override takes precedence over the game's or stored count. Checkbox off and choice **2X** by default. Does not independently enable FG or change Dynamic mode. |
+| **Override FG multiplier** | Fixed **2X–6X** (generated count 1–5); the override takes precedence over the game's or stored count. Checkbox off and choice **2X** by default. Does not independently enable FG or change Dynamic mode. 5X/6X overrides require a verified Streamline 2.x interposer at least 2.11.1. Older or unverified versions disable those choices and normalize a selected higher multiplier to 4X without unchecking the override. |
 | **Override menu detection** | Force fullscreen-menu-detection flag **0x10**; the checkbox starts checked with **Off** selected (applies only with FG probing enabled). |
 | **Override FG resource retention** | Force flag **0x08**; the checkbox starts checked with **On** selected (applies only with FG probing enabled). Other flag bits are preserved. |
 | **Synthetic FG Inputs** | Optional acquisition-time D3D12 continuity feature; checked by default, inactive until Reflex and FG probing are both enabled. Requires an On mode override, which defaults to On (After Success). |
@@ -152,6 +152,8 @@ Hotkeys remain temporarily disabled and hidden. Their existing implementation is
 | **Detailed FG Log** | Compact or full SetOptions presentation in State changes mode; Raw debug is always detailed. GetState comparison excludes transient presentation counts. |
 | **FG status label** | Displays the last **successfully forwarded** FG mode, multiplier and menu flag; failed SetOptions calls and GetState calls do not change it. |
 | **Wrapped function inventory** | Click the Functions Wrapped button beside Status / API Requests to list distinct API identities successfully wrapped during this target session (including resolvers). Not a count of calls or individual patch sites. |
+
+Before interposer discovery, all multiplier choices are selectable; any requested 5X/6X override is provisionally forwarded as 4X. This is a software version gate, not a GPU capability check. Native game multipliers are unchanged.
 
 FG probing starts disabled; its preselected overrides apply only when the probe is enabled. Unknown future options structure versions pass through unchanged. Setter `result=0` indicates the forwarded API request was accepted, **not** that frames were actually generated.
 
@@ -200,8 +202,7 @@ are correlated with explicit frames when possible and frame token acquisition
 is process-wide. No automatic inference of HUD correctness, latency, GPU
 resource validity or generated output is made. Leave the checkbox unchecked
 to avoid diagnostic bookkeeping. See [state contract](docs/FgInputStatus.md).
-Controller, injected DLL and Remote must be matching builds. Version 1.4.0
-uses IPC 38 / Remote v11.
+Controller, injected DLL and Remote must be matching builds (development IPC 39 / Remote v12).
 
 ### Experimental DXGI Presentation probing
 

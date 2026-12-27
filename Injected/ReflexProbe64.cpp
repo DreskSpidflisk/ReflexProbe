@@ -88,6 +88,9 @@ using ReflexProbeProtocol::FgPolicyValues;
 using ReflexProbeProtocol::FgActiveMode;
 using ReflexProbeProtocol::FgSameValues;
 using ReflexProbeProtocol::ApplyFgPolicy;
+using ReflexProbeProtocol::FgMultiplierCompatibility;
+using ReflexProbeProtocol::ClassifyFgMultiplierVersion;
+using ReflexProbeProtocol::FgRequestsExtendedMultiplier;
 using ReflexProbeProtocol::FgReplayCommand;
 using ReflexProbeProtocol::FgOverrideOff;
 using ReflexProbeProtocol::FgOffAlways;
@@ -365,9 +368,11 @@ static_assert(UiAlphaTagForVersion(2, 14, 1) == 69);
 static_assert(UiAlphaTagForVersion(0, 0, 0) == 0);
 static_assert(UiAlphaTagForVersion(3, 0, 0) == 0);
 
-bool IsLegacyStreamlineInterposer(HMODULE interposer, uint32_t* diagnosticUiAlphaTag = nullptr)
+bool IsLegacyStreamlineInterposer(HMODULE interposer, uint32_t* diagnosticUiAlphaTag = nullptr,
+    FgMultiplierCompatibility* multiplierCompatibility = nullptr)
 {
     if (diagnosticUiAlphaTag) *diagnosticUiAlphaTag = 0;
+    if (multiplierCompatibility) *multiplierCompatibility = FgMultiplierCompatibility::Unverified;
     if (!interposer)
         return false;
 
@@ -376,7 +381,11 @@ bool IsLegacyStreamlineInterposer(HMODULE interposer, uint32_t* diagnosticUiAlph
     if (GetModulePath(interposer, path, _countof(path))) {
         VS_FIXEDFILEINFO fixed{};
         GetFileVersionString(path, version, _countof(version),
-            diagnosticUiAlphaTag ? &fixed : nullptr);
+            diagnosticUiAlphaTag || multiplierCompatibility ? &fixed : nullptr);
+        if (multiplierCompatibility && fixed.dwSignature == VS_FFI_SIGNATURE)
+            *multiplierCompatibility = ClassifyFgMultiplierVersion(
+                HIWORD(fixed.dwFileVersionMS), LOWORD(fixed.dwFileVersionMS),
+                HIWORD(fixed.dwFileVersionLS));
         if (diagnosticUiAlphaTag && fixed.dwSignature == VS_FFI_SIGNATURE)
             *diagnosticUiAlphaTag = UiAlphaTagForVersion(
                 HIWORD(fixed.dwFileVersionMS), LOWORD(fixed.dwFileVersionMS),
@@ -732,7 +741,10 @@ sl::Result ForwardFgOptions(PFun_slDLSSGSetOptions* real,
 {
     const FgPolicyValues requested{data.mode, data.generatedFrames, data.flags};
     const uint32_t version = data.optionsVersion;
-    const FgPolicyValues value = ApplyFgPolicy(version, requested, policy, history);
+    const auto compatibility = g_shared && FgRequestsExtendedMultiplier(policy)
+        ? static_cast<FgMultiplierCompatibility>(ReadAcquire(&g_shared->fgMultiplierCompatibility))
+        : FgMultiplierCompatibility::Extended;
+    const FgPolicyValues value = ApplyFgPolicy(version, requested, policy, history, compatibility);
     data.forwardedMode = value.mode;
     data.forwardedFlags = value.flags;
     data.forwardedGeneratedFrames = value.frames;
@@ -2105,6 +2117,14 @@ bool PatchLoadedStreamlineImports(bool& foundAny)
     // Streamline instances cannot leave us with stale module pointers.
     StreamlineScanContext context{};
     context.interposer = GetModuleHandleW(L"sl.interposer.dll");
+    // Worker-only cache; use the existing discovery loop, not a new scan or
+    // an API call. Reclassify if that loop observes a different interposer.
+    static HMODULE classifiedFgInterposer = nullptr;
+    if (IsFgProbingEnabled() && !context.interposer && classifiedFgInterposer) {
+        classifiedFgInterposer = nullptr;
+        InterlockedExchange(&g_shared->fgMultiplierCompatibility,
+            static_cast<LONG>(FgMultiplierCompatibility::Unverified));
+    }
     if (context.interposer && (IsReflexProbingEnabled() || IsFgProbingEnabled())) {
         context.modernResolver = reinterpret_cast<void*>(
             GetProcAddress(context.interposer, "slGetFeatureFunction"));
@@ -2117,9 +2137,23 @@ bool PatchLoadedStreamlineImports(bool& foundAny)
             (FgInputHooks::InputStatusEnabled() || IsFgInputTraceEnabled()) &&
             g_fgInputModernInterposer.load(std::memory_order_acquire) != context.interposer;
         uint32_t diagnosticUiAlphaTag = 0;
-        if (IsReflexProbingEnabled() || IsFgInputInterceptionEnabled())
+        const bool classifyMultiplier = IsFgProbingEnabled() &&
+            context.interposer != classifiedFgInterposer;
+        if (classifyMultiplier && classifiedFgInterposer)
+            InterlockedExchange(&g_shared->fgMultiplierCompatibility,
+                static_cast<LONG>(FgMultiplierCompatibility::Pending));
+        auto multiplierCompatibility = FgMultiplierCompatibility::Unverified;
+        if (IsReflexProbingEnabled() || IsFgInputInterceptionEnabled() || classifyMultiplier)
             context.legacy = IsLegacyStreamlineInterposer(context.interposer,
-                classifyAlpha ? &diagnosticUiAlphaTag : nullptr);
+                classifyAlpha ? &diagnosticUiAlphaTag : nullptr,
+                classifyMultiplier ? &multiplierCompatibility : nullptr);
+        if (classifyMultiplier) {
+            if (!context.modernResolver)
+                multiplierCompatibility = FgMultiplierCompatibility::Unverified;
+            classifiedFgInterposer = context.interposer;
+            InterlockedExchange(&g_shared->fgMultiplierCompatibility,
+                static_cast<LONG>(multiplierCompatibility));
+        }
         if (IsFgInputInterceptionEnabled() && !context.legacy && context.modernResolver) {
             if (classifyAlpha)
                 FgInputHooks::SetDiagnosticUiAlphaTag(diagnosticUiAlphaTag);
@@ -2294,9 +2328,22 @@ DWORD WINAPI WorkerThread(void*)
         // Bounded extra startup discovery; an unused export is not a reason
         // to keep scanning indefinitely. Existing resolver hooks remain active.
         const bool inputDiscoveryPending = IsFgInputInterceptionEnabled() && attempt < 300;
-        if ((fgPending || reflexPending || inputDiscoveryPending) &&
+        const bool setterResolvedBeforeScan = IsFgProbingEnabled() &&
+            (ReadAcquire(&g_shared->fgHookBits) & 1);
+        const bool multiplierPending = IsFgProbingEnabled() &&
+            ReadAcquire(&g_shared->fgMultiplierCompatibility) ==
+                static_cast<LONG>(FgMultiplierCompatibility::Pending);
+        if ((fgPending || reflexPending || inputDiscoveryPending || multiplierPending) &&
             !PatchLoadedStreamlineImports(foundStreamlineImport))
             return 1;
+        // An alternate/early resolver can resolve the setter without a
+        // discoverable named interposer. Once resolved and scanned, treat
+        // absent metadata as unverified rather than waiting forever.
+        if (multiplierPending && setterResolvedBeforeScan &&
+            ReadAcquire(&g_shared->fgMultiplierCompatibility) ==
+                static_cast<LONG>(FgMultiplierCompatibility::Pending))
+            InterlockedExchange(&g_shared->fgMultiplierCompatibility,
+                static_cast<LONG>(FgMultiplierCompatibility::Unverified));
         // Always perform Presentation discovery *after* Reflex/FG discovery.
         if (IsPresentationProbingEnabled() && !PatchLoadedPresentationImports())
             return 1;
@@ -2352,6 +2399,8 @@ DWORD WINAPI WorkerThread(void*)
 
         // Reuse the acquisition-time GetState requirement computed above.
         if (IsFgProbingEnabled() && !IsPresentationProbingEnabled() && !inputDiscoveryPending &&
+            ReadAcquire(&g_shared->fgMultiplierCompatibility) !=
+                static_cast<LONG>(FgMultiplierCompatibility::Pending) &&
             (InterlockedCompareExchange(&g_shared->fgHookBits, 0, 0) & requiredFgHooks) ==
                 requiredFgHooks &&
             (!IsReflexProbingEnabled() ||

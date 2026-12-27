@@ -22,7 +22,7 @@ Bytes Frame()
     Append(b, 165, 4); b.push_back(2); Append(b, 165, 4); Append(b, 0, 4); b.push_back(1);
     const char* texts[] = {"157.778", "Reflex: On \xe2\x86\x92 On + Boost", "FG", "Present", "Synthetic", "Wrapped"};
     for (auto t : texts) { const auto n = std::strlen(t); Append(b, static_cast<uint32_t>(n), 2); b.insert(b.end(), t, t+n); }
-    Append(b, 0x20000001u, 4); b.push_back(1); b.push_back(0); b.push_back(1);
+    Append(b, 0x20000001u, 4); b.push_back(1); b.push_back(0); b.push_back(6); b.push_back(1);
     const auto n = static_cast<uint32_t>(b.size()-12);
     for (size_t i = 0; i < 4; ++i) b[8+i] = static_cast<uint8_t>(n >> (8*i));
     return b;
@@ -93,6 +93,40 @@ void TestFgModeSnapshot()
     Require(Feed(stream, on, snapshot, updated) && updated &&
         view(F::FgOffMode).text == "On (After Success)" &&
         Rpr::CanEditSetting(snapshot, view(F::ForceAuto), true, false));
+
+    // Controller normalized a previously selected 6X to 4X; the snapshot
+    // retains all five visible items but marks the two high choices inactive.
+    auto high = on;
+    high[choiceOffset(F::Multiplier)] = 4;
+    high[choiceOffset(F::Multiplier) + 1] = 0;
+    Require(Feed(stream, high, snapshot, updated) && updated &&
+        view(F::Multiplier).text == "6X");
+    auto limited = high;
+    limited[choiceOffset(F::Multiplier)] = 2;
+    limited[limited.size() - 2] = 4;
+    Require(Feed(stream, limited, snapshot, updated) && updated &&
+        snapshot.fgMultiplierMax == 4 && view(F::Multiplier).text == "4X");
+    const auto restricted = Rpr::ChoicesFor(snapshot, F::Multiplier);
+    Require(restricted.size() == 5 && restricted[2].enabled &&
+        !restricted[3].enabled && !restricted[4].enabled);
+    limited.back() = static_cast<uint8_t>(Wire::Access::ReadOnly);
+    Require(Feed(stream, limited, snapshot, updated) && updated &&
+        !Rpr::CanEditSetting(snapshot, view(F::Multiplier), true, false));
+    auto inconsistent = limited;
+    inconsistent[choiceOffset(F::Multiplier)] = 4;
+    Require(!Feed(stream, inconsistent, snapshot, updated));
+    stream.Reset();
+    auto invalidMax = limited;
+    invalidMax[invalidMax.size() - 2] = 5;
+    Require(!Feed(stream, invalidMax, snapshot, updated));
+    stream.Reset();
+    // The next target/idle snapshot restores all five options without
+    // restoring the previous 6X selection.
+    limited[limited.size() - 2] = 6;
+    limited[Wire::kHeaderBytes] = 0;
+    Require(Feed(stream, limited, snapshot, updated) && updated &&
+        view(F::Multiplier).text == "4X" &&
+        Rpr::ChoicesFor(snapshot, F::Multiplier).back().enabled);
 
     // Every fixed-choice index is exercised on the wire, including the
     // no-selection sentinel and the first out-of-range index.
@@ -193,7 +227,7 @@ int main()
     Require(v.fpsAvailability == Rpr::Availability::Unavailable && v.wrappedFunctionBits == 0x20000001u && v.forceApplyReflexAvailable && !v.forceApplyFgAvailable);
     Bytes pair = frame; pair.insert(pair.end(), frame.begin(), frame.end());
     Require(Feed(s, pair, v, updated) && updated && !s.Pending());
-    for (size_t index : {size_t(0), size_t(4), size_t(6), size_t(9), size_t(12), size_t(13 + ReflexProbeUi::CheckCount + 1), frame.size()-8, frame.size()-3, frame.size()-2}) {
+    for (size_t index : {size_t(0), size_t(4), size_t(6), size_t(9), size_t(12), size_t(13 + ReflexProbeUi::CheckCount + 1), frame.size()-9, frame.size()-4, frame.size()-3, frame.size()-2}) {
         auto bad = frame; bad[index] = 255; s.Reset(); Require(!Feed(s, bad, v, updated));
     }
     auto v1 = frame; v1[4] = 1; s.Reset(); Require(!Feed(s, v1, v, updated));
@@ -202,15 +236,15 @@ int main()
     auto v4 = frame; v4[4] = 4; s.Reset(); Require(!Feed(s, v4, v, updated));
     auto v5 = frame; v5[4] = 5; s.Reset(); Require(!Feed(s, v5, v, updated));
     auto v6 = frame; v6[4] = 6; s.Reset(); Require(!Feed(s, v6, v, updated));
-    for (uint8_t old : {uint8_t(7), uint8_t(8), uint8_t(9)}) {
+    for (uint8_t old : {uint8_t(7), uint8_t(8), uint8_t(9), uint8_t(10), uint8_t(11)}) {
         auto incompatible = frame; incompatible[4] = old; s.Reset();
         Require(!Feed(s, incompatible, v, updated));
     }
-    auto fgOnly = frame; fgOnly[fgOnly.size()-3] = 0; fgOnly[fgOnly.size()-2] = 1; s.Reset();
+    auto fgOnly = frame; fgOnly[fgOnly.size()-4] = 0; fgOnly[fgOnly.size()-3] = 1; s.Reset();
     Require(Feed(s, fgOnly, v, updated) && updated && !v.forceApplyReflexAvailable && v.forceApplyFgAvailable);
-    auto both = fgOnly; both[both.size()-3] = 1; s.Reset();
+    auto both = fgOnly; both[both.size()-4] = 1; s.Reset();
     Require(Feed(s, both, v, updated) && updated && v.forceApplyReflexAvailable && v.forceApplyFgAvailable);
-    auto unavailable = fgOnly; unavailable[unavailable.size()-2] = 0; s.Reset();
+    auto unavailable = fgOnly; unavailable[unavailable.size()-3] = 0; s.Reset();
     Require(Feed(s, unavailable, v, updated) && updated && !v.forceApplyReflexAvailable && !v.forceApplyFgAvailable);
     auto rw = frame; rw.back() = 2; s.Reset();
     Require(Feed(s, rw, v, updated) && updated && v.access == ReflexProbeRemoteProtocol::Access::ReadWrite);
