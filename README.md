@@ -66,7 +66,7 @@ and opt-in live log delivery. The native client's Log tab subscribes to
 new text and retains bounded local history across connections; Clear,
 zoom, Word Wrap and Follow affect only the client. The maintainer reported that the corrected Windows graphical view remained
 responsive during sustained Raw Debug, including while reading older text.
-The v1.4.0 release uses Remote protocol v11 and Controller/DLL IPC 38; this development branch uses v13 / IPC 40.
+Version 1.4.0 uses Remote protocol v13 and Controller/DLL IPC 40.
 Update the Controller, injected DLL and Remote together; v1.3.0
 (Remote v6 / IPC 33) and older builds are incompatible.
 
@@ -206,7 +206,7 @@ are correlated with explicit frames when possible and frame token acquisition
 is process-wide. No automatic inference of HUD correctness, latency, GPU
 resource validity or generated output is made. Leave the checkbox unchecked
 to avoid diagnostic bookkeeping. See [state contract](docs/FgInputStatus.md).
-Controller, injected DLL and Remote must be matching builds (development IPC 40 / Remote v13).
+Controller, injected DLL and Remote must be matching builds (IPC 40 / Remote v13).
 
 ### Experimental DXGI Presentation probing
 
