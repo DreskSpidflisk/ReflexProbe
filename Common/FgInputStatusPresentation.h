@@ -162,7 +162,7 @@ private:
             const auto& viewport = report.viewports[i];
             const auto title = "Viewport " + std::to_string(viewport.id);
             // A legacy-only viewport may still have token-associated constants.
-            // Compact mode avoids duplicating its eight unknown frame-tag rows.
+            // Compact mode avoids duplicating its unknown frame-tag rows.
             const bool showFrame = viewport.frameTagsSeen || !viewport.legacyTagsSeen ||
                 (detailed_ && viewport.frameKnown);
             const char* frameTitle = viewport.frameTagsSeen ? "Frame tags" : "Frame tags (not observed)";

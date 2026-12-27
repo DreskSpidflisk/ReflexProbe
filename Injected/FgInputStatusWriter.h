@@ -115,9 +115,9 @@ inline void Tags(SharedState* shared, const FgInputData& d, uint32_t uncertain,
     (frameBased ? v->frameTagsSeen : v->legacyTagsSeen) = 1;
     if (uncertain) raw.observationGap = 1;
     const uint64_t now = GetTickCount64();
-    for (size_t i = 0; i < Model::kResourceCount; ++i) {
+    for (size_t i = 0, remaining = touched; remaining; ++i, remaining >>= 1) {
+        if (!(remaining & 1u)) continue;
         const auto bit = 1u << i;
-        if (!(touched & bit)) continue;
         auto value = Model::State::Unknown;
         auto lifetime = Model::Lifetime::Unknown;
         const bool nonNull = (d.nonNullMask & bit) != 0;

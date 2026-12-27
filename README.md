@@ -66,7 +66,7 @@ and opt-in live log delivery. The native client's Log tab subscribes to
 new text and retains bounded local history across connections; Clear,
 zoom, Word Wrap and Follow affect only the client. The maintainer reported that the corrected Windows graphical view remained
 responsive during sustained Raw Debug, including while reading older text.
-The v1.4.0 release uses Remote protocol v11 and Controller/DLL IPC 38; this development branch uses v12 / IPC 39.
+The v1.4.0 release uses Remote protocol v11 and Controller/DLL IPC 38; this development branch uses v13 / IPC 40.
 Update the Controller, injected DLL and Remote together; v1.3.0
 (Remote v6 / IPC 33) and older builds are incompatible.
 
@@ -177,7 +177,9 @@ Select FG Input Status before Launch or Watch, independently of Synthetic FG
 and Trace FG Inputs. It works in Bootstrap Only. Open **FG Inputs** beside
 **Status / API Requests** in the Controller, or beside **Configuration** and
 **Log** in Remote. The compact table shows each observed viewport, common
-constants and resource rows with Game and Effective columns. Legacy tags
+constants and 15 resource rows (including seven Ray Reconstruction inputs)
+with Game and Effective columns. Unobserved inputs remain Unknown; scroll
+to see every row. Legacy tags
 are displayed separately from frame-correlated tags. Check **Detailed FG
 Inputs** above the table for process-wide frame token acquisition, FG
 SetOptions association and declared resource lifetimes. This is a local
@@ -202,7 +204,7 @@ are correlated with explicit frames when possible and frame token acquisition
 is process-wide. No automatic inference of HUD correctness, latency, GPU
 resource validity or generated output is made. Leave the checkbox unchecked
 to avoid diagnostic bookkeeping. See [state contract](docs/FgInputStatus.md).
-Controller, injected DLL and Remote must be matching builds (development IPC 39 / Remote v12).
+Controller, injected DLL and Remote must be matching builds (development IPC 40 / Remote v13).
 
 ### Experimental DXGI Presentation probing
 

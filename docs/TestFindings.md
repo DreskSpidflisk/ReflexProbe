@@ -284,6 +284,14 @@ live override took effect on a native call (5X to 4X, result 0; overlay
 need for a manual FG setter in the tested scene. See
 [branch validation](#fg-force-apply-branch-validation-december-26-2026).
 
+**December 27 — Ray Reconstruction (.114, IPC 39):** The same build and
+Streamline 2.14.1.0 validated Synthetic FG with RR off, but stayed Waiting
+or became Incompatible with RR on. Native active frame-tag sequences
+expanded from 8 to 20 entries, including documented IDs 7, 8, 14, 40, 42,
+58 and 68; additional RR tags also appeared in menu/Off sequences. RR
+alone was toggled to restore continuity. The diagnostic inventory now
+includes those IDs; the Synthetic recognition/intervention logic is unchanged.
+
 ### Death Stranding 2 (Steam / D3D12 / Decima)
 
 **December 23, 2026 — Reflex Force Apply (IPC 34):** The true main menu accepted a replay of the game's original Streamline request (4166 us, On + Boost). Changing the override from 6338 to 5833 us and pressing Force Apply changed the observed FPS from about 158 to 172; the explicit setter returned result 0. Removing the override and replaying restored 4166 us. See [cross-title Force Apply validation](#reflex-force-apply-validation-december-2324-2026) and [focus observations](#automatic-below-refresh-behavior).

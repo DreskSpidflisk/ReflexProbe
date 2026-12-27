@@ -151,6 +151,55 @@ void TestFgModeSnapshot()
     }
 }
 
+void TestDiagnosticTagProjection()
+{
+    namespace Model = ReflexProbeFgInputStatus;
+    using Model::DiagnosticExtraTagBit;
+    using Model::Lifetime;
+    constexpr uint32_t ids[] = {7, 8, 14, 40, 42, 58, 68};
+    for (size_t i = 0; i < 7; ++i)
+        Require(DiagnosticExtraTagBit(ids[i], 69) == (1u << (8 + i)));
+    Require(DiagnosticExtraTagBit(68, 68) == 0x80 &&
+        DiagnosticExtraTagBit(69, 69) == 0x80 &&
+        !DiagnosticExtraTagBit(68) && !DiagnosticExtraTagBit(69) &&
+        !DiagnosticExtraTagBit(69, 68) && !DiagnosticExtraTagBit(999, 69));
+    struct Masks {
+        uint32_t tagMask = 0, nonNullMask = 0, nullMask = 0;
+        uint32_t nowMask = 0, evaluateMask = 0, presentMask = 0, uninspected = 0;
+    };
+    // Modern: depth plus raw 69 (UI alpha), RR 68, and duplicate albedo.
+    const Masks original{0x81, 0x81, 0, 0, 0, 0x81, 4};
+    auto projected = original;
+    Model::DiagnosticTagProjection projection{};
+    projection.originalCount = 1;
+    projection.Record(DiagnosticExtraTagBit(69, 69), true, Lifetime::UntilPresent);
+    projection.Record(DiagnosticExtraTagBit(68, 69), true, Lifetime::UntilEvaluate);
+    projection.Record(DiagnosticExtraTagBit(7, 69), true, Lifetime::OnlyNow);
+    projection.Record(DiagnosticExtraTagBit(7, 69), false, Lifetime::UntilPresent);
+    projection.Apply(projected);
+    Require(projected.tagMask == 0x4181 && projected.nonNullMask == 0x4181 &&
+        projected.nullMask == 0x100 && projected.nowMask == 0x100 &&
+        projected.evaluateMask == 0x4000 && projected.presentMask == 0x181 &&
+        projected.uninspected == 1);
+    Require(original.tagMask == 0x81 && original.uninspected == 4);
+    // Older SDK: 68 is UI alpha, 69 remains uninspected.
+    projected = original;
+    Model::DiagnosticTagProjection old{};
+    old.originalCount = 1;
+    old.Record(DiagnosticExtraTagBit(68, 68), false, Lifetime::OnlyNow);
+    old.Apply(projected);
+    Require(projected.tagMask == 0x81 && projected.nonNullMask == 1 &&
+        projected.nullMask == 0x80 && projected.nowMask == 0x80 &&
+        projected.presentMask == 1 && projected.uninspected == 4);
+    // Unknown version: never infer either meaning from an ambiguous ID.
+    projected = original;
+    Model::DiagnosticTagProjection unknown{};
+    unknown.originalCount = 1;
+    unknown.Apply(projected);
+    Require(projected.tagMask == 1 && projected.nonNullMask == 1 &&
+        projected.presentMask == 1 && projected.uninspected == 5);
+}
+
 void TestFgPresentation()
 {
     namespace Model = ReflexProbeFgInputStatus;
@@ -181,21 +230,23 @@ void TestFgPresentation()
     viewport.frameTags[0].game = {Model::State::ExplicitNull, Model::Lifetime::UntilPresent, 0};
     viewport.frameTags[0].effective = {Model::State::Synthetic, Model::Lifetime::UntilPresent, 0};
     Require(view.SetReport(report) && view.Summary().empty());
-    Require(view.Rows().size() == 19 && view.Rows()[0].section);
+    Require(view.Rows().size() == 33 && view.Rows()[0].section);
     Require(view.Rows()[0].cells[0] == "Viewport 7 - Frame tags");
     Require(view.Rows()[1].cells[0] == "Common constants");
     Require(view.Rows()[2].cells[1] == "No pointer" && view.Rows()[2].cells[2] == "Synthetic");
     Require(view.Rows()[3].cells[1] == "Unknown");
-    Require(view.Rows()[10].cells[0] == "Viewport 7 - Legacy tags (latest)");
+    Require(view.Rows()[17].cells[0] == "Viewport 7 - Legacy tags (latest)");
+    Require(view.Rows()[16].cells[0] == "Responsivity mask" &&
+        view.Rows()[16].cells[1] == "Unknown" && view.Rows()[32].cells[0] == "Responsivity mask");
     Require(!view.SetReport(report));
     Require(view.SetDetailed(true) && view.ColumnCount() == 5);
     Require(std::string(view.ColumnName(2)) == "Game lifetime");
     checkWidths();
-    Require(view.Rows().size() == 22 && view.Rows()[2].cells[0] == "Viewport 7");
+    Require(view.Rows().size() == 36 && view.Rows()[2].cells[0] == "Viewport 7");
     Require(view.Rows()[2].cells[1] == "FG options seen");
     Require(view.Rows()[5].cells[1] == "No pointer" && view.Rows()[5].cells[3] == "Synthetic");
     Require(view.Rows()[5].cells[2] == "Until present" && view.Rows()[5].cells[4] == "Until present");
-    Require(view.Rows()[13].cells[0] == "Legacy tags (latest)");
+    Require(view.Rows()[20].cells[0] == "Legacy tags (latest)");
     Require(!view.SetDetailed(true) && !view.SetReport(report));
     viewport.frameTags[0].effective.stale = 1;
     Require(view.SetReport(report) && view.Rows()[5].cells[3] == "Synthetic (stale)");
@@ -203,7 +254,7 @@ void TestFgPresentation()
     report.observationGap = report.viewportOverflow = 1;
     Require(view.SetReport(report) && view.Summary() == "Observation gap | Viewport limit reached");
     viewport.frameTagsSeen = 0;
-    Require(view.SetReport(report) && view.Rows().size() == 10);
+    Require(view.SetReport(report) && view.Rows().size() == 17);
     Require(view.Rows()[0].cells[0] == "Viewport 7 - Legacy tags (latest)");
     Require(view.SetMessage("Disconnected") && view.Rows().empty());
     Require(view.SetDetailed(true) && view.Summary() == "Disconnected" && view.Rows().empty());
@@ -213,6 +264,7 @@ void TestFgPresentation()
 
 int main()
 {
+    TestDiagnosticTagProjection();
     TestFgPresentation();
     TestFgModeSnapshot();
     const auto frame = Frame(); Rpr::Stream s; Rpr::Snapshot v; bool updated = false;
@@ -309,10 +361,16 @@ int main()
     Require(Fg::NewerFrame(0, UINT32_MAX) && !Fg::NewerFrame(99, 100));
     vp.frameTags[0] = {{Fg::State::ExplicitNull, Fg::Lifetime::UntilPresent, 100},
                        {Fg::State::Synthetic, Fg::Lifetime::UntilPresent, 100}};
+    static_assert(kFgStatusViewportBytes == 67 && kFgStatusMaxPayload == 541);
+    vp.legacyTagsSeen = 1;
+    Fg::Assign(vp.frameTags[14], Fg::State::Game, Fg::Lifetime::OnlyNow, false, 100);
+    Fg::Assign(vp.legacyTags[8], Fg::State::ExplicitNull, Fg::Lifetime::UntilEvaluate, false, 100);
     FgStatusFrame statusFrame{}, unchanged{};
     Require(EncodeFgStatus(Fg::Project(raw, 101), statusFrame));
     vp.frame = 100;
     vp.frameTags[0].game.tick = vp.frameTags[0].effective.tick = 200;
+    vp.frameTags[14].game.tick = vp.frameTags[14].effective.tick = 200;
+    vp.legacyTags[8].game.tick = vp.legacyTags[8].effective.tick = 200;
     Require(EncodeFgStatus(Fg::Project(raw, 201), unchanged) &&
         statusFrame.size == unchanged.size && statusFrame.bytes == unchanged.bytes);
     Fg::Report status{};
@@ -320,7 +378,19 @@ int main()
         status.count == 1 && status.viewports[0].id == 7 &&
         status.viewports[0].frameTags[0].game.state == Fg::State::ExplicitNull &&
         status.viewports[0].frameTags[0].effective.state == Fg::State::Synthetic &&
-        status.viewports[0].legacyTags[0].effective.state == Fg::State::Unknown);
+        status.viewports[0].legacyTags[0].effective.state == Fg::State::Unknown &&
+        status.viewports[0].frameTags[14].game.state == Fg::State::Game &&
+        status.viewports[0].frameTags[14].effective.lifetime == Fg::Lifetime::OnlyNow &&
+        status.viewports[0].legacyTags[8].game.state == Fg::State::ExplicitNull &&
+        status.viewports[0].legacyTags[8].effective.lifetime == Fg::Lifetime::UntilEvaluate);
+    auto invalid = status;
+    invalid.viewports[0].frameTags[14].game.state = Fg::State::TagOnly;
+    FgStatusFrame rejected{};
+    Require(!EncodeFgStatus(invalid, rejected));
+    // Reject the same invalid high-index value on the incoming wire.
+    auto invalidWire = statusFrame;
+    invalidWire.bytes[kHeaderBytes + kFgStatusPrefix + 7 + 2 * 14] = 4;
+    Require(!DecodeFgStatus(invalidWire.bytes.data(), invalidWire.size, status));
     Require(EncodeFgStatus(Fg::Project(raw, 1200), unchanged) &&
         DecodeFgStatus(unchanged.bytes.data(), unchanged.size, status) &&
         status.viewports[0].frameTags[0].effective.stale);

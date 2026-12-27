@@ -11,9 +11,12 @@ Only, are independent of this option.
 
 The existing recognized tag IDs are depth (0), motion vectors (1), HUD-less
 color (2), UI color/alpha (23), linear depth (49), high-resolution depth (48),
-backbuffer (53), and version-dependent UI alpha. This is the existing
-observed input inventory, including alternate depth buffers, not a list of
-all Streamline buffer types. Common constants and frame-token acquisition
+backbuffer (53), and version-dependent UI alpha. Seven additional observed
+Ray Reconstruction inputs are albedo (7), specular albedo (8), normal /
+roughness (14), color before transparency (40), specular hit distance (42),
+screen-space subsurface scattering guide (58), and version-dependent
+responsivity mask (68 in 2.12–2.14). The 15 rows are an observed inventory,
+not a list of all Streamline buffer types. Common constants and frame-token acquisition
 are tracked as separate API observations.
 
 The public SDK header identifies UI alpha as 68 in
@@ -24,7 +27,7 @@ through the verified 2.14.1 generation; 68 is the responsivity mask in the
 newer SDK. See [Streamline issue 113](https://github.com/NVIDIA-RTX/Streamline/issues/113).
 The discovery worker caches the diagnostic interpretation from the loaded
 interposer's file version using its existing version read: 2.11.1 maps 68;
-2.12–2.14 map 69; other or unverified versions leave UI alpha unknown.
+2.12–2.14 map 69; other or unverified versions leave UI alpha and responsivity mask unknown.
 Early hooks remain conservative until classification. This is a runtime
 version inference, not proof of the application's compile-time SDK. Trace
 details retain raw numerical IDs; the trace and status masks use the
@@ -87,9 +90,9 @@ not aliased to another viewport. No heap allocation, GPU query or disk I/O
 is introduced by the collector. The Controller attempts bounded coherent
 reads only on demand; a busy writer defers the report until another poll.
 
-The shared-memory layout is IPC 33 (event record remains 504 bytes).
-Remote v6 adds the status setting and independent subscription/report.
-At most 329 wire bytes per report, one current report per poll per subscriber,
+The status extension uses IPC 40 / Remote v13 (event record remains 504 bytes).
+The existing subscription/report now contains 15 resource pairs per tag path.
+At most 553 wire bytes per report, one current report per poll per subscriber,
 no frame counter in the semantic delta key, no per-frame network logging.
 Remote compiled-out and Synthetic FG compiled-out remain supported build
 variants. No source-only branch claims performance or runtime validation.
@@ -179,7 +182,8 @@ Status / API Requests EDIT. The Remote client uses a third FLTK tab and table.
 Both display the same shared presentation model in
 `Common/FgInputStatusPresentation.h`. The default compact view shows a
 section for each viewport and observed tag path, common constants and all
-eight recognized resource rows with Game and Effective columns. Check
+15 recognized resource rows with Game and Effective columns, even when
+Unknown. Both tables scroll vertically. Check
 **Detailed FG Inputs** to additionally show process-wide frame token
 acquisition, per-viewport FG SetOptions association, and both declared
 resource-lifetime columns. The shared model retains the full report so

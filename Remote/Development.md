@@ -1,6 +1,13 @@
 # ReflexProbe Remote — engineering checkpoint
 
-**Development checkpoint: v12 multiplier eligibility (December 27, 2026)**
+**Development checkpoint: v13 RR input status (December 27, 2026)**
+
+IPC 40 / Remote v13 extend the existing scalar report to 15 resource types.
+Both tables use the shared row model and existing vertical scrolling.
+The snapshot, subscriptions and authorization are unchanged. Rebuild all
+three binaries together.
+
+**Previous checkpoint: v12 multiplier eligibility (December 27, 2026)**
 
 IPC 39 and Remote v12 add the Controller’s multiplier ceiling. FLTK disables
 5X/6X items when the ceiling is 4X; the Controller normalizes the selection

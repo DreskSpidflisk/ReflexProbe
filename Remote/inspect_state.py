@@ -8,7 +8,7 @@ import sys
 import time
 
 PORT = 52191
-VERSION = 12
+VERSION = 13
 HEADER = struct.Struct('<4sHHI')
 MAX_PAYLOAD = 4096
 HEARTBEAT_SECONDS = 20
@@ -17,8 +17,10 @@ FG_STATUS_SUBSCRIBE, FG_STATUS = 8, 9
 FG_RESOURCES = (
     "Depth", "Motion vectors", "HUD-less color", "UI color and alpha",
     "Linear depth", "High-resolution depth", "Backbuffer tag", "UI alpha",
+    "Albedo", "Specular albedo", "Normal / roughness", "Color before transparency",
+    "Specular hit distance", "Subsurface scattering guide", "Responsivity mask",
 )
-FG_PREFIX, FG_VIEWPORT_BYTES, FG_MAX_VIEWPORTS = 5, 39, 8
+FG_PREFIX, FG_VIEWPORT_BYTES, FG_MAX_VIEWPORTS = 5, 7 + 4 * len(FG_RESOURCES), 8
 CHECKS = (
     'reflexProbing', 'overrideEnable', 'forceBoost', 'countReflexSleep',
     'fgProbing', 'fgForceAutoOn', 'fgMultiplierOverride', 'fgOverrideOff',
@@ -331,7 +333,9 @@ def self_test():
     # legacy set. A backbuffer tag alone is not proof of missing final color.
     status = (bytes([2, 0, 1, 1, 1]) + struct.pack('<IB', 7, 15) +
               bytes([1, 1, 2 | 24, 3 | 24, 1 | 24, 1 | 24]) +
-              bytes(8) + bytes([4, 4]) + bytes(2) + bytes(16))
+              bytes(8) + bytes([4, 4]) + bytes(2) +
+              bytes(12) + bytes([1 | 8, 1 | 8]) +
+              bytes(16) + bytes([2 | 16, 2 | 16]) + bytes(12))
     observed = decode_fg_status(status)
     viewport = observed['fgInputStatus']['viewports'][0]
     assert viewport['viewport'] == 7
@@ -339,6 +343,8 @@ def self_test():
     assert viewport['frameTags']['Depth']['effective']['state'] == 'synthetic'
     assert viewport['frameTags']['Backbuffer tag']['effective']['state'] == 'backbuffer tag only'
     assert viewport['legacyTags']['Depth']['effective']['state'] == 'unknown'
+    assert viewport['frameTags']['Responsivity mask']['game']['state'] == 'game'
+    assert viewport['legacyTags']['Albedo']['effective']['state'] == 'no native pointer'
     packet = encode_frame(FG_STATUS, status)
     assert read_frame(Fragmented(packet), True, False, True) == (FG_STATUS, observed)
     for data in (status[:-1], status + b'\0', bytes([3]) + status[1:],

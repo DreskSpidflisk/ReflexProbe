@@ -3,7 +3,7 @@
 ReflexProbe Remote (RPR) is the optional native companion to the Windows
 ReflexProbe controller. It implements observation and authorized configuration
 control using an independent Remote protocol. Release v1.2.0 uses v4;
-v1.3.0 uses v6 / IPC 33; v1.4.0 uses v11 / IPC 38. This development branch uses v12 / IPC 39.
+v1.3.0 uses v6 / IPC 33; v1.4.0 uses v11 / IPC 38. This development branch uses v13 / IPC 40.
 Update the Controller, injected DLL and Remote together.
 
 The Windows controller and native Linux FLTK client have been built and
@@ -45,7 +45,7 @@ exchange a periodic heartbeat. Live log transport is available to an
 explicitly subscribing client; open the Log tab to opt in. FG Inputs has a
 separate subscription activated when its tab is first opened. Cryptographic
 authentication, encryption and automatic reconnection remain unimplemented. See [development architecture and validation](Development.md)
-and [binary protocol v12](Protocol.md).
+and [binary protocol v13](Protocol.md).
 
 Override FG Mode mirrors the Controller's On (After Success), On (Always)
 and Off choices. With effective Synthetic FG, Off is removed and the
@@ -359,7 +359,7 @@ no settings file, registry persistence or service is introduced.
 
 If the controller reports Winsock error 10049, verify that the configured
 bind address belongs to the Windows machine, not to the client.
-Remote protocol versions 1 through 11 are incompatible with this development branch (v12); use matching builds.
+Remote protocol versions 1 through 12 are incompatible with this development branch (v13); use matching builds.
 
 ### Protocol inspection
 
@@ -505,7 +505,9 @@ again. Both access levels can observe it. To collect game-side observations,
 select FG Input Status in Configuration before acquisition. This is independent
 of Synthetic FG and capture mode.
 
-The default compact table has Input, Game and Effective columns. Check
+The default compact table has Input, Game and Effective columns, with all
+15 resource rows (including seven RR inputs) for each displayed tag path.
+Unobserved rows remain Unknown; scroll vertically as needed. Check
 **Detailed FG Inputs** to additionally display the declared lifetimes,
 process-wide frame token and FG SetOptions association. This local view
 preference is independent of the Controller, other clients, capture mode,

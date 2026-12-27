@@ -340,66 +340,23 @@ void InspectTagDetails(ReflexProbeProtocol::FgInputData& d,
     }
 }
 
-// Only the ambiguous IDs need a second, scalar interpretation. Keep
-// original observer masks intact; a trace/status projection is made only
-// when the submission actually contains a recognized alpha candidate.
-struct UiAlphaProjection {
-    enum : uint32_t { NonNull = 1, Null = 2, Now = 4, Evaluate = 8, Present = 16 };
-    uint32_t originalCount = 0, resolvedCount = 0, flags = 0;
+// Keep original observer masks intact. Resolve UI alpha and RR inputs
+// only for the separate trace/status projection.
+namespace Diagnostic = ReflexProbeFgInputStatus;
+using DiagnosticTagProjection = Diagnostic::DiagnosticTagProjection;
 
-    void Record(const sl::ResourceTag& tag)
-    {
-        ++resolvedCount;
-        flags |= tag.resource && tag.resource->native ? NonNull : Null;
-        switch (tag.lifecycle) {
-        case sl::ResourceLifecycle::eOnlyValidNow: flags |= Now; break;
-        case sl::ResourceLifecycle::eValidUntilEvaluate: flags |= Evaluate; break;
-        case sl::ResourceLifecycle::eValidUntilPresent: flags |= Present; break;
-        default: break;
-        }
-    }
-
-    constexpr void Apply(ReflexProbeProtocol::FgInputData& d) const
-    {
-        constexpr uint32_t bit = 0x80;
-        d.tagMask = (d.tagMask & ~bit) | (resolvedCount ? bit : 0);
-        d.nonNullMask = (d.nonNullMask & ~bit) | ((flags & NonNull) ? bit : 0);
-        d.nullMask = (d.nullMask & ~bit) | ((flags & Null) ? bit : 0);
-        d.nowMask = (d.nowMask & ~bit) | ((flags & Now) ? bit : 0);
-        d.evaluateMask = (d.evaluateMask & ~bit) | ((flags & Evaluate) ? bit : 0);
-        d.presentMask = (d.presentMask & ~bit) | ((flags & Present) ? bit : 0);
-        d.uninspected = d.uninspected + originalCount - resolvedCount;
-    }
-};
-
-constexpr bool ValidUiAlphaProjection()
+Diagnostic::Lifetime DiagnosticLifetime(sl::ResourceLifecycle lifecycle)
 {
-    // Old runtime: recognize ID 68 without changing the stable depth bit.
-    ReflexProbeProtocol::FgInputData legacy{};
-    legacy.tagMask = legacy.nonNullMask = legacy.presentMask = 1;
-    legacy.uninspected = 1;
-    UiAlphaProjection{0, 1, UiAlphaProjection::NonNull | UiAlphaProjection::Present}.Apply(legacy);
-    if (legacy.tagMask != 0x81 || legacy.nonNullMask != 0x81 ||
-        legacy.presentMask != 0x81 || legacy.uninspected != 0) return false;
-    // Unknown/colliding raw ID 69: remove its earlier observer evidence.
-    ReflexProbeProtocol::FgInputData unknown{};
-    unknown.tagMask = unknown.nullMask = unknown.nowMask = 0x80;
-    UiAlphaProjection{1, 0, 0}.Apply(unknown);
-    if (unknown.tagMask || unknown.nullMask || unknown.nowMask ||
-        unknown.uninspected != 1) return false;
-    // Both raw IDs present: keep only the version-selected sample.
-    ReflexProbeProtocol::FgInputData mixed{};
-    mixed.tagMask = mixed.nonNullMask = mixed.presentMask = 0x80;
-    mixed.uninspected = 1;
-    UiAlphaProjection{1, 1, UiAlphaProjection::Null | UiAlphaProjection::Now}.Apply(mixed);
-    return mixed.tagMask == 0x80 && mixed.nullMask == 0x80 &&
-        mixed.nowMask == 0x80 && !mixed.nonNullMask && !mixed.presentMask &&
-        mixed.uninspected == 1;
+    switch (lifecycle) {
+    case sl::ResourceLifecycle::eOnlyValidNow: return Diagnostic::Lifetime::OnlyNow;
+    case sl::ResourceLifecycle::eValidUntilEvaluate: return Diagnostic::Lifetime::UntilEvaluate;
+    case sl::ResourceLifecycle::eValidUntilPresent: return Diagnostic::Lifetime::UntilPresent;
+    default: return Diagnostic::Lifetime::Unknown;
+    }
 }
-static_assert(ValidUiAlphaProjection(), "UI-alpha projection must preserve unrelated tag evidence");
 
 void InspectFgTags(ReflexProbeProtocol::FgInputData& d, const sl::ResourceTag* tags,
-                   uint32_t count, uint32_t* uncertain, UiAlphaProjection& alpha,
+                   uint32_t count, uint32_t* uncertain, DiagnosticTagProjection& projection,
                    bool details = true)
 {
     d.count = count;
@@ -412,6 +369,7 @@ void InspectFgTags(ReflexProbeProtocol::FgInputData& d, const sl::ResourceTag* t
     constexpr uint32_t maxTags = 256;
     const uint32_t limit = count < maxTags ? count : maxTags;
     if (uncertain && count > limit) *uncertain = ReflexProbeFgInputStatus::kResourceMask;
+    const bool diagnostics = g_statusEnabled || IsFgInputTraceEnabled();
     for (uint32_t i = 0; i < limit; ++i) {
         const auto& tag = tags[i];
         // Stop at unknown array version; never walk an unknown stride.
@@ -421,20 +379,25 @@ void InspectFgTags(ReflexProbeProtocol::FgInputData& d, const sl::ResourceTag* t
             break;
         }
         const uint32_t bit = FgTagBit(tag.type);
-        const bool alphaCandidate = tag.type == 68 || tag.type == 69;
-        // No version load or additional descriptor inspection for ordinary IDs.
-        const bool diagnosticAlpha = alphaCandidate &&
-            (g_statusEnabled || IsFgInputTraceEnabled()) &&
-            tag.type == g_diagnosticUiAlphaTag.load(std::memory_order_relaxed);
-        if (!bit && !diagnosticAlpha) continue;
+        // No version read for ordinary IDs. The extra classification is
+        // disabled on the Synthetic-only path.
+        uint32_t diagnosticBit = 0;
+        if (diagnostics && (!bit || bit == Diagnostic::kUiAlphaBit)) {
+            const bool ambiguous = tag.type == 68 || tag.type == 69;
+            diagnosticBit = Diagnostic::DiagnosticExtraTagBit(tag.type, ambiguous ?
+                g_diagnosticUiAlphaTag.load(std::memory_order_relaxed) : 0);
+        }
+        if (!bit && !diagnosticBit) continue;
         if (tag.resource && (tag.resource->structVersion != sl::kStructVersion1 ||
              tag.resource->structType != sl::Resource::s_structType)) {
-            if (uncertain) *uncertain |= (bit & ~0x80u) | (diagnosticAlpha ? 0x80u : 0);
+            if (uncertain) *uncertain |= (bit & ~Diagnostic::kUiAlphaBit) | diagnosticBit;
             continue;
         }
-        if (diagnosticAlpha) alpha.Record(tag);
+        if (diagnosticBit)
+            projection.Record(diagnosticBit, tag.resource && tag.resource->native,
+                DiagnosticLifetime(tag.lifecycle));
         if (!bit) continue;
-        if (bit == 0x80) ++alpha.originalCount;
+        if (bit == Diagnostic::kUiAlphaBit) ++projection.originalCount;
         --d.uninspected;
         d.tagMask |= bit;
         if (tag.resource && tag.resource->native)
@@ -453,7 +416,7 @@ void InspectFgTags(ReflexProbeProtocol::FgInputData& d, const sl::ResourceTag* t
 // Publish corrected diagnostics from the original scalar scan. No copy
 // for ordinary tag batches, and never modify data passed to the observer.
 void PublishTagDiagnostics(const ReflexProbeProtocol::FgInputData& d,
-    const UiAlphaProjection& alpha, uint32_t uncertain,
+    const DiagnosticTagProjection& projection, uint32_t uncertain,
     bool frameBased, bool synthetic, sl::Result result)
 {
     if (!g_statusEnabled && (synthetic || !IsFgInputTraceEnabled())) return;
@@ -464,9 +427,9 @@ void PublishTagDiagnostics(const ReflexProbeProtocol::FgInputData& d,
         if (!synthetic)
             PublishFgInput(observed, result);
     };
-    if (alpha.originalCount || alpha.resolvedCount) {
+    if (projection.originalCount || projection.resolvedCount) {
         auto projected = d;
-        alpha.Apply(projected);
+        projection.Apply(projected);
         publish(projected);
     } else {
         publish(d);
@@ -514,10 +477,10 @@ sl::Result HookFgInputTag(const sl::ViewportHandle& viewport, const sl::Resource
     auto d = NewFgInput(ReflexProbeProtocol::FgInputTag);
     d.viewport = static_cast<uint32_t>(viewport);
     uint32_t uncertain = 0;
-    UiAlphaProjection alpha;
-    InspectFgTags(d, tags, count, g_statusEnabled ? &uncertain : nullptr, alpha);
+    DiagnosticTagProjection projection;
+    InspectFgTags(d, tags, count, g_statusEnabled ? &uncertain : nullptr, projection);
     const auto result = real(viewport, tags, count, cmd);
-    PublishTagDiagnostics(d, alpha, uncertain, false, false, result);
+    PublishTagDiagnostics(d, projection, uncertain, false, false, result);
     if ((g_observerMask & (1u << ReflexProbeProtocol::FgInputTag)) && g_observer->tag)
         g_observer->tag(viewport, tags, count, d, result);
     return result;
@@ -536,10 +499,10 @@ sl::Result HookFgInputTagForFrame(const sl::FrameToken& frame, const sl::Viewpor
     d.viewport = static_cast<uint32_t>(viewport);
     d.frame = static_cast<uint32_t>(frame);
     uint32_t uncertain = 0;
-    UiAlphaProjection alpha;
-    InspectFgTags(d, tags, count, g_statusEnabled ? &uncertain : nullptr, alpha);
+    DiagnosticTagProjection projection;
+    InspectFgTags(d, tags, count, g_statusEnabled ? &uncertain : nullptr, projection);
     const auto result = real(frame, viewport, tags, count, cmd);
-    PublishTagDiagnostics(d, alpha, uncertain, true, false, result);
+    PublishTagDiagnostics(d, projection, uncertain, true, false, result);
     if ((g_observerMask & (1u << ReflexProbeProtocol::FgInputTagForFrame)) &&
         g_observer->tagForFrame)
         g_observer->tagForFrame(real, frame, viewport, tags, count, d, result);
@@ -607,10 +570,10 @@ sl::Result CallOriginalTag(const sl::ViewportHandle& viewport, const sl::Resourc
     auto d = NewFgInput(ReflexProbeProtocol::FgInputTag);
     d.viewport = static_cast<uint32_t>(viewport);
     uint32_t uncertain = 0;
-    UiAlphaProjection alpha;
-    InspectFgTags(d, tags, count, &uncertain, alpha, false);
+    DiagnosticTagProjection projection;
+    InspectFgTags(d, tags, count, &uncertain, projection, false);
     const auto result = real(viewport, tags, count, cmd);
-    PublishTagDiagnostics(d, alpha, uncertain, false, true, result);
+    PublishTagDiagnostics(d, projection, uncertain, false, true, result);
     return result;
 }
 
@@ -648,9 +611,9 @@ void ObserveSyntheticFrameTags(uint32_t viewport, uint32_t frame,
     d.viewport = viewport;
     d.frame = frame;
     uint32_t uncertain = 0;
-    UiAlphaProjection alpha;
-    InspectFgTags(d, tags, count, &uncertain, alpha, false);
-    PublishTagDiagnostics(d, alpha, uncertain, true, true, result);
+    DiagnosticTagProjection projection;
+    InspectFgTags(d, tags, count, &uncertain, projection, false);
+    PublishTagDiagnostics(d, projection, uncertain, true, true, result);
 }
 
 template<typename T>

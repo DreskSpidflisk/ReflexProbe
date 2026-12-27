@@ -24,20 +24,20 @@ Controller uses its existing poll to normalize the selection and publish the
 ceiling to Remote; no API calls, new polling loop, or per-frame version read.
 Native multipliers, Dynamic mode and existing Synthetic FG dependencies are unchanged.
 
-## Experimental FG Force Apply (IPC 39)
+## Experimental FG Force Apply
 
 - Reuse the existing per-call FG event, ordinal and timestamp. The only added SetOptions capture is the exact-version/type/no-extension replay eligibility, original error callback address, and version-2 reserved field. These are retained privately in RAM, excluded from state-change comparisons and never forwarded as callback addresses over Remote. The 504-byte x64 ring event does not grow; the command slot extends the shared mapping, so both binaries must be rebuilt.
 - The Controller remembers the latest accepted replayable original request, not an overridden copy or a ring index, and mirrors the existing bounded per-viewport Off history from successful native events. A rejected native request leaves the last accepted candidate; an accepted incompatible request invalidates it. A lost/out-of-order event invalidates history; an accepted new request permits replay again, except Off-policy replay requiring uncertain history. Capture mode, clearing diagnostic runs and log page selection are not replay eligibility controls.
 - A shared SDK-independent policy calculation applies the same existing order to the ordinary wrapper, Controller prediction and the one-shot thread. No extra game-thread lock, RMW counter, worker or presentation hook. The existing verified-history lock and its ordinary game-call update semantics are retained; the manual thread uses the Controller's history snapshot, never that lock. A 250 ms quiet game-setter interval plus 250 ms of a pending change uses the Controller's existing 50 ms poll, not a new timer. Button state changes only when needed.
 - Only on a click, publish an immutable IPC command before creating the short-lived thread. One FG thread at a time; it checks that the latest completed setter ordinal and current policy have not changed before submission, retains the setter module during the call and preserves the original viewport, callback and supported option fields. The counter check detects stale completed requests, not a game setter already in flight. No synchronization with Present, feature unload or shutdown is added; crashes/hangs are possible. No callback or plugin lifetime guarantee beyond the setter module reference is inferred.
 - A manual FG setter event has a separate ordinal from game SetOptions/GetState. It is logged explicitly in all capture modes including Bootstrap Only, and updates the operational label only upon success. It never refreshes native Off history or calls `FgInputHooks::NotifySetOptions`; a manual Off-to-On request does not itself establish Synthetic FG continuity. Use actual generated FPS/visual behavior, not just result=0, to evaluate success.
-- Local and Remote buttons use the same Controller action and readiness; Remote v12 includes FG readiness and fixed action field 33. No game-side changes are needed for Remote. Test instructions and policy equivalence exercise: [Experiments/FgForceApply](../Experiments/FgForceApply/README.md).
+- Local and Remote buttons use the same Controller action and readiness; Remote includes FG readiness and fixed action field 33. No game-side changes are needed for Remote. Test instructions and policy equivalence exercise: [Experiments/FgForceApply](../Experiments/FgForceApply/README.md).
 
 ## Remote companion boundary
 
 Remote provides a separate controller-side observation and configuration
-transport with a native FLTK client. Version 1.4.0 uses independent Remote
-protocol v12 and Controller/DLL IPC 39. The controller remains authoritative: read-write
+transport with a native FLTK client. This development branch uses independent Remote
+protocol v13 and Controller/DLL IPC 40. The controller remains authoritative: read-write
 requests use existing local setting commit paths, and the last accepted edit
 wins. Configuration availability, acquisition locks and game-side policy
 application semantics remain unchanged; target selection and acquisition
@@ -55,7 +55,7 @@ peer subscribes; per-peer cursors prevent slow consumers from blocking
 the controller. The client consumes live text in its existing poll,
 with a connection-scoped opt-in and a separate bounded FLTK log buffer.
 Releases v1.2.0 and v1.3.0 use Remote v4 and v6 respectively; v1.4.0 uses
-v12 and requires matching controller/client builds. See [Remote development](../Remote/Development.md) for resource
+v11 (IPC 38). The development branch uses v13 (IPC 40) and requires matching controller/client builds. See [Remote development](../Remote/Development.md) for resource
 constraints, validation history and outstanding work, and
 [Remote protocol](../Remote/Protocol.md) for the wire contract.
 
@@ -137,7 +137,7 @@ Inputs work.
 - Keep configuration descriptions separate from diagnostic data. The FG Inputs views share the structured current observations defined in [FG Input Status](FgInputStatus.md) through `Common/FgInputStatusPresentation.h`, distinguishing unknown, explicit null, game-provided, synthetic and tag-only states. Local and remote viewers share the meaning of these states; do not infer input availability from a formatted log or a synthetic-mode label.
 - Keep capture mode, diagnostic page selection and text presentation independent. Zoom, word wrap and Follow are log presentation preferences, not capture policies. Detailed FG Inputs is an independent, local presentation preference in each viewer: the compact view shows game/effective evidence and the detailed view restores lifetimes and additional metadata without changing IPC, wire messages or acquisition. Functions Wrapped remains outside the Controller diagnostic pages; it describes the entire acquisition. Current Clear behavior resets idle capture history, restores the startup banner and enables Follow; it must not acquire a different meaning merely because a different page is visible.
 - `AppendLiveStatus` is the formatted-diagnostic boundary for newly emitted text, including Raw Debug batches. Local replay and trimming bypass it. The v5 transport forwards the emitted text only to subscribed approved peers, independently of the local presentation and without scraping the EDIT, replaying history or retaining unbounded text. The configuration-only snapshot still excludes target paths, arguments and process IDs; the emitted diagnostic text may contain identifying information.
-- The transport and client Log branches did not alter the DLL IPC, instrumentation or runtime dependencies; the separate FG Input Status branch advances IPC to 33 and Remote to 6. Remote has native Configuration, Log and FG Inputs tabs below its operational region; `Remote/LogPane.h` owns the local buffer and toolbar, `Remote/FgInputsPane.h` owns the current-state table, and `ClientWindow` owns independent connection-scoped subscriptions. The client keeps log history across connection changes, independently of the controller; FG Inputs does not retain previous connection state. The graphical pages add no IPC or wire revision: local status reads occur only when the tab is visible and not minimized, and Remote renders only changed reports when visible. The existing collector and Remote subscription remain independent of capture and page visibility.
+- The transport and client Log branches did not alter the DLL IPC, instrumentation or runtime dependencies; the separate FG Input Status branch advances IPC to 33 and Remote to 6. Remote has native Configuration, Log and FG Inputs tabs below its operational region; `Remote/LogPane.h` owns the local buffer and toolbar, `Remote/FgInputsPane.h` owns the current-state table, and `ClientWindow` owns independent connection-scoped subscriptions. The client keeps log history across connection changes, independently of the controller; FG Inputs does not retain previous connection state. The graphical pages originally added no IPC or wire revision; the expanded 15-resource report uses IPC 40 / Remote v13. As before, local status reads occur only when the tab is visible and not minimized, and Remote renders only changed reports when visible. The existing collector and Remote subscription remain independent of capture and page visibility.
 
 ## DXGI Presentation experiment
 

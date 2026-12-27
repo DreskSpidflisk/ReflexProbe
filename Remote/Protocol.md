@@ -1,4 +1,4 @@
-# ReflexProbe Remote protocol v12 (development)
+# ReflexProbe Remote protocol v13 (development)
 
 This is an independent versioned protocol, not the controller/DLL IPC
 protocol. Configuration edits are accepted only from approved read-write
@@ -35,7 +35,7 @@ The fixed 12-byte header is:
 | Offset | Size | Field |
 | --- | ---: | --- |
 | 0 | 4 | ASCII magic RPR1 |
-| 4 | 2 | Protocol version (12) |
+| 4 | 2 | Protocol version (13) |
 | 6 | 2 | Message type (see table below) |
 | 8 | 4 | Payload length in bytes, 1–4096 |
 
@@ -49,14 +49,14 @@ The fixed 12-byte header is:
 | 6 | Client → Controller | Live log subscription, one byte with value 1 |
 | 7 | Controller → client | Newly emitted UTF-8 log text, 1–4096 bytes |
 | 8 | Client → Controller | FG input status subscription, one byte with value 1 |
-| 9 | Controller → client | Structured FG input status report, 5–317 payload bytes |
+| 9 | Controller → client | Structured FG input status report, 5–541 payload bytes |
 
 The receiver must reject unsupported versions/types, invalid lengths,
 truncated frames, malformed UTF-8 and malformed snapshot fields.
 There is no client hello: the server sends the initial approved snapshot
 and the client checks its version before issuing any requests. The server
 checks the version of every inbound frame.
-Versions 1 through 12 are mutually incompatible; rebuild both ends together.
+Versions 1 through 13 are mutually incompatible; rebuild both ends together.
 The released v1.2.0 binaries use protocol v4. Version 6 appends one checkbox
 to the v5 snapshot checkbox array and adds independent FG status messages.
 Existing setting IDs are unchanged; FG Input Status is field ID 30.
@@ -69,7 +69,7 @@ main's field 32 and moves the FG Force Apply action to field 33. Both readiness
 bytes and all 26 checkboxes are present (IPC 37). Version 11 adds
 FG mode choice value 2 (Off), keeping all field IDs and snapshot sizes
 unchanged; Controller/DLL IPC is 38. Version 12 inserts the multiplier ceiling byte before access (IPC 39).
-These protocol versions are incompatible.
+Version 13 extends the FG status resource arrays from 8 to 15 entries (IPC 40); configuration, settings and authorization are unchanged. These protocol versions are incompatible.
 
 ## Snapshot payload
 
@@ -323,19 +323,21 @@ All multi-byte values are unsigned little-endian. Payload prefix (5 bytes):
 - two u8 evidence values: latest process-wide frame-token game/effective
   observations (not correlated to a viewport).
 
-Each viewport then occupies exactly 39 bytes, in this order:
+Each viewport then occupies exactly 67 bytes, in this order:
 
 - u32 viewport ID, u8 flags: bit 0 accepted FG SetOptions seen, bit 1
   explicit frame identity known, bit 2 frame-tagged observation seen,
   bit 3 legacy tag observation seen.
 - two u8 values: game/effective constants for the explicit frame (or latest
   constants if no frame tags have been seen).
-- eight game/effective u8 pairs for the latest explicit tagged frame.
-- eight game/effective u8 pairs for the latest uncorrelated legacy tags.
+- fifteen game/effective u8 pairs for the latest explicit tagged frame.
+- fifteen game/effective u8 pairs for the latest uncorrelated legacy tags.
 
 Both resource arrays use order: depth, motion vectors, HUD-less color,
 UI color and alpha, linear depth, high-resolution depth, backbuffer tag,
-UI alpha. Value bits 0–2 encode 0 Unknown, 1 Game, 2 No native pointer,
+UI alpha, albedo, specular albedo, normal / roughness, color before
+transparency, specular hit distance, subsurface scattering guide and
+responsivity mask. Value bits 0–2 encode 0 Unknown, 1 Game, 2 No native pointer,
 3 Synthetic, 4 Backbuffer tag only. Bits 3–4 encode declared lifetime
 (0 Unknown, 1 Only now, 2 Until evaluate, 3 Until present). Bit 5 means
 last observation is at least 1000 ms old; bits 6–7 are reserved zero.
@@ -351,7 +353,7 @@ API observations, not actual resource validity at Present or DLSS-G consumption.
 
 The Controller lazily samples at most once per existing Remote poll when a
 subscribed peer can accept a new frame. A busy writer defers publication,
-not the game. Each peer retains at most one 329-byte FG status frame and
+not the game. Each peer retains at most one 553-byte FG status frame and
 offset; complete a pending frame before any other outgoing frame, keep
 the existing five-second send deadline, then coalesce to the current report.
 A stalled subscriber never blocks other peers; no status encoding or

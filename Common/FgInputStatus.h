@@ -8,14 +8,16 @@
 // capture-ring entries, or claim that DLSS-G actually consumed an input.
 namespace ReflexProbeFgInputStatus {
 
-constexpr size_t kResourceCount = 8;
+constexpr size_t kResourceCount = 15;
 constexpr size_t kMaxViewports = 8;
 constexpr size_t kConstantFrameSlots = 8;
 constexpr uint32_t kResourceMask = (1u << kResourceCount) - 1;
 constexpr uint32_t kStaleAfterMs = 1000;
 inline constexpr const char* kResourceNames[kResourceCount] = {
     "Depth", "Motion vectors", "HUD-less color", "UI color and alpha",
-    "Linear depth", "High-resolution depth", "Backbuffer tag", "UI alpha"
+    "Linear depth", "High-resolution depth", "Backbuffer tag", "UI alpha",
+    "Albedo", "Specular albedo", "Normal / roughness", "Color before transparency",
+    "Specular hit distance", "Subsurface scattering guide", "Responsivity mask"
 };
 
 enum class State : uint8_t {
@@ -23,6 +25,57 @@ enum class State : uint8_t {
 };
 enum class Lifetime : uint8_t { Unknown, OnlyNow, UntilEvaluate, UntilPresent };
 enum class Activity : uint8_t { Disabled, Waiting, Observed };
+
+// Diagnostic-only extension of the historical observer mask. Raw ID 68
+// changed meaning in SL 2.12; the verified UI alpha ID distinguishes it.
+constexpr uint32_t kUiAlphaBit = 1u << 7;
+constexpr uint32_t DiagnosticExtraTagBit(uint32_t id, uint32_t uiAlphaId = 0)
+{
+    switch (id) {
+    case 7: return 1u << 8;
+    case 8: return 1u << 9;
+    case 14: return 1u << 10;
+    case 40: return 1u << 11;
+    case 42: return 1u << 12;
+    case 58: return 1u << 13;
+    case 68: return uiAlphaId == 68 ? kUiAlphaBit : uiAlphaId == 69 ? 1u << 14 : 0;
+    case 69: return uiAlphaId == 69 ? kUiAlphaBit : 0;
+    default: return 0;
+    }
+}
+
+// Separate scalar masks for reinterpreted UI alpha and additional RR tags.
+// Apply only to a diagnostic copy, never to Synthetic's original evidence.
+struct DiagnosticTagProjection {
+    uint32_t originalCount = 0, resolvedCount = 0;
+    uint32_t tagMask = 0, nonNullMask = 0, nullMask = 0;
+    uint32_t nowMask = 0, evaluateMask = 0, presentMask = 0;
+
+    constexpr void Record(uint32_t bit, bool nonNull, Lifetime lifetime)
+    {
+        ++resolvedCount;
+        tagMask |= bit;
+        (nonNull ? nonNullMask : nullMask) |= bit;
+        switch (lifetime) {
+        case Lifetime::OnlyNow: nowMask |= bit; break;
+        case Lifetime::UntilEvaluate: evaluateMask |= bit; break;
+        case Lifetime::UntilPresent: presentMask |= bit; break;
+        default: break;
+        }
+    }
+
+    template<class Data> constexpr void Apply(Data& d) const
+    {
+        d.tagMask = (d.tagMask & ~kUiAlphaBit) | tagMask;
+        d.nonNullMask = (d.nonNullMask & ~kUiAlphaBit) | nonNullMask;
+        d.nullMask = (d.nullMask & ~kUiAlphaBit) | nullMask;
+        d.nowMask = (d.nowMask & ~kUiAlphaBit) | nowMask;
+        d.evaluateMask = (d.evaluateMask & ~kUiAlphaBit) | evaluateMask;
+        d.presentMask = (d.presentMask & ~kUiAlphaBit) | presentMask;
+        d.uninspected = d.uninspected + originalCount - resolvedCount;
+    }
+};
+
 
 // Stale is a separate flag; retain the last observed source for context.
 struct Value {
