@@ -275,5 +275,13 @@ Validation (.98, 2026-12-11, State changes logs):
 All four reference titles (Death Stranding 2, Cyberpunk 2077, Deadzone:
 Rogue, The Witcher 3 Enhanced) are validated on .98.
 
+December 27 (.116): the sequential observer additionally recognizes the
+captured Witcher 3 RR 20/26-tag patterns. It selects per setter, retaining
+the existing owner, token, constants, resource and final-clear checks.
+The batched and legacy paths and synthetic submissions are unchanged.
+The SDK-independent matcher has a standalone test:
+`g++ -std=c++17 -O2 Experiments/FgFrameTagPatterns/PatternTest.cpp -o pattern-test && ./pattern-test`.
+Runtime validation with RR on and toggled live is pending.
+
 Keep commits granular. Future merges to main require separate approval.
 Source review is not compilation, and compilation is not runtime validation.

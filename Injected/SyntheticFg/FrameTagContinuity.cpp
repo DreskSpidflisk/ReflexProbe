@@ -3,6 +3,7 @@
 #endif
 #define NOMINMAX
 #include "FrameTagContinuity.h"
+#include "SequentialTagPattern.h"
 #include "../FgInputHooks.h"
 #include "FgPrivateTextures.h"
 #include <sl_dlss_g.h>
@@ -13,21 +14,15 @@ namespace FrameTagContinuity {
 namespace {
 using namespace ReflexProbeProtocol;
 using Microsoft::WRL::ComPtr;
-constexpr uint32_t kNonNull = 0x100u;
-// All successful native calls must match the observed pattern before
-// intervention. The short native-on pattern is intentionally not enough.
-constexpr uint32_t kOnTags[] = {0x100, 0x101, 0x100, 0x101, 0x103, 0x104, 0x102, 0x145};
-constexpr uint32_t kOffTags[] = {0, 1, 2, 69, 0x100, 0x101, 0x100, 0x101,
-                                0x103, 0x104, 0, 1, 2, 69};
-constexpr uint32_t kClearOnlyTags[] = {0, 1, 2, 69, 0, 1, 2, 69};
 enum class Mode { None, NativeOn, ForcedOff };
 struct Observation {
     Mode mode = Mode::None;
-    uint32_t index = 0, frame = kFgInputUnknown, lastFrame = kFgInputUnknown;
+    SequentialTagPattern::Cursor sequence;
+    uint32_t frame = kFgInputUnknown, lastFrame = kFgInputUnknown;
     uint32_t constantsFrame = kFgInputUnknown, constantsViewport = kFgInputUnknown;
     bool constantsValid = false, armed = false, pending = false;
     bool depthValid = false, motionValid = false;
-    bool clearOnly = false, repeatedFrame = false, lastClearOnly = false;
+    bool repeatedFrame = false, lastClearOnly = false;
 };
 thread_local Observation g_observation;
 // The first accepted native On setter selects one viewport and owner
@@ -380,10 +375,10 @@ void ObserveOptions(const FgEventData& data, sl::Result result)
         return;
     }
     auto& f = g_observation;
-    f.index = 0;
+    f.sequence.Reset(nativeOn);
     f.frame = kFgInputUnknown;
     f.pending = f.depthValid = f.motionValid = false;
-    f.clearOnly = f.repeatedFrame = false;
+    f.repeatedFrame = false;
     if (!accepted) {
         Invalidate(f);
         if (result != sl::Result::eOk)
@@ -432,29 +427,20 @@ bool ObserveTag(const sl::ResourceTag* tags, uint32_t count,
     if (f.mode == Mode::None)
         return false;
     const bool nativeOn = f.mode == Mode::NativeOn;
-    // At index four the two native Off patterns diverge: a real depth
-    // tag begins the scaling path, a null depth tag begins the final
-    // clear-only batch. The common prefix is still strictly checked.
-    if (!nativeOn && f.index == 4 && tags && count == 1 &&
-        data.detailCount == 1 && tags[0].type == 0 &&
-        !tags[0].resource && data.details[0].nativePresent == 0)
-        f.clearOnly = true;
-    const auto* pattern = nativeOn ? kOnTags : (f.clearOnly ? kClearOnlyTags : kOffTags);
-    const uint32_t length = nativeOn ? static_cast<uint32_t>(_countof(kOnTags))
-        : (f.clearOnly ? static_cast<uint32_t>(_countof(kClearOnlyTags))
-                       : static_cast<uint32_t>(_countof(kOffTags)));
+    // All native calls still need the original metadata checks. The
+    // matcher selects either exact ordinary/RR shape or eight-null clear.
     if (result != sl::Result::eOk || !tags || count != 1 ||
-        data.detailCount != 1 || f.index >= length ||
+        data.detailCount != 1 ||
         tags[0].structType != sl::ResourceTag::s_structType ||
         tags[0].structVersion != sl::kStructVersion1 || tags[0].next ||
         tags[0].lifecycle != sl::ResourceLifecycle::eValidUntilPresent ||
-        data.details[0].nativePresent > 1 || tags[0].type > 69 ||
-        (data.details[0].nativePresent ? tags[0].type | kNonNull : tags[0].type) != pattern[f.index] ||
-        (!data.details[0].nativePresent && tags[0].resource)) {
+        data.details[0].nativePresent > 1 ||
+        (!data.details[0].nativePresent && tags[0].resource) ||
+        !f.sequence.Match(tags[0].type, data.details[0].nativePresent != 0)) {
         Invalidate(f);
         return false;
     }
-    if (!f.index) {
+    if (!f.sequence.index) {
         if (data.frame == kFgInputUnknown ||
             (f.lastFrame != kFgInputUnknown && data.frame < f.lastFrame)) {
             Invalidate(f);
@@ -477,13 +463,12 @@ bool ObserveTag(const sl::ResourceTag* tags, uint32_t count,
     }
     // Validate the second, full-resolution depth/MV pair in the real
     // frame, never trust the first-sample cache. Leave all native tags alone.
-    if (f.repeatedFrame && f.index >= 4 && !f.clearOnly) {
+    if (f.repeatedFrame && f.sequence.index >= 4 && !f.sequence.ClearOnly()) {
         Invalidate(f);
         return false;
     }
-    const uint32_t pair = nativeOn ? 2u : 6u;
-    if (!f.clearOnly && (f.index == pair || f.index == pair + 1)) {
-        const bool depth = f.index == pair;
+    if (f.sequence.Depth() || f.sequence.Motion()) {
+        const bool depth = f.sequence.Depth();
         const HRESULT hr = PrepareOrValidate(tags[0], depth, nativeOn, note);
         if (FAILED(hr)) {
             note.outcome = Outcome::Rejected;
@@ -493,8 +478,7 @@ bool ObserveTag(const sl::ResourceTag* tags, uint32_t count,
         }
         (depth ? f.depthValid : f.motionValid) = true;
     }
-    ++f.index;
-    if (f.index != length)
+    if (!f.sequence.Advance())
         return false;
     f.mode = Mode::None;
     if (f.repeatedFrame) {
@@ -506,10 +490,10 @@ bool ObserveTag(const sl::ResourceTag* tags, uint32_t count,
     // Clear-only frames intentionally lack live source textures. Reuse
     // the previously validated immutable pair; current render size is
     // not independently knowable from these null tags.
-    const bool ready = (f.clearOnly || (f.depthValid && f.motionValid)) &&
+    const bool ready = (f.sequence.ClearOnly() || (f.depthValid && f.motionValid)) &&
         f.constantsValid && f.constantsFrame == f.frame &&
         f.constantsViewport == data.viewport && g_depth.texture && g_motion.texture;
-    f.lastClearOnly = f.clearOnly && ready;
+    f.lastClearOnly = f.sequence.ClearOnly() && ready;
     if (nativeOn) {
         f.armed = ready;
         if (ready)
@@ -556,7 +540,7 @@ bool Submit(TagFn* real, const sl::FrameToken& frame,
         FgInputHooks::ObserveSyntheticFrameTags(vp, static_cast<uint32_t>(frame),
             tags, static_cast<uint32_t>(_countof(tags)), result);
     note = {};
-    note.outcome = !batched && f.clearOnly ? Outcome::SyntheticClearOnly : Outcome::Synthetic;
+    note.outcome = !batched && f.sequence.ClearOnly() ? Outcome::SyntheticClearOnly : Outcome::Synthetic;
     if (result != sl::Result::eOk)
         g_faulted.store(true, std::memory_order_release);
     return true;

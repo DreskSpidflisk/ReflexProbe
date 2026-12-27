@@ -84,12 +84,20 @@ supplied:
 Dimensions are the render (pre-upscale) resolution observed in the
 tested settings, not properties of the integrations.
 
-The Witcher 3 example makes the point. With FG off, the game still
-sends fourteen tags every frame: null depth, MV, HUDless and UI alpha;
+The Witcher 3 example makes the point. With FG off and RR disabled,
+the game can still send fourteen tags every frame: null depth, MV, HUDless and UI alpha;
 then the real depth and motion vectors with the upscaler's input and
 output color; then the same four nulls again. The real inputs exist,
 but they are deliberately withdrawn from frame generation. Deeper
 menus drop the middle section entirely and send eight nulls.
+
+With Ray Reconstruction enabled (SL 2.14.1 in the December 27 capture),
+native FG-On uses 20 tags instead of eight; FG-Off while rendering uses
+26 instead of fourteen. Clear-only still uses the same eight nulls.
+The .116 recognizer selects the exact observed sequence per setter rather
+than caching an RR mode. Only the second depth/MV pair is checked for
+private texture preparation; additional RR tags pass through unchanged.
+This does not change the synthetic submission or resolution limits.
 
 ## The core idea
 

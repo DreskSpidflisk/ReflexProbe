@@ -284,13 +284,20 @@ live override took effect on a native call (5X to 4X, result 0; overlay
 need for a manual FG setter in the tested scene. See
 [branch validation](#fg-force-apply-branch-validation-december-26-2026).
 
-**December 27 — Ray Reconstruction (.114, IPC 39):** The same build and
-Streamline 2.14.1.0 validated Synthetic FG with RR off, but stayed Waiting
-or became Incompatible with RR on. Native active frame-tag sequences
-expanded from 8 to 20 entries, including documented IDs 7, 8, 14, 40, 42,
-58 and 68; additional RR tags also appeared in menu/Off sequences. RR
-alone was toggled to restore continuity. The diagnostic inventory now
-includes those IDs; the Synthetic recognition/intervention logic is unchanged.
+**December 27 — Ray Reconstruction (.114–.115, IPC 39–40):** Witcher
+3, SL 2.14.1.0: RR off validates Synthetic; RR on at startup stays Waiting,
+and enabling RR after native validation suspends continuity. All seven
+additional inputs appear Provided in gameplay; the map clears depth/MV,
+HUD-less color and UI alpha, and RR rows become Unknown. Ordinary native
+2X FG remains functional (79 rendered / 158 inclusive), but the map has
+157–158 rendered FPS without FG. The raw capture contains 163 native RR
+20-tag frames, 363 forced-Off 26-tag rendering frames and 226 eight-null
+clear-only frames. Both rendering sequences have the expected second
+1280×720 depth/MV pair (formats 19/34).
+
+.116 adds exact RR pattern recognition (20/26 tags) alongside the existing
+8/14/8 patterns. It validates the second depth/MV pair and passes RR tags
+through untouched. Portable sequence tests passed; in-game validation pending.
 
 ### Death Stranding 2 (Steam / D3D12 / Decima)
 

@@ -57,6 +57,7 @@
     <ClCompile Include="$(ReflexProbeRoot)Injected\SyntheticFg\LegacyTagContinuity.cpp" />
     <ClCompile Include="$(ReflexProbeRoot)Injected\SyntheticFg\FgPrivateTextures.cpp" />
     <ClInclude Include="$(ReflexProbeRoot)Injected\SyntheticFg\FrameTagContinuity.h" />
+    <ClInclude Include="$(ReflexProbeRoot)Injected\SyntheticFg\SequentialTagPattern.h" />
     <ClInclude Include="$(ReflexProbeRoot)Injected\SyntheticFg\LegacyTagContinuity.h" />
     <ClInclude Include="$(ReflexProbeRoot)Injected\SyntheticFg\FgPrivateTextures.h" />
   </ItemGroup>
