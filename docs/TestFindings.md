@@ -266,6 +266,10 @@ RR was disabled. Changing output resolution from 1600×1024 to 1600×1200
 rejected the new 1067×800 render-size preparation (`0x80070057`), leaving
 Synthetic Incompatible and the map without FG. Native FG settings
 continued to succeed. Live resolution recovery remains unsupported.
+Linux Remote validation also passed: the connected detailed FG Inputs
+table displayed all 15 resource rows per tagging path, with Ready/native
+gameplay observations transitioning to Active/synthetic depth and MV and
+stale RR observations on the map.
 
 **Sleep suppression and FG mode:** See the [suppression comparison](#reflex-sleep-suppression-with-and-without-fg-december-26-2026) and [live FG mode experiments](#cyberpunk-fg-mode-experiments-december-27-2026).
 
