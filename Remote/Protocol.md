@@ -1,4 +1,4 @@
-# ReflexProbe Remote protocol v13 (development)
+# ReflexProbe Remote protocol v13 (v1.4.0)
 
 This is an independent versioned protocol, not the controller/DLL IPC
 protocol. Configuration edits are accepted only from approved read-write
