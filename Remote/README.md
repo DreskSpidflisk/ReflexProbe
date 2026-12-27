@@ -176,7 +176,9 @@ The executable is placed in `bin\x64\Release\ReflexProbeRemote.exe` at
 the repository root. Its Windows file and product version resources use
 `Common/Version.h`, the same product version as the controller and DLL. The solution compiles the same three client source
 files as the portable CMake target, using /MT for Release and /MTd for
-Debug. Command-line MSBuild defaults to Release x64 through the shared
+Debug. The MSVC project treats the selected FLTK include root as external
+(`/external:I`, `/external:W0`) in both configurations; project code retains
+`/W4`, including C4244. Command-line MSBuild defaults to Release x64 through the shared
 `Projects/MSVC/Directory.Build.rsp`. Visual Studio remembers the active
 configuration locally; select Release x64 in the IDE if necessary.
 From the repository root:
