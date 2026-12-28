@@ -2,9 +2,11 @@
 
 ![ReflexProbe Controller](docs/images/ReflexProbe.3.png)
 
+## Primer (non-AI)
+
 Did you know that any game supporting NVIDIA DLSS Frame Generation also supports NVIDIA Reflex?
 
-Did you know that NVIDIA Reflex actually has a built-in frame limiter, that most games use (ignore No Man's Sky), and this author considers the best of all limiters (ignoring Indiana Jones and The Great Circle)?
+Did you know that NVIDIA Reflex actually has a built-in framerate limiter, that most games use (ignore No Man's Sky), and this author considers the best of all limiters (ignoring Indiana Jones and The Great Circle)?
 
 Are you tired of having your games turn off framegen when their precious menus are displayed but they still render the game scene, costing you that GPU power and budget?
 
@@ -12,11 +14,13 @@ Are you tired of even having a game not supply the actual input data needed to s
 
 Do you miss when interfaces were comprised of a sprawl inspired by days when Minesweeper was cutting edge UX design?
 
-And finally, do you appreciate when a program attempts to require as few resources as possible and leave your registry, disks and your personal stuff alone?
+And finally, do you appreciate when a program attempts to require as few resources as possible and leaves your registry, disks and your personal stuff alone?
 
 Maybe ReflexProbe is for you.
 
 ---
+
+## What is ReflexProbe?
 
 ReflexProbe is a Windows x64 tool for **observing and overriding NVIDIA Reflex and DLSS Frame Generation requests** made by games. A small Win32 controller and injected DLL report the game's **requested → forwarded** settings and API results, and optionally modify what is submitted to NVIDIA's runtime.
 
@@ -76,7 +80,7 @@ See [Remote build and usage](Remote/README.md),
 
 ## Why ReflexProbe exists
 
-With **Reflex enabled, VSync on, and G-SYNC active**, testing at 240 Hz revealed a repeatable difference between graphics APIs:
+ReflexProbe initially was created to arbitrarily cap a games framerate after discovering that Reflex itself supported the ability.  Normally, a formula was recognized with **Reflex enabled, VSync on, and G-SYNC active** -  testing at 240 Hz revealed a repeatable difference between graphics APIs:
 
 | Rendering API | Observed behavior at 240 Hz |
 | --- | --- |
@@ -91,6 +95,16 @@ In these tests the games generally submitted a **zero** explicit Reflex frame in
 The original question was: **what Reflex settings does a game submit, and what happens if we change them?** ReflexProbe intercepts that boundary. Vulkan's lack of the same *automatic* cap does **not** mean it cannot honor an *explicit* Reflex limit; DOOM: The Dark Ages does. The same approach now asks whether overriding a game's DLSS FG Off request actually keeps generation running.
 
 Full measurements, exceptions, and per-game evidence: **[Test findings](docs/TestFindings.md)**.
+
+## What about anti-cheat?  (non-AI)
+
+ReflexProbe performs your traditional DLL injection into a process, whether you Launch it directly from ReflexProbe or "Watch" for a process (including full executable path) that it then detects ASAP and injects into.  The exact functions that are wrapped are available in a dropdown aptly named "Functions Wrapped."  Aside from DXGI support, all of these functions are either NVAPI or Streamline related.  In particular, they concern Reflex and Frame Generation functions.
+
+Naturally, any anti-cheat can take issue with process injection, akin to a projects such as ReShade or Special K or anything.  Even if they do not take issue with that, they may not like the wrapping of some of these functions.  The author wishes he could clarify if anti-cheat ultimately cares, but aside from some tests with Valve's Deadlock, which so far have not revealed any problems over about 4 months, nothing is guaranteed.  Use it as you would any non-whitelisted injector.  OBS Game Capture still uses an injected library, though that is whitelisted, as an example of something you might use commonly that has been pretty successful with anti-cheat.  Ultimately, use it with what you are comfortable with, and feel free to report your findings, including the game / product, the anti-cheat you know to be used, the period of time, and what your results were.
+
+## But IS this cheating?  (non-AI)
+
+In good faith, no, I would not consider ReflexProbe's functionality cheating.  If someone benefits from the extra fluidity of consistent Frame Generation, something ReflexProbe can offer, and is not as negatively affected by the lag that comes with the Frame Generation algorithms used, you could argue they are benefiting.  Setting an arbitrary framerate limit is probably not cheating, and any modern GPU can do that through their control panel, though my findings tend to favor the responsiveness of doing it through Reflex.  Otherwise, the standard fair of options differing between PC gamers apply - resolution, native framerate, input devices, audio fidelity, OS configuration / stability, they all still matter which is why the author's argument is that ReflexProbe in good faith is not cheating.
 
 ## Features
 
